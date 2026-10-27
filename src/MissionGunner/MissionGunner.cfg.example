@@ -57,3 +57,30 @@ Max full LOD count = 200000
 # Setting type: Boolean
 # Default value: false
 Log diagnostics = false
+[Concealment]
+
+## Master switch for foliage concealment. When on, foliage blocks bot sight of the
+## player, and bots cannot acquire the player through it.
+# Setting type: Boolean
+# Default value: true
+Enabled = true
+
+## On: foliage conceals both when the player is inside it and when it lies across
+## the bot's line of sight. Off: only being inside foliage counts, which is cheaper
+## but ignores bushes that happen to sit between the two.
+# Setting type: Boolean
+# Default value: true
+Require full cover = true
+
+## How long a bot keeps hunting the player after losing sight of them, instead of
+## instantly forgetting. This is what makes entering a bush while already spotted
+## still get you shot at. 0 turns it into instant-forget.
+# Setting type: Single
+# Default value: 10
+# Acceptable value range: From 0 to 120
+Sight memory (seconds) = 10
+
+## Writes concealment setup and per-detection results to the BepInEx log.
+# Setting type: Boolean
+# Default value: false
+Log diagnostics = false

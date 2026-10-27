@@ -49,7 +49,8 @@ $Dll = Join-Path $OutDir 'MissionGunner.dll'
 
 $References = @(
     'mscorlib.dll', 'netstandard.dll', 'System.dll', 'System.Core.dll',
-    'Assembly-CSharp.dll', 'UnityEngine.dll', 'UnityEngine.CoreModule.dll', 'UnityEngine.TerrainModule.dll'
+    'Assembly-CSharp.dll', 'UnityEngine.dll', 'UnityEngine.CoreModule.dll', 'UnityEngine.TerrainModule.dll',
+    'UnityEngine.PhysicsModule.dll'
 )
 
 $CscArgs = @('/nologo', '/noconfig', '/target:library', '/nostdlib+', '/warn:4', "/out:$Dll")

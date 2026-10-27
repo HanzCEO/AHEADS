@@ -56,6 +56,42 @@ Written to `BepInEx\config\local.missiongunner.cfg` on first run.
 Because the values are configurable rather than hard-coded, "full render" is the default but the
 performance cost stays under your control.
 
+## Feature 2 - foliage concealment
+
+Bots cannot acquire the player through foliage, but a bot that has already seen the player enter
+cover keeps hunting them for a while instead of forgetting instantly - so hiding is not an escape
+once you have been spotted.
+
+### Why foliage had to be measured rather than raycast
+
+Ravenfield's vegetation is not what it looks like from the outside, and each wrong assumption costs a
+test cycle:
+
+| Assumption | Reality |
+| --- | --- |
+| Bushes and trees are Unity terrain trees | No - the terrain reports `treeInstanceCount = 0` and no prototypes. |
+| They are terrain detail objects (grass/shrubs) | No - the terrain reports a `0x0` detail layer and zero detail prototypes. |
+| A raycast will hit the leaves | No - each one only has a trunk mesh and a small `Vis Occluder` capsule at the trunk. |
+| The `Vis Occluder` capsule describes the foliage | No - it sits at the trunk, so standing deep inside a wide canopy measures as metres away from "cover". |
+
+They are ordinary GameObjects with a `LODGroup`, spawned by MapMagic's object output. The only
+accurate description of the foliage is its mesh, so each `LODGroup`'s level-0 renderers are
+encapsulated into a box and that box is the cover volume. Being inside a box conceals the player, and
+with `Require full cover` a box lying across the sight line conceals them as well.
+
+`ActorManager.DoCanSeeCheck` is the single choke point for bot sight, so that is what gets patched.
+Note that `CanSeeRayTest` cannot be patched directly - it is a one-liner that Mono inlines into its
+callers before Harmony can touch it.
+
+### Settings
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | `true` | Master switch for concealment. |
+| `Require full cover` | `true` | On: foliage conceals when inside it *and* when it crosses the sight line. Off: only being inside counts. |
+| `Sight memory (seconds)` | `10` | How long a bot keeps hunting a player it has lost sight of. `0` = instant forget. |
+| `Log diagnostics` | `false` | Logs cover setup and every sight line foliage converted. |
+
 ## Layout
 
 ```
@@ -90,6 +126,9 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 
 ## Notes
 
+- `_harmony.PatchAll()` **must** be called without a `Type` argument. `PatchAll(Type)` only scans that
+  type's nested types and silently patches nothing here, which cost a long debugging session. The
+  plugin now logs every patched method and errors if the count is zero.
 - The re-apply guard (`TerrainApplier._reapplyQueued`) must be cleared when the reapply finishes,
   otherwise only the first scene load of a session is ever processed - which means the main menu, and
   no map ever after it. This was a real bug here; do not remove `ReapplyHandled()`.
