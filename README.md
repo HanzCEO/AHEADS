@@ -146,6 +146,40 @@ be narrowed down.
 | `Movement turn rate` | `720` | Maximum degrees per second the movement direction may turn. `0` disables smoothing. |
 | `Log diagnostics` | `false` | Logs path storms, reversals and stuck bots. |
 
+## Feature 4 - varied bot routes
+
+The A* funnel modifier only emits the **corners** of a path. Across open ground that is a
+two-point list - start and destination - so the path is a perfectly straight line. Nothing in the
+route depends on which bot is walking it, which is why a squad marches in a single column and why a
+bot that dies and respawns onto the same order retraces the identical line, again and again.
+
+Reshaping the finished path is more reliable than trying to perturb A* itself:
+
+- Long segments are subdivided and the new points are pushed sideways along a smooth curve, so a
+  straight two-point path becomes a gentle bow or S-curve.
+- Every bot gets a stable "walking style" - a preferred side and a bow amount - derived from its
+  actor index and **how many times that slot has respawned**. The style is fixed for one life, so a
+  bot does not wobble between repaths to the same place, but it changes after each death and differs
+  from every other bot alive at the same time.
+- The first and last waypoints never move, so a bot still starts where it stands and still arrives
+  exactly on its cover point, vehicle seat or capture node.
+- Every displaced point is checked against the infantry navmesh first. A bend that would put a bot
+  over a ledge or into a wall is dropped (then retried at half strength) and the original A* point is
+  used instead. Link nodes - ladders and jumps - are never moved or subdivided.
+- Vehicles, swimmers, parachutists, ladders and scripted paths are left alone.
+
+The bend also eases out at sharp corners, so it cannot cut through the obstacle A* routed around.
+
+### Settings
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | `true` | Master switch. |
+| `Bow distance` | `3.5` | Maximum metres a route may deviate sideways. `0` disables the curve. |
+| `Side bias` | `2` | How strongly each bot prefers one side. This is what stops a squad forming a single column. |
+| `Waypoint spacing` | `7` | Metres between inserted waypoints on a long straight segment. |
+| `Log diagnostics` | `false` | Logs reshaped routes, bow sizes and rejected bends. |
+
 ## Layout
 
 ```
@@ -195,3 +229,16 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 - The bot navigation feature patches `AiActorController` and subscribes to its `OnPathComplete`
   callback, whose parameter type lives in `AstarPathfindingProject.dll`. Both `build.ps1` and the
   csproj reference that assembly from the game's `Managed` folder.
+- Harmony binds patch arguments **by name**, not by type. A `Postfix(..., Path path)` on
+  `OnPathComplete(Path p)` compiles fine and then throws at `PatchAll` time, so the patch silently
+  never applies. This actually happened here - the `OnPathComplete` patch was dead until the
+  parameter was renamed to `p`. Any new patch parameter must copy the original's parameter name
+  exactly; only `__instance`, `__result`, `__state` and `___field` are free-form.
+- Route variety rebuilds `vectorPath` in place and replaces `isLinkNode` to match, so the two must
+  always stay the same length. `OnPathComplete` can append a cover point or an append-node without a
+  matching link entry, so any code walking them must bound-check `isLinkNode`.
+- Route variety only touches the list when `ReferenceEquals(bot.vectorPath, path.vectorPath)`. If the
+  game's own verify callback rejects a path, `OnPathComplete` returns before assigning, and
+  reshaping the stale list would corrupt the path the bot is already following.
+- Route variety skips any path containing a ladder. `LadderPathSection.enterWaypoint` stores an index
+  into the waypoint list, so inserting points would make ladder traversal jump to the wrong place.

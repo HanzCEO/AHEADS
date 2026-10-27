@@ -135,3 +135,36 @@ Movement turn rate = 720
 # Setting type: Boolean
 # Default value: false
 Log diagnostics = false
+[Bot route variety]
+
+## Master switch for route variation. A* returns only the corner points of a path,
+## so on open ground every bot - and every respawn - walks the exact same straight
+## line. This bends each bot's route slightly so no two look identical.
+# Setting type: Boolean
+# Default value: true
+Enabled = true
+
+## Maximum metres a route may deviate sideways from the straight A* line.
+# Setting type: Single
+# Default value: 3.5
+# Acceptable value range: From 0 to 15
+Bow distance = 3.5
+
+## How strongly each bot prefers one side of the straight line. This is what
+## stops a squad walking in a single identical column.
+# Setting type: Single
+# Default value: 2
+# Acceptable value range: From 0 to 10
+Side bias = 2
+
+## Metres between inserted waypoints on a long straight segment.
+# Setting type: Single
+# Default value: 7
+# Acceptable value range: From 2 to 20
+Waypoint spacing = 7
+
+## Logs how many routes were reshaped, how far they were bent, and how many
+## points had to be rejected for leaving the navmesh.
+# Setting type: Boolean
+# Default value: false
+Log diagnostics = false
