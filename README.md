@@ -1,0 +1,101 @@
+# Mission Gunner
+
+A BepInEx mod for Ravenfield.
+
+## Feature 1 - full vegetation render (no LODs)
+
+Ravenfield fades vegetation out very aggressively, and it does so the same way on every machine
+regardless of your graphics settings:
+
+| Where | What it does |
+| --- | --- |
+| `Options.Apply(bool)` | Multiplies `Terrain.detailObjectDistance` by `0.15` / `0.5`, or zeroes grass entirely on the lowest vegetation setting. Only raises basemap distance at the top terrain setting. |
+| `MapMagicDemo.LodDisable.Update` | Walks every spawned tree/bush and sets `LODGroup.enabled = false` once the camera is beyond `maxDist` (500 m by default). |
+| `MapMagic.Chunk.SetSettings` | Feeds MapMagic's own `treeDistance` / `treeBillboardStart` into each terrain chunk. |
+| Unity terrain tree pipeline | Swaps trees for impostor billboards past `treeBillboardDistance`. |
+
+This mod patches all of those so trees and ground cover keep their full-resolution look at range.
+
+### How LODs are actually removed
+
+The important finding: **the trees on these maps are ordinary GameObjects with `LODGroup`
+components, not Unity terrain trees.** The terrain in this game reports `treeInstanceCount = 0` and
+`treePrototypes.Length = 0`, so `treeDistance`, `treeBillboardDistance`, `treeLODBiasMultiplier` and
+`treeMaximumFullLODCount` never affect a single tree. (They are still set, in case a map ever does use
+terrain trees, but they are not what fixed this.)
+
+Two Unity behaviours matter, and both caught us out:
+
+1. `LODGroup.enabled = false` **freezes** the object on whatever LOD it already had, so distant
+   vegetation stays on its cheapest mesh. It does not show full detail.
+2. But `enabled = false` also stops the group **culling** the other levels, so all LOD meshes draw at
+   once and appear stacked on top of each other.
+
+The working combination is therefore `ForceLOD(0)` **with the group left enabled**: the object is
+pinned to its highest detail mesh and the remaining levels are culled normally.
+
+`MapMagicDemo.LodDisable` still disables groups past `maxDist`, which would re-break this, so its
+distance is pushed out of reach (`maxDist = 1e6`). A scene-wide sweep re-applies `ForceLOD(0)` a few
+times after load because vegetation streams in over several seconds.
+
+### Settings
+
+Written to `BepInEx\config\local.missiongunner.cfg` on first run.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Full vegetation render` | `true` | Master switch. |
+| `Grass distance` | `3000` | Grass/detail draw distance in metres. |
+| `Vegetation distance` | `20000` | Spawned bush/rock/foliage render distance. |
+| `Tree distance` | `20000` | Tree draw distance, and the distance at which billboards would start. |
+| `Keep tree LOD groups` | `false` | Off = no LODs (forced LOD0 everywhere). On = normal distance-based LOD switching, cheaper. |
+| `LOD bias multiplier` | `100` | Only affects terrain trees, which these maps do not use. |
+| `Max full LOD count` | `200000` | Same - terrain trees only. |
+| `Log diagnostics` | `true` | Logs terrain tree counts and how many LODGroups were swept. |
+
+Because the values are configurable rather than hard-coded, "full render" is the default but the
+performance cost stays under your control.
+
+## Layout
+
+```
+src\MissionGunner\Plugin.cs                      the entire mod
+src\MissionGunner\MissionGunner.cfg.example      default config template
+build.ps1                                        builds and deploys
+```
+
+## Building
+
+```powershell
+.\build.ps1
+```
+
+Compiles against the game's own assemblies and copies the result to
+`BepInEx\plugins\MissionGunner`. Close the game first, or the script will wait for the file lock.
+
+Point it at a different install if needed:
+
+```powershell
+.\build.ps1 -GameDir "D:\SteamLibrary\steamapps\common\Ravenfield"
+```
+
+## Investigating the game code
+
+dnSpyEx is installed at `..\_tools\dnSpyEx-6.6.0`. Open
+`ravenfield_Data\Managed\Assembly-CSharp.dll` in it to read the real code. Reference assemblies are
+mirrored in `..\_tools\RavenfieldRefs` and a type-name word list is at
+`..\_tools\RavenfieldRefs\wordlist.txt` for dnSpy auto-completion.
+
+The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
+
+## Notes
+
+- The re-apply guard (`TerrainApplier._reapplyQueued`) must be cleared when the reapply finishes,
+  otherwise only the first scene load of a session is ever processed - which means the main menu, and
+  no map ever after it. This was a real bug here; do not remove `ReapplyHandled()`.
+- Targets `netstandard2.0` and builds with the in-box .NET Framework compiler (`csc.exe`), so no
+  .NET SDK is required.
+- The `src\MissionGunner\MissionGunner.csproj` is the same project expressed for `dotnet build`, if
+  you install an SDK later.
+- `Options.Apply` is `private`; the patch binds it reflectively, so do not rename it in the patch
+  without also updating `apply.ps1`-style hard-coded names.

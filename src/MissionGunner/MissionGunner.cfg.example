@@ -1,0 +1,59 @@
+[Vegetation]
+
+## Master switch. Keeps trees and ground cover at full resolution at any range
+## instead of switching to billboards / LOD levels / culled grass.
+# Setting type: Boolean
+# Default value: true
+Full vegetation render = true
+
+## How far grass and other terrain details stay drawn, in metres.
+## Ravenfield's own "Vegetation draw distance" option is ignored while this plugin is active.
+# Setting type: Single
+# Default value: 3000
+# Acceptable value range: From 100 to 20000
+Grass distance = 3000
+
+## How far spawned vegetation objects (bushes, rocks, foliage) stay rendered, in metres.
+# Setting type: Single
+# Default value: 20000
+# Acceptable value range: From 100 to 20000
+Vegetation distance = 20000
+
+## How far trees stay drawn, in metres. Raised well past the map size so the Unity
+## billboard swap never reaches the camera.
+# Setting type: Single
+# Default value: 20000
+# Acceptable value range: From 100 to 20000
+Tree distance = 20000
+
+## Keeps distance-based LOD switching. Leave this OFF for no LODs: every vegetation
+## object is forced to its highest detail LOD permanently. Turning it on is a
+## performance trade - trees still pop to low detail with distance.
+# Setting type: Boolean
+# Default value: false
+Keep tree LOD groups = false
+
+## Only used when 'Keep tree LOD groups' is on: LODGroups are kept enabled within this range.
+# Setting type: Int32
+# Default value: 6000
+# Acceptable value range: From 100 to 20000
+Tree LOD group distance = 6000
+[Trees]
+
+## Only affects Unity terrain trees - the stock maps use ordinary GameObjects instead,
+## so these have no effect on them.
+# Setting type: Single
+# Default value: 100
+# Acceptable value range: From 1 to 1000
+LOD bias multiplier = 100
+
+## Terrain trees only. Hard cap on trees using full detail; vanilla ships 150.
+# Setting type: Int32
+# Default value: 200000
+# Acceptable value range: From 150 to 2000000
+Max full LOD count = 200000
+
+## Logs terrain tree counts and how many LODGroups were swept.
+# Setting type: Boolean
+# Default value: false
+Log diagnostics = false

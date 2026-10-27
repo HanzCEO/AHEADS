@@ -1,0 +1,8 @@
+## Build output
+dist/
+
+## Local junk
+*.user
+.vs/
+obj/
+bin/
