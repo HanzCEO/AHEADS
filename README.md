@@ -92,6 +92,60 @@ callers before Harmony can touch it.
 | `Sight memory (seconds)` | `10` | How long a bot keeps hunting a player it has lost sight of. `0` = instant forget. |
 | `Log diagnostics` | `false` | Logs cover setup and every sight line foliage converted. |
 
+## Feature 3 - bot navigation stabiliser
+
+Bots in Ravenfield can look frantic: they shuffle left and right in a firefight, snap their
+movement direction at every path corner, and sometimes run on the spot or reverse repeatedly. The
+cause is not one bug but four behaviours that compound each other:
+
+| Where | What it does |
+| --- | --- |
+| `AiActorController.Goto` | Starts a new A* path whenever the requested destination is more than 2 m from the current path end. It has no cooldown, so any caller that runs every frame can request a path every frame. |
+| `AiActorController.AiTrack` | While a target is out of sight it calls `Goto(ExtrapolateLastSeenTargetPosition(2f))`. That projects the target's last velocity two seconds beyond the time already elapsed, so the destination keeps sliding away from where the player was actually last seen, and every slide triggers another repath. |
+| `AiActorController.StrafeTarget` | Picks a random side, pathfinds 2 m sideways, and repeats as soon as its 1.4-3 s action ends. At close range this is the visible left-right shuffle. |
+| `AiActorController.Velocity` | Points straight at the current waypoint. Movement direction snaps at every path corner even though the actor body turns slowly. |
+
+The stabiliser adds a governor in front of those four behaviours rather than replacing the AI:
+
+- **Path request cooldown and deadzone.** A bot may start at most one path per cooldown, and a
+  destination within the deadzone of the previous one counts as the same order. A genuinely new
+  objective (more than four deadzones away) is still allowed through immediately, so orders remain
+  responsive.
+- **Failed-path backoff.** When A* reports an error, the bot waits before retrying. This is what
+  stops an unreachable patrol point or order destination from producing a path request every frame.
+- **Chase lead clamp.** The last-seen point may only be projected a few metres forward, so bots
+  search where the player actually went instead of chasing a target's stale velocity.
+- **Strafe pause.** A short random pause is inserted between strafes, removing the constant
+  back-and-forth while keeping combat movement.
+- **Turn-rate limit.** Infantry movement direction is rotated toward the waypoint at a bounded
+  angular rate instead of snapping. Vehicles, ladders, parachutes, scripted paths and ragdolls are
+  left alone.
+
+### Diagnostics
+
+With `Log diagnostics` on, the mod counts and logs the three signatures that identify a remaining
+nav problem:
+
+- `started N paths in one second` - a path-request storm (raise the cooldown or inspect the caller).
+- `reversed heading N times in two seconds` - a destination that keeps flipping under the bot.
+- `is stuck on a path` - it has a path and wants to move but its position barely changes.
+
+Each line includes the actor index and, for path storms, the destination, so a bad map or order can
+be narrowed down.
+
+### Settings
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | `true` | Master switch. |
+| `Path request cooldown` | `0.35` | Minimum seconds between new A* paths from one bot. `0` disables the limit. |
+| `Repath deadzone` | `3` | Destinations this close to the previous one count as the same order. |
+| `Failed path backoff` | `1` | Wait after an A* error before retrying. |
+| `Chase lead limit` | `4` | Maximum metres the last-seen position may be projected forward. `0` = exact last-seen spot. |
+| `Strafe cooldown` | `1` | Pause between combat strafes. `0` = vanilla frequency. |
+| `Movement turn rate` | `720` | Maximum degrees per second the movement direction may turn. `0` disables smoothing. |
+| `Log diagnostics` | `false` | Logs path storms, reversals and stuck bots. |
+
 ## Layout
 
 ```
@@ -138,3 +192,6 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   you install an SDK later.
 - `Options.Apply` is `private`; the patch binds it reflectively, so do not rename it in the patch
   without also updating `apply.ps1`-style hard-coded names.
+- The bot navigation feature patches `AiActorController` and subscribes to its `OnPathComplete`
+  callback, whose parameter type lives in `AstarPathfindingProject.dll`. Both `build.ps1` and the
+  csproj reference that assembly from the game's `Managed` folder.

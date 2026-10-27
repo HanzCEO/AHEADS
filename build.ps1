@@ -49,7 +49,7 @@ $Dll = Join-Path $OutDir 'MissionGunner.dll'
 
 $References = @(
     'mscorlib.dll', 'netstandard.dll', 'System.dll', 'System.Core.dll',
-    'Assembly-CSharp.dll', 'UnityEngine.dll', 'UnityEngine.CoreModule.dll', 'UnityEngine.TerrainModule.dll',
+    'Assembly-CSharp.dll', 'AstarPathfindingProject.dll', 'UnityEngine.dll', 'UnityEngine.CoreModule.dll', 'UnityEngine.TerrainModule.dll',
     'UnityEngine.PhysicsModule.dll'
 )
 
