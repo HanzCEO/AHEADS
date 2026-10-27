@@ -168,3 +168,25 @@ Waypoint spacing = 7
 # Setting type: Boolean
 # Default value: false
 Log diagnostics = false
+[Ragdoll stance]
+
+## Master switch. An actor knocked over while crouched or prone goes back into
+## that stance when it gets up, instead of standing. Applies to the player and
+## to bots.
+# Setting type: Boolean
+# Default value: true
+Enabled = true
+
+## How long a bot keeps the restored stance before its own AI stance logic takes
+## over again. Without this the bot stands up on the very next frame, because the
+## AI re-decides its stance every frame. The player is not affected - their
+## crouch/prone toggle is simply restored.
+# Setting type: Single
+# Default value: 2.5
+# Acceptable value range: From 0 to 10
+Bot stance hold (seconds) = 2.5
+
+## Logs every stance restored after a ragdoll.
+# Setting type: Boolean
+# Default value: false
+Log diagnostics = false

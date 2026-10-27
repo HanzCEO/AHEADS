@@ -180,6 +180,38 @@ The bend also eases out at sharp corners, so it cannot cut through the obstacle 
 | `Waypoint spacing` | `7` | Metres between inserted waypoints on a long straight segment. |
 | `Log diagnostics` | `false` | Logs reshaped routes, bow sizes and rejected bends. |
 
+## Feature 5 - crouch/prone survives a ragdoll
+
+When an actor is shot and loses its balance it is ragdolled, and the game forgets the stance it was
+in. Two separate resets are responsible:
+
+| Where | What it does |
+| --- | --- |
+| `FpsActorController.StartRagdoll` | Calls `crouchInput.Reset()` and `proneInput.Reset()`. Crouch is a toggle by default, so the toggle is cleared and the player stands up as soon as the get-up animation ends. |
+| `AiActorController.UpdateStance` | Re-derives the wanted stance from scratch every frame. A bot that was prone because it had no path and a target in sight stands up as soon as the ragdoll disturbs that condition. |
+
+`Actor.stance` itself is *not* lost - `Actor.UpdateMovement` is the only thing that changes it and
+`Actor.Update` skips that call while `fallenOver`. The stance read when `Actor.FinishGettingUp`
+runs is therefore the stance the actor fell in, so the fix is to put it back there:
+
+- `Actor.FinishGettingUp` postfix restores the remembered stance with `Actor.ForceStance`.
+- For the player, the crouch/prone toggle is restored as well (`PlayerActionInput.useToggle`),
+  otherwise the next `UpdateMovement` would ask for Stand again on the following frame. Hold-mode
+  crouch reads the real key, so it is unaffected and standing up when you let go still works.
+- For bots the stance is pinned for a short window, because their own stance logic runs every
+  frame and would otherwise undo the restore immediately. After the window normal AI behaviour
+  resumes.
+- Water, parachute landings and vehicle seats are left alone - those paths force a standing stance
+  deliberately.
+
+### Settings
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | `true` | Master switch. |
+| `Bot stance hold (seconds)` | `2.5` | How long a bot keeps the restored stance before its AI takes over again. `0` restores it for a single frame. |
+| `Log diagnostics` | `false` | Logs every stance restored after a ragdoll. |
+
 ## Layout
 
 ```
@@ -242,3 +274,12 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   reshaping the stale list would corrupt the path the bot is already following.
 - Route variety skips any path containing a ladder. `LadderPathSection.enterWaypoint` stores an index
   into the waypoint list, so inserting points would make ladder traversal jump to the wrong place.
+- `Actor.FinishGettingUp` is private and is reached both from the normal get-up and from
+  `InstantGetUp` (parachute landing, water, entering a seat). The stance restore therefore reads
+  `Actor.stance` at that moment instead of caching it at `FallOver` - the water and seat paths force
+  `Stand` before getting up, so nothing is wrongly restored. Water, parachutes and seats are skipped
+  explicitly as well.
+- The stance feature needs `UnityEngine.AnimationModule.dll` for `Animator.SetBool`, so both
+  `build.ps1` and the csproj reference it. Crouch/prone toggles live in the private
+  `FpsActorController.crouchInput` / `proneInput` struct fields, so they are written reflectively;
+  `PlayerActionInput.useToggle` itself is public.
