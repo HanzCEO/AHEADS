@@ -31,7 +31,7 @@ namespace MissionGunner
     public sealed class MissionGunnerPlugin : BaseUnityPlugin
     {
         public const string Guid = "local.missiongunner";
-        public const string Version = "0.6.1";
+        public const string Version = "0.6.2";
 
         internal static ManualLogSource Log;
 
@@ -792,6 +792,17 @@ namespace MissionGunner
         private static Coroutine _rallyRoutine;
         private static readonly List<AiActorController> RallyHeld = new List<AiActorController>();
         private static string _formationKey;
+
+        // One spawn transform per life, shared by the player and the whole fire team.
+        private const float SquadSpawnRadius = 40f;
+
+        private static Vector3 _squadSpawnPosition;
+        private static SpawnPoint _squadSpawnPoint;
+        private static int _squadSpawnCount;
+        private static int _squadSpawnGeneration;
+        private static int _spawnGeneration;
+        private static bool _placeOnSpawn;
+
         private static float _nextTick;
         private static float _nextFormAttempt;
 
@@ -821,6 +832,14 @@ namespace MissionGunner
             _playerRole = SquadRole.Rifleman;
             _formationKey = null;
             _nextTick = 0f;
+
+            // A new level starts a new deployment generation.
+            _spawnGeneration = 0;
+            _squadSpawnGeneration = 0;
+            _squadSpawnPoint = null;
+            _squadSpawnPosition = Vector3.zero;
+            _squadSpawnCount = 0;
+            _placeOnSpawn = false;
             _nextFormAttempt = 0f;
 
             Roles.Clear();
@@ -832,7 +851,9 @@ namespace MissionGunner
         /// <summary>
         /// Called from the <c>SpawnActorListDeferred</c> prefix. Removes the player from the vanilla
         /// spawn list and starts the held-deploy coroutine, so the bots in the same list still spawn
-        /// normally while the player waits for them.
+        /// normally while the player waits for them. The bots that will make up the fire team are
+        /// reserved from this wave, so they are the ones spawning with the player rather than
+        /// whoever happens to be alive on the other side of the map.
         /// </summary>
         internal static void HoldPlayerSpawn(GameModeBase mode, List<Actor> actorsToSpawn, int team)
         {
@@ -853,7 +874,57 @@ namespace MissionGunner
             }
 
             actorsToSpawn.Remove(player);
-            BeginDeploy(player);
+
+            // The first wave the player is part of starts a fresh fire team; later waves only top
+            // it up. Bots from the previous life are still alive somewhere else on the map and must
+            // not be re-used, so the roster is only cleared when a new deployment begins.
+            if (!_deployPending)
+            {
+                Roster.Clear();
+                ReserveWaveSquad(player, actorsToSpawn, team);
+                BeginDeploy(player);
+                return;
+            }
+
+            ReserveWaveSquad(player, actorsToSpawn, team);
+        }
+
+        /// <summary>
+        /// Claims bots out of the wave that is about to spawn and puts them on the fire-team roster.
+        /// These are the bots the player deploys with: fresh spawns from the same wave, not whoever
+        /// happens to be alive somewhere else on the map.
+        /// </summary>
+        private static void ReserveWaveSquad(Actor player, List<Actor> actorsToSpawn, int team)
+        {
+            int need = Mathf.Clamp(SquadSize.Value, 2, 8) - 1;
+
+            for (int i = 0; i < actorsToSpawn.Count && Roster.Count < need; i++)
+            {
+                var actor = actorsToSpawn[i];
+                if (actor == null || actor == player || !actor.aiControlled || actor.team != team)
+                {
+                    continue;
+                }
+
+                var ai = actor.controller as AiActorController;
+                if (ai == null || !ai.modifier.canJoinPlayerSquad)
+                {
+                    continue;
+                }
+
+                if (Roster.Contains(actor.actorIndex))
+                {
+                    continue;
+                }
+
+                Roster.Add(actor.actorIndex);
+
+                if (Diagnostic.Value)
+                {
+                    MissionGunnerPlugin.Log.LogInfo(
+                        "lltb: reserved " + actor.name + " from the spawn wave");
+                }
+            }
         }
 
         private static void BeginDeploy(Actor player)
@@ -867,7 +938,11 @@ namespace MissionGunner
             _deployTimedOut = false;
             _deployStarted = Time.time;
             _deployHave = 0;
-            _deployNeed = Mathf.Max(1, Mathf.Clamp(SquadSize.Value, 2, 8) - 1);
+
+            // Wait for exactly the bots reserved out of this wave. Waiting for the configured size
+            // when the wave had fewer would stall the player for the whole timeout for a squadmate
+            // that is never coming; zero reservations means deploying alone straight away.
+            _deployNeed = Mathf.Min(Mathf.Clamp(SquadSize.Value, 2, 8) - 1, Roster.Count);
             _deployRoutine = MissionGunnerPlugin.Instance.StartCoroutine(DeployRoutine(player));
 
             if (Diagnostic.Value)
@@ -898,8 +973,17 @@ namespace MissionGunner
                 var spawn = ResolveSpawn(player);
                 if (spawn != null)
                 {
-                    _deployHave = CountCandidates(player, spawn.GetSpawnPosition());
+                    _deployHave = CountReservedReady(player);
                     if (_deployHave >= _deployNeed)
+                    {
+                        break;
+                    }
+
+                    // The wave has finished and the bots that made it are on their feet. Anything
+                    // that was trimmed out of the wave is never coming, so waiting the full timeout
+                    // for it would only keep the player dead.
+                    if (Time.time - _deployStarted > 1f &&
+                        !GameModeBase.activeGameMode.IsDeferredSpawnRunning(player.team))
                     {
                         break;
                     }
@@ -938,7 +1022,10 @@ namespace MissionGunner
             var finalSpawn = ResolveSpawn(player);
             if (finalSpawn != null && player != null && player.dead && !player.isScheduledToSpawn)
             {
-                player.SpawnAt(finalSpawn.GetSpawnPosition(), Quaternion.identity, null);
+                // Land on the same transform the squad was spawned at, not a new random one from
+                // the same capture point.
+                _placeOnSpawn = true;
+                player.SpawnAt(SquadSpawnPosition(finalSpawn, false), Quaternion.identity, null);
             }
 
             _deployPending = false;
@@ -958,9 +1045,44 @@ namespace MissionGunner
             return null;
         }
 
-        private static int CountCandidates(Actor player, Vector3 around)
+        /// <summary>
+        /// How many of the reserved bots are on their feet. The wave spawns them at the AI
+        /// commander's capture point, not at the player's, so this counts readiness rather than
+        /// distance - the squad is moved onto the player's spawn transform when the player lands.
+        /// </summary>
+        private static int CountReservedReady(Actor player)
         {
-            return FindCandidates(player, around).Count;
+            int count = 0;
+
+            for (int i = 0; i < Roster.Count; i++)
+            {
+                var actor = FindActor(Roster[i]);
+                if (actor == null || actor.dead || actor.team != player.team || !actor.aiControlled)
+                {
+                    continue;
+                }
+
+                if (actor.IsSeated() || actor.isScheduledToSpawn || actor.isInvisibleFollower)
+                {
+                    continue;
+                }
+
+                var ai = actor.controller as AiActorController;
+                if (ai != null && ai.modifier.canJoinPlayerSquad)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
+        /// <summary>Whether a position is close enough to count as "at this spawn location".</summary>
+        private static bool IsNearSpawn(Vector3 position, Vector3 spawnPosition)
+        {
+            var delta = position - spawnPosition;
+            delta.y = 0f;
+            return delta.sqrMagnitude <= SquadSpawnRadius * SquadSpawnRadius;
         }
 
         /// <summary>
@@ -1011,21 +1133,37 @@ namespace MissionGunner
             bool allowPartial = _deployTimedOut;
             _deployTimedOut = false;
 
-            if (!FormSquad(actor, _playerRole, allowPartial, true))
+            // Only a real deployment moves the team onto the player's spawn transform. A bot
+            // take-over also calls SpawnAt, but from wherever that bot happened to stand.
+            bool place = _placeOnSpawn;
+            _placeOnSpawn = false;
+
+            // The reserved wave bots are fresh spawns, so they are the team. Fall back to nearby
+            // bots only for game modes that never hand the player a spawn wave.
+            bool rosterOnly = Roster.Count > 0;
+
+            if (!FormSquad(actor, _playerRole, allowPartial, true, place, rosterOnly))
             {
                 _nextFormAttempt = Time.time + 1f;
             }
         }
 
         /// <summary>
-        /// Called from the <c>Actor.SpawnAt</c> prefix. A fire-team bot that respawns is placed at
-        /// the capture point the player is about to deploy from, so the squad comes back together
-        /// instead of trickling in from whichever point the AI commander picked.
+        /// Called from the <c>Actor.SpawnAt</c> prefix. The fire team deploys from one spawn
+        /// transform rather than from the capture point as a whole: a point owns several child
+        /// spawn transforms and <see cref="SpawnPoint.GetSpawnPosition"/> picks one at random, so
+        /// calling it per actor scattered the squad over the entire capture zone.
         /// </summary>
         internal static void RedirectSquadSpawn(Actor actor, ref Vector3 position)
         {
-            if (!Enabled.Value || actor == null || !actor.aiControlled)
+            if (!Enabled.Value || actor == null)
             {
+                return;
+            }
+
+            if (!actor.aiControlled)
+            {
+                RememberPlayerSpawn(actor, ref position);
                 return;
             }
 
@@ -1040,13 +1178,109 @@ namespace MissionGunner
                 return;
             }
 
-            position = spawn.GetSpawnPosition();
+            Vector3 chosen = SquadSpawnPosition(spawn, true);
 
             if (Diagnostic.Value)
             {
                 MissionGunnerPlugin.Log.LogInfo(
-                    "lltb: respawning " + actor.name + " at " + spawn.name);
+                    "lltb: respawning " + actor.name + " with the squad at " + spawn.name);
             }
+
+            position = chosen;
+        }
+
+        /// <summary>
+        /// The player anchors the deployment: when no spawn transform has been picked for this
+        /// deployment yet, the spot the player lands on becomes the squad's spot. When the bots got
+        /// there first their pick stands - it is the same capture point, and they walk over as squad
+        /// members once the player is in.
+        /// </summary>
+        private static void RememberPlayerSpawn(Actor player, ref Vector3 position)
+        {
+            // Only a deployment through the held spawn defines the squad's spot. A bot take-over
+            // also calls SpawnAt, from wherever that bot stood, and must not move the squad there.
+            if (!_placeOnSpawn)
+            {
+                return;
+            }
+
+            var manager = ActorManager.instance;
+            bool isPlayer = player == LocalPlayer.actor ||
+                            (manager != null && manager.player != null && player == manager.player);
+
+            if (!isPlayer)
+            {
+                return;
+            }
+
+            var spawn = ResolveSpawn(player);
+            if (spawn == null)
+            {
+                return;
+            }
+
+            if (SquadSpawnReusable(spawn))
+            {
+                return;
+            }
+
+            _squadSpawnPoint = spawn;
+            _squadSpawnPosition = position;
+            _squadSpawnCount = 0;
+            _squadSpawnGeneration = _spawnGeneration;
+        }
+
+        /// <summary>
+        /// Whether the committed spawn transform still applies. It holds for the whole life: a
+        /// squadmate that respawns a minute later still belongs at the capture point the player
+        /// chose. It is dropped when the player dies (new generation) or picks another point.
+        /// </summary>
+        private static bool SquadSpawnReusable(SpawnPoint spawn)
+        {
+            return _squadSpawnPoint == spawn &&
+                   _squadSpawnGeneration == _spawnGeneration;
+        }
+
+        /// <summary>
+        /// The one position this deployment uses. The first actor to spawn picks the capture point's
+        /// child transform and everyone else reuses it; the bots are placed in a tight ring around
+        /// it so the player lands in the middle of the squad instead of inside one of them.
+        /// </summary>
+        private static Vector3 SquadSpawnPosition(SpawnPoint spawn, bool ring)
+        {
+            Vector3 basePosition = SquadSpawnBase(spawn);
+
+            if (!ring)
+            {
+                // The player takes the exact spot the squad was told to deploy from.
+                return basePosition;
+            }
+
+            int index = _squadSpawnCount++;
+            int ringIndex = index / 6;
+            int slot = index % 6;
+
+            float radius = 1.8f + 1.4f * ringIndex;
+            float angle = (slot * 60f + 90f) * Mathf.Deg2Rad;
+
+            return basePosition + new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle)) * radius;
+        }
+
+        /// <summary>
+        /// The base spawn transform for this deployment, picked once and reused. Never consumes a
+        /// ring slot, so it is safe to call from the counting loop.
+        /// </summary>
+        private static Vector3 SquadSpawnBase(SpawnPoint spawn)
+        {
+            if (!SquadSpawnReusable(spawn))
+            {
+                _squadSpawnPoint = spawn;
+                _squadSpawnPosition = spawn.GetSpawnPosition();
+                _squadSpawnCount = 0;
+                _squadSpawnGeneration = _spawnGeneration;
+            }
+
+            return _squadSpawnPosition;
         }
 
         /// <summary>
@@ -1107,8 +1341,21 @@ namespace MissionGunner
             return fps.playerSquad.aiMembers.Count >= need;
         }
 
+        /// <summary>
+        /// Builds or tops up the fire team.
+        /// </summary>
+        /// <param name="rally">Hold the fresh team in a ring around its leader for a moment.</param>
+        /// <param name="place">
+        /// Move the chosen bots onto the player's spawn transform. Only true on the frame the
+        /// player lands: the reserved bots were spawned by the wave at the AI commander's capture
+        /// point, so they have to be brought over to the spot the player actually deployed at.
+        /// </param>
+        /// <param name="rosterOnly">
+        /// Only use bots reserved out of the player's spawn wave. False is the fallback for game
+        /// modes that spawn the player without that wave.
+        /// </param>
         private static bool FormSquad(Actor player, SquadRole playerRole, bool allowPartial,
-                                      bool rally)
+                                      bool rally, bool place, bool rosterOnly)
         {
             var fps = LocalPlayer.controller;
             if (fps == null || player == null)
@@ -1138,7 +1385,7 @@ namespace MissionGunner
             }
 
             int missing = need - squad.aiMembers.Count;
-            var candidates = FindCandidates(player, player.Position());
+            var candidates = FindCandidates(player, player.Position(), rosterOnly);
 
             // FindCandidates also returns bots that are already in this squad (the old fire team
             // survives the player's death), so filter those out before filling the empty slots.
@@ -1183,6 +1430,11 @@ namespace MissionGunner
 
                 Roles[ai.actor.actorIndex] = roles[i];
                 EquipRole(ai.actor, roles[i]);
+            }
+
+            if (place)
+            {
+                PlaceSquadAtSpawn(squad, player);
             }
 
             // Reordering the squad, picking a new formation and telling the game mode about it are
@@ -1234,6 +1486,45 @@ namespace MissionGunner
         }
 
         /// <summary>
+        /// Puts the whole fire team on the player's spawn transform, in a tight ring so nobody
+        /// spawns inside anybody else. The wave spawns its bots at the AI commander's capture
+        /// point, so this is what makes the squad actually appear with the player.
+        /// </summary>
+        private static void PlaceSquadAtSpawn(Squad squad, Actor player)
+        {
+            var spawn = ResolveSpawn(player);
+            Vector3 center = spawn != null ? SquadSpawnBase(spawn) : player.Position();
+            float step = 360f / Mathf.Max(1, squad.aiMembers.Count);
+
+            for (int i = 0; i < squad.aiMembers.Count; i++)
+            {
+                var ai = squad.aiMembers[i];
+                if (ai == null || ai.actor == null || ai.actor.dead || ai.actor.IsSeated())
+                {
+                    continue;
+                }
+
+                // A bot that is already at the spawn location stays where the game put it.
+                if (IsNearSpawn(ai.actor.Position(), center))
+                {
+                    continue;
+                }
+
+                float angle = step * i * Mathf.Deg2Rad;
+                var offset = new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle)) * 1.8f;
+                var target = center + offset;
+                target.y = center.y;
+
+                if (ai.HasPath())
+                {
+                    ai.CancelPath(false);
+                }
+
+                ai.actor.SetPositionAndRotation(target, ai.actor.transform.rotation);
+            }
+        }
+
+        /// <summary>
         /// Identity of the current team shape. FormSquad runs every couple of seconds while a slot
         /// is empty; reordering the squad and rerolling its formation on every one of those calls
         /// would make the followers jitter, so the heavy steps only run when this changes.
@@ -1254,38 +1545,35 @@ namespace MissionGunner
         /// <summary>
         /// Records which bots belong to the fire team. Members that died stay on the list: their
         /// actor is the same actor when it respawns, so they can be pulled back into the squad and
-        /// can be redirected to the squad's capture point.
+        /// can be redirected to the squad's capture point. The list is capped at the fire-team size
+        /// so leftover reservations cannot pile up.
         /// </summary>
         private static void RememberRoster(Squad squad)
         {
+            int need = Mathf.Clamp(SquadSize.Value, 2, 8) - 1;
             var kept = new List<int>();
 
-            for (int i = 0; i < Roster.Count; i++)
+            // Squad members first, so a full team always keeps the bots that are actually in it.
+            for (int i = 0; i < squad.aiMembers.Count && kept.Count < need; i++)
             {
-                int index = Roster[i];
-                var actor = FindActor(index);
-
-                if (actor == null)
+                var ai = squad.aiMembers[i];
+                if (ai != null && ai.actor != null && !kept.Contains(ai.actor.actorIndex))
                 {
-                    continue;
-                }
-
-                bool member = squad.aiMembers.Contains(actor.controller as AiActorController);
-                if (member || actor.dead)
-                {
-                    kept.Add(index);
+                    kept.Add(ai.actor.actorIndex);
                 }
             }
 
-            for (int i = 0; i < squad.aiMembers.Count; i++)
+            // Then the rest of the roster: reservations that have not spawned yet and members that
+            // died and are waiting to come back.
+            for (int i = 0; i < Roster.Count && kept.Count < need; i++)
             {
-                var ai = squad.aiMembers[i];
-                if (ai == null || ai.actor == null || kept.Contains(ai.actor.actorIndex))
+                int index = Roster[i];
+                if (kept.Contains(index) || FindActor(index) == null)
                 {
                     continue;
                 }
 
-                kept.Add(ai.actor.actorIndex);
+                kept.Add(index);
             }
 
             Roster.Clear();
@@ -1473,7 +1761,19 @@ namespace MissionGunner
             squad.MakeLeader(leader);
         }
 
-        private static List<AiActorController> FindCandidates(Actor player, Vector3 around)
+        /// <summary>
+        /// Bots the fire team may be built from.
+        ///
+        /// With <paramref name="rosterOnly"/> the team can only be filled with bots reserved out of
+        /// the player's own spawn wave. That is what keeps a dead squadmate from being replaced by
+        /// an unrelated bot a second later: the squad is allowed to run out of people.
+        ///
+        /// Without it (the fallback for game modes that never hand the player a spawn wave) a bot
+        /// also has to be standing near <paramref name="around"/>, so nothing is pulled in from the
+        /// other side of the map.
+        /// </summary>
+        private static List<AiActorController> FindCandidates(Actor player, Vector3 around,
+                                                             bool rosterOnly)
         {
             var result = new List<AiActorController>();
 
@@ -1497,6 +1797,18 @@ namespace MissionGunner
                 }
 
                 if (actor.IsSeated() || actor.isScheduledToSpawn || actor.isInvisibleFollower)
+                {
+                    continue;
+                }
+
+                bool reserved = Roster.Contains(actor.actorIndex);
+
+                if (rosterOnly && !reserved)
+                {
+                    continue;
+                }
+
+                if (!reserved && !IsNearSpawn(actor.Position(), around))
                 {
                     continue;
                 }
@@ -1879,6 +2191,10 @@ namespace MissionGunner
                     _playerWasDead = true;
                     Lines.Clear();
                     ReleaseRally();
+
+                    // A new life picks a new spawn transform; the squad must not keep using the
+                    // one the previous deployment landed on.
+                    _spawnGeneration++;
                 }
 
                 _active = false;
@@ -1901,20 +2217,16 @@ namespace MissionGunner
                 return;
             }
 
-            // Keep the fire team topped up. Members leave the squad when they die, so this also
-            // pulls them back in as they respawn, and rebuilds the team if it was wiped out.
+            // Re-admit reserved squadmates that have come back from the dead. This only ever fills
+            // slots with bots reserved out of the player's spawn wave - no replacements are pulled
+            // in - so a squad that loses people stays short until those same bots respawn.
             if (Time.time >= _nextFormAttempt && !SquadIsFull())
             {
                 _nextFormAttempt = Time.time + 2f;
 
-                if (squad.aiMembers.Count == 0)
-                {
-                    _announced = false;
-                }
-
                 _playerRole = DetectRole(player);
 
-                if (FormSquad(player, _playerRole, true, false))
+                if (FormSquad(player, _playerRole, true, false, false, true))
                 {
                     squad = fps.playerSquad;
                 }

@@ -278,20 +278,34 @@ Leader, the AI with the Team Leader role is installed as the squad leader; other
 
 `GameModeBase.SpawnActorListDeferred` is the single place where a wave turns ready actors into
 spawned ones. A prefix removes the player from that wave and starts a small coroutine. The bots in
-the same wave still spawn normally. The coroutine waits until three friendly, on-foot bots exist,
+the same wave still spawn normally. The coroutine waits until the reserved bots are on their feet,
 then calls `Actor.SpawnAt` for the player. `Actor.SpawnAt` is also postfixed, so game modes that do
 not use the deferred wave path still get a squad as soon as the player appears.
+
+The prefix also **reserves** up to three bots out of that same wave. Those reservations are the only
+bots the fire team may be built from, so the player deploys with fresh spawns rather than with
+whoever happens to be alive on the far side of the map. The player's spawn is postponed until the
+reserved bots are on their feet; the wait is capped by `Max wait for squad`. If the wave could not
+supply a full team the player deploys with whatever it did supply.
 
 A `Squad.AddMember` prefix caps the player's squad at the configured size. The vanilla squad-call
 key can therefore never grow the fire team past four.
 
 ### Squad respawn
 
-The bots that make up the fire team are remembered by actor index, and that roster survives the
-player's death. When a member of the team respawns, a prefix on `Actor.SpawnAt` moves its spawn
-position to the capture point the player has selected, so the squad deploys together instead of
-trickling in from whichever point the AI commander picked. The squad is then topped back up from the
-roster as members reappear, which is also how the team refills after individual deaths.
+The reserved bots are remembered by actor index. A capture point owns several child spawn transforms
+and `SpawnPoint.GetSpawnPosition()` picks one at random, so asking it once per actor scattered the
+squad over the whole capture zone. Instead one transform is picked per life and reused: the player
+lands on it and the bots form a tight ring around it, so the fire team appears as one group at one
+spawn location. Bots that the wave spawned at the AI commander's capture point are moved onto that
+same transform when the player lands.
+
+The pick is dropped when the player dies (a new life starts a new team) and when a different capture
+point is selected. A squadmate that dies later and respawns comes back to that same capture point.
+
+The squad is allowed to **deplete**. A dead squadmate is never replaced by another bot: the slot
+stays empty until that same bot respawns, and only then does it rejoin. If every member is killed the
+player is left alone until they respawn.
 
 A freshly spawned team forms a loose ring around its leader and holds it for a few seconds before
 it starts moving. The AI's default movement is overridden for the duration, otherwise the follower
@@ -324,7 +338,7 @@ is the same width as the radio and sits directly on top of it, bottom-left of th
 | --- | --- | --- |
 | `Enabled` | `true` | Master switch for the held spawn, fire team and callouts. |
 | `Squad size` | `4` | Actors in the fire team, including the player. |
-| `Max wait for squad (seconds)` | `45` | How long the spawn may be held. On expiry the player deploys and the squad fills as bots appear. |
+| `Max wait for squad (seconds)` | `45` | How long the spawn may be held for the reserved bots. On expiry the player deploys and the squad fills as bots appear. |
 | `Callout cooldown (seconds)` | `20` | Minimum gap before the same enemy group can be reported again. |
 | `Chat line lifetime (seconds)` | `12` | How long a callout stays in the chat box. |
 | `Rally seconds` | `5` | How long a freshly spawned team circles its leader before moving. `0` disables it. |
@@ -422,6 +436,22 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   the fire-team roster. The roster keeps dead members on purpose: `AiActorController.Die` drops a bot
   from its `Squad`, so without the roster there is nothing left to recognise it by when it respawns.
   `RememberRoster` therefore keeps dead entries instead of rebuilding the list from the live squad.
+- The roster is cleared in `HoldPlayerSpawn`, not when the death is noticed. `HoldPlayerSpawn` fires
+  exactly once per life - the player is removed from that wave's list - so that is the one race-free
+  moment to start a new fire team. Clearing it in the death branch of `Tick` could drop reservations
+  that a wave had already made in the same frame.
+- Do not re-add arbitrary bots to a short squad. `Tick` only calls `FormSquad` with
+  `rosterOnly: true`, so a squad that loses people stays short until those same bots respawn.
+  Pulling a nearby bot in as a replacement made the squad effectively immortal and read as a dead
+  teammate instantly respawning.
+- The spawn position itself is cached per life (`SquadSpawnPosition`). Do not go back to calling
+  `SpawnPoint.GetSpawnPosition()` per actor: it returns a random child transform of the capture
+  point, so every member of the squad lands somewhere else inside the zone. The cache is keyed by
+  spawn point plus a generation counter that is bumped when the player dies.
+- `PlaceSquadAtSpawn` teleports reserved bots onto the player's spawn transform. It has to: the wave
+  spawns its bots at the AI commander's order source, which is usually not the capture point the
+  player chose. It only runs when `_placeOnSpawn` is set by the deploy coroutine, so a bot take-over
+  (which also calls `Actor.SpawnAt`) does not yank the squad across the map.
 - The spawn rally calls `AiActorController.OverrideDefaultMovement` and `Goto(..., true)` on every
   member. The override must always be released - `ReleaseRally` runs on player death and on scene
   load, otherwise a death during the rally would freeze the squad's movement for the rest of the
