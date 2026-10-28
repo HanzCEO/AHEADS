@@ -31,7 +31,7 @@ namespace MissionGunner
     public sealed class MissionGunnerPlugin : BaseUnityPlugin
     {
         public const string Guid = "local.missiongunner";
-        public const string Version = "0.6.0";
+        public const string Version = "0.6.1";
 
         internal static ManualLogSource Log;
 
@@ -290,6 +290,13 @@ namespace MissionGunner
                     "How long a squad callout stays in the chat box.",
                     new AcceptableValueRange<float>(2f, 60f)));
 
+            Lltb.RallySeconds = Config.Bind(
+                "Long Live The Brotherhood", "Rally seconds", 5f,
+                new ConfigDescription(
+                    "How long a freshly spawned fire team holds a loose circle around its leader " +
+                    "before it starts moving. 0 disables the rally.",
+                    new AcceptableValueRange<float>(0f, 20f)));
+
             Lltb.Diagnostic = Config.Bind(
                 "Long Live The Brotherhood", "Log diagnostics", false,
                 "Logs spawn holds, squad composition, role assignment and every callout.");
@@ -512,12 +519,28 @@ namespace MissionGunner
             _target = null;
         }
 
-        /// <summary>Compass heading of an actor's body facing, 0-360 degrees.</summary>
+        /// <summary>Compass heading of an actor's facing, 0-360 degrees.</summary>
         internal static float Heading(Actor actor)
         {
             if (actor == null)
             {
                 return 0f;
+            }
+
+            // The actor's transform yaw is only written when the body turns to walk, so a player
+            // standing still and looking around never rotates it - the strip looked frozen. The
+            // controller's facing is updated every frame and is the direction the actor is
+            // actually looking or aiming in, which is what a compass should read.
+            var controller = actor.controller;
+            if (controller != null)
+            {
+                var facing = controller.FacingDirection();
+                facing.y = 0f;
+
+                if (facing.sqrMagnitude > 0.0001f)
+                {
+                    return Mathf.Repeat(Mathf.Atan2(facing.x, facing.z) * Mathf.Rad2Deg, 360f);
+                }
             }
 
             return Mathf.Repeat(actor.transform.eulerAngles.y, 360f);
@@ -571,22 +594,20 @@ namespace MissionGunner
             EnsureStyles(scale);
 
             float width = StripWidth.Value * scale;
-            float height = 56f * scale;
+            float height = 62f * scale;
             float x = (Screen.width - width) * 0.5f;
             float y = 10f * scale;
 
             var strip = new Rect(x, y, width, height);
 
-            var previous = GUI.color;
-            GUI.color = new Color(0f, 0f, 0f, 0.52f);
-            GUI.DrawTexture(strip, Texture2D.whiteTexture);
-            GUI.color = previous;
-
+            // No backing plate: the strip is drawn straight over the world so it does not box in
+            // the view. The labels carry a dark shadow instead so they stay legible on bright sky.
             DrawCentreMarker(strip, scale);
             DrawTicks(strip, actor, scale);
 
-            GUI.Label(new Rect(x, y + 30f * scale, width, 22f * scale),
-                      (Mathf.RoundToInt(Heading(actor)) % 360) + "\u00B0", _degreeStyle);
+            LabelWithShadow(new Rect(x, y + 38f * scale, width, 20f * scale),
+                            (Mathf.RoundToInt(Heading(actor)) % 360) + "\u00B0",
+                            _degreeStyle);
         }
 
         private static void DrawTicks(Rect strip, Actor actor, float scale)
@@ -595,12 +616,12 @@ namespace MissionGunner
 
             // Only the visible 120 degrees are walked, so the loop cost is fixed regardless of
             // how the strip is configured.
-            int start = Mathf.FloorToInt((heading - 60f) / 5f) * 5;
-            int end = Mathf.CeilToInt((heading + 60f) / 5f) * 5;
+            int start = Mathf.FloorToInt(heading - 60f);
+            int end = Mathf.CeilToInt(heading + 60f);
 
             var previous = GUI.color;
 
-            for (int degrees = start; degrees <= end; degrees += 5)
+            for (int degrees = start; degrees <= end; degrees++)
             {
                 float relative = Mathf.DeltaAngle(heading, degrees);
                 if (relative < -60f || relative > 60f)
@@ -613,20 +634,22 @@ namespace MissionGunner
 
                 bool cardinal = Mathf.Approximately(Mathf.Repeat(degrees, 90f), 0f);
                 bool major = Mathf.Approximately(Mathf.Repeat(degrees, 15f), 0f);
+                bool medium = Mathf.Approximately(Mathf.Repeat(degrees, 5f), 0f);
+                bool label = Mathf.Approximately(Mathf.Repeat(degrees, 45f), 0f);
 
-                float tickHeight = (cardinal ? 13f : (major ? 9f : 5f)) * scale;
-                float tickWidth = (cardinal ? 2f : 1f) * scale;
+                float tickHeight = (cardinal ? 20f : (major ? 15f : (medium ? 10f : 6f))) * scale;
+                float tickWidth = (cardinal ? 3f : (major ? 2.25f : (medium ? 1.5f : 1.1f))) * scale;
 
-                GUI.color = new Color(1f, 1f, 1f, cardinal ? 0.95f : (major ? 0.75f : 0.45f));
+                GUI.color = new Color(1f, 1f, 1f,
+                                      cardinal ? 0.95f : (major ? 0.82f : (medium ? 0.6f : 0.34f)));
                 GUI.DrawTexture(new Rect(px - tickWidth * 0.5f, strip.y, tickWidth, tickHeight),
                                 Texture2D.whiteTexture);
 
-                if (cardinal)
+                if (label)
                 {
-                    GUI.color = Color.white;
-                    GUI.Label(new Rect(px - 24f * scale, strip.y + 12f * scale, 48f * scale,
-                                       14f * scale),
-                              Cardinal(degrees), _cardinalStyle);
+                    LabelWithShadow(new Rect(px - 24f * scale, strip.y + 21f * scale, 48f * scale,
+                                             14f * scale),
+                                    Cardinal(degrees), _cardinalStyle);
                 }
             }
 
@@ -637,9 +660,24 @@ namespace MissionGunner
         {
             var previous = GUI.color;
             GUI.color = new Color(1f, 0.32f, 0.22f, 0.95f);
-            GUI.DrawTexture(new Rect(strip.center.x - scale, strip.y, 2f * scale, 16f * scale),
+            GUI.DrawTexture(new Rect(strip.center.x - 1.5f * scale, strip.y, 3f * scale, 22f * scale),
                             Texture2D.whiteTexture);
             GUI.color = previous;
+        }
+
+        /// <summary>
+        /// Draws a label with a one-pixel black shadow. Without a backing plate this is what keeps
+        /// the white numbers readable against a bright sky.
+        /// </summary>
+        private static void LabelWithShadow(Rect rect, string text, GUIStyle style)
+        {
+            var previous = GUI.color;
+
+            GUI.color = new Color(0f, 0f, 0f, 0.7f);
+            GUI.Label(new Rect(rect.x + 1f, rect.y + 1f, rect.width, rect.height), text, style);
+
+            GUI.color = previous;
+            GUI.Label(rect, text, style);
         }
 
         private static void EnsureStyles(float scale)
@@ -697,6 +735,7 @@ namespace MissionGunner
         internal static ConfigEntry<float> MaxWait;
         internal static ConfigEntry<float> CalloutCooldown;
         internal static ConfigEntry<float> ChatDuration;
+        internal static ConfigEntry<float> RallySeconds;
         internal static ConfigEntry<bool> Diagnostic;
 
         internal enum SquadRole
@@ -717,6 +756,15 @@ namespace MissionGunner
         private const int MaxChatLines = 10;
         private const int VisibleChatLines = 7;
 
+        // Layout is shared by the radio and the squad bar so the two always line up.
+        private const float ChatWidth = 720f;
+        private const float ChatBottomMargin = 120f;
+        private const float ChatLineHeight = 20f;
+        private const float ChatHeaderHeight = 20f;
+        private const float ChatPadding = 8f;
+        private const float SquadBarHeight = 24f;
+        private const float SquadBarGap = 4f;
+
         private static readonly Color CalloutColor = new Color(1f, 0.86f, 0.48f, 1f);
         private static readonly Color SystemColor = new Color(0.62f, 1f, 0.72f, 1f);
 
@@ -724,16 +772,26 @@ namespace MissionGunner
         private static readonly Dictionary<string, float> LastCallout = new Dictionary<string, float>();
         private static readonly List<ChatLine> Lines = new List<ChatLine>();
 
+        /// <summary>
+        /// Actor indices of the bots that make up the player's fire team. It survives the player's
+        /// death: a member drops out of the <see cref="Squad"/> when it dies, but its index stays
+        /// here so the same bot rejoins when it respawns.
+        /// </summary>
+        private static readonly List<int> Roster = new List<int>();
+
         private static SquadRole _playerRole = SquadRole.Rifleman;
         private static bool _active;
-        private static bool _formedForLife;
         private static bool _announced;
         private static bool _deployPending;
         private static bool _deployTimedOut;
+        private static bool _playerWasDead;
         private static float _deployStarted;
         private static int _deployHave;
         private static int _deployNeed;
         private static Coroutine _deployRoutine;
+        private static Coroutine _rallyRoutine;
+        private static readonly List<AiActorController> RallyHeld = new List<AiActorController>();
+        private static string _formationKey;
         private static float _nextTick;
         private static float _nextFormAttempt;
 
@@ -750,21 +808,25 @@ namespace MissionGunner
                 MissionGunnerPlugin.Instance.StopCoroutine(_deployRoutine);
             }
 
+            ReleaseRally();
+
             _deployRoutine = null;
             _deployPending = false;
             _deployTimedOut = false;
             _deployHave = 0;
             _deployNeed = 0;
-            _formedForLife = false;
             _announced = false;
             _active = false;
+            _playerWasDead = false;
             _playerRole = SquadRole.Rifleman;
+            _formationKey = null;
             _nextTick = 0f;
             _nextFormAttempt = 0f;
 
             Roles.Clear();
             LastCallout.Clear();
             Lines.Clear();
+            Roster.Clear();
         }
 
         /// <summary>
@@ -927,6 +989,9 @@ namespace MissionGunner
                     Roles.Remove(actor.actorIndex);
                 }
 
+                // Rejoining the squad is left to the Tick refill: SpawnAt runs before the wave
+                // finishes assembling its own AI squads, so a bot moved here would immediately be
+                // pulled into the vanilla squad the wave is about to create.
                 return;
             }
 
@@ -939,7 +1004,6 @@ namespace MissionGunner
                 return;
             }
 
-            _formedForLife = false;
             _announced = false;
             _playerRole = DetectRole(actor);
             Compass.Track(actor);
@@ -947,13 +1011,41 @@ namespace MissionGunner
             bool allowPartial = _deployTimedOut;
             _deployTimedOut = false;
 
-            if (FormSquad(actor, _playerRole, allowPartial))
-            {
-                _formedForLife = SquadIsFull();
-            }
-            else
+            if (!FormSquad(actor, _playerRole, allowPartial, true))
             {
                 _nextFormAttempt = Time.time + 1f;
+            }
+        }
+
+        /// <summary>
+        /// Called from the <c>Actor.SpawnAt</c> prefix. A fire-team bot that respawns is placed at
+        /// the capture point the player is about to deploy from, so the squad comes back together
+        /// instead of trickling in from whichever point the AI commander picked.
+        /// </summary>
+        internal static void RedirectSquadSpawn(Actor actor, ref Vector3 position)
+        {
+            if (!Enabled.Value || actor == null || !actor.aiControlled)
+            {
+                return;
+            }
+
+            if (!Roster.Contains(actor.actorIndex))
+            {
+                return;
+            }
+
+            var spawn = ResolveSpawn(LocalPlayer.actor);
+            if (spawn == null || spawn.owner != actor.team)
+            {
+                return;
+            }
+
+            position = spawn.GetSpawnPosition();
+
+            if (Diagnostic.Value)
+            {
+                MissionGunnerPlugin.Log.LogInfo(
+                    "lltb: respawning " + actor.name + " at " + spawn.name);
             }
         }
 
@@ -1015,7 +1107,8 @@ namespace MissionGunner
             return fps.playerSquad.aiMembers.Count >= need;
         }
 
-        private static bool FormSquad(Actor player, SquadRole playerRole, bool allowPartial)
+        private static bool FormSquad(Actor player, SquadRole playerRole, bool allowPartial,
+                                      bool rally)
         {
             var fps = LocalPlayer.controller;
             if (fps == null || player == null)
@@ -1092,16 +1185,29 @@ namespace MissionGunner
                 EquipRole(ai.actor, roles[i]);
             }
 
-            ApplyLeadership(squad, player, playerRole);
-            squad.SetRandomFormation();
+            // Reordering the squad, picking a new formation and telling the game mode about it are
+            // only worth doing when the team actually changed. Tick calls FormSquad every couple of
+            // seconds while a slot is empty, and rerolling the formation each time would make the
+            // followers jitter.
+            string key = FormationKey(squad, playerRole);
+            bool changed = key != _formationKey;
+            _formationKey = key;
+
+            if (changed)
+            {
+                ApplyLeadership(squad, player, playerRole);
+                squad.SetRandomFormation();
+
+                if (GameModeBase.activeGameMode != null)
+                {
+                    GameModeBase.activeGameMode.OnSquadSpawned(squad);
+                }
+            }
+
+            RememberRoster(squad);
 
             _playerRole = playerRole;
             _active = squad.members.Count > 1;
-
-            if (GameModeBase.activeGameMode != null)
-            {
-                GameModeBase.activeGameMode.OnSquadSpawned(squad);
-            }
 
             if (_active && !_announced)
             {
@@ -1112,6 +1218,11 @@ namespace MissionGunner
                          SystemColor);
             }
 
+            if (rally && changed)
+            {
+                BeginRally(squad);
+            }
+
             if (Diagnostic.Value)
             {
                 MissionGunnerPlugin.Log.LogInfo(
@@ -1120,6 +1231,180 @@ namespace MissionGunner
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Identity of the current team shape. FormSquad runs every couple of seconds while a slot
+        /// is empty; reordering the squad and rerolling its formation on every one of those calls
+        /// would make the followers jitter, so the heavy steps only run when this changes.
+        /// </summary>
+        private static string FormationKey(Squad squad, SquadRole playerRole)
+        {
+            string key = ((int)playerRole).ToString();
+
+            for (int i = 0; i < squad.aiMembers.Count; i++)
+            {
+                var ai = squad.aiMembers[i];
+                key += ":" + (ai != null && ai.actor != null ? ai.actor.actorIndex : -1);
+            }
+
+            return key;
+        }
+
+        /// <summary>
+        /// Records which bots belong to the fire team. Members that died stay on the list: their
+        /// actor is the same actor when it respawns, so they can be pulled back into the squad and
+        /// can be redirected to the squad's capture point.
+        /// </summary>
+        private static void RememberRoster(Squad squad)
+        {
+            var kept = new List<int>();
+
+            for (int i = 0; i < Roster.Count; i++)
+            {
+                int index = Roster[i];
+                var actor = FindActor(index);
+
+                if (actor == null)
+                {
+                    continue;
+                }
+
+                bool member = squad.aiMembers.Contains(actor.controller as AiActorController);
+                if (member || actor.dead)
+                {
+                    kept.Add(index);
+                }
+            }
+
+            for (int i = 0; i < squad.aiMembers.Count; i++)
+            {
+                var ai = squad.aiMembers[i];
+                if (ai == null || ai.actor == null || kept.Contains(ai.actor.actorIndex))
+                {
+                    continue;
+                }
+
+                kept.Add(ai.actor.actorIndex);
+            }
+
+            Roster.Clear();
+            Roster.AddRange(kept);
+        }
+
+        private static Actor FindActor(int actorIndex)
+        {
+            var manager = ActorManager.instance;
+            if (manager == null || manager.actors == null)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < manager.actors.Count; i++)
+            {
+                var actor = manager.actors[i];
+                if (actor != null && actor.actorIndex == actorIndex)
+                {
+                    return actor;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// A freshly spawned fire team forms a loose ring around its leader and holds it for a few
+        /// seconds before it starts moving. The default AI movement is overridden for the duration,
+        /// otherwise the follower logic would immediately walk everyone back into formation.
+        /// </summary>
+        private static void BeginRally(Squad squad)
+        {
+            if (squad == null || RallySeconds.Value <= 0f || MissionGunnerPlugin.Instance == null)
+            {
+                return;
+            }
+
+            if (_rallyRoutine != null)
+            {
+                return;
+            }
+
+            _rallyRoutine = MissionGunnerPlugin.Instance.StartCoroutine(RallyRoutine(squad));
+        }
+
+        private static IEnumerator RallyRoutine(Squad squad)
+        {
+            const float radius = 4.5f;
+
+            RallyHeld.Clear();
+
+            for (int i = 0; i < squad.aiMembers.Count; i++)
+            {
+                var ai = squad.aiMembers[i];
+                if (ai == null || ai.actor == null || ai.actor.dead || ai.actor.IsSeated())
+                {
+                    continue;
+                }
+
+                ai.OverrideDefaultMovement();
+                RallyHeld.Add(ai);
+            }
+
+            var leader = squad.Leader();
+            if (leader != null && leader.actor != null && RallyHeld.Count > 0)
+            {
+                Vector3 center = leader.actor.Position();
+                float step = 360f / RallyHeld.Count;
+
+                for (int i = 0; i < RallyHeld.Count; i++)
+                {
+                    float angle = step * i * Mathf.Deg2Rad;
+                    var offset = new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle)) * radius;
+                    RallyHeld[i].Goto(center + offset, true);
+                }
+            }
+
+            if (Diagnostic.Value && RallyHeld.Count > 0)
+            {
+                MissionGunnerPlugin.Log.LogInfo(
+                    "lltb: fire team rallying for " + RallySeconds.Value + "s");
+            }
+
+            yield return new WaitForSeconds(RallySeconds.Value);
+
+            FinishRally();
+
+            // Resume the squad's own movement now rather than waiting for the stand-still timeout.
+            var aiLeader = squad.Leader() as AiActorController;
+            if (squad.order != null && aiLeader != null)
+            {
+                squad.ReissueLastMoveSegment();
+            }
+        }
+
+        /// <summary>Releases the held bots. Safe to call whether or not a rally is running.</summary>
+        private static void FinishRally()
+        {
+            for (int i = 0; i < RallyHeld.Count; i++)
+            {
+                if (RallyHeld[i] != null)
+                {
+                    RallyHeld[i].ReleaseDefaultMovementOverride();
+                }
+            }
+
+            RallyHeld.Clear();
+            _rallyRoutine = null;
+        }
+
+        private static void ReleaseRally()
+        {
+            if (_rallyRoutine != null && MissionGunnerPlugin.Instance != null)
+            {
+                MissionGunnerPlugin.Instance.StopCoroutine(_rallyRoutine);
+            }
+
+            FinishRally();
         }
 
         /// <summary>
@@ -1225,10 +1510,18 @@ namespace MissionGunner
                 result.Add(ai);
             }
 
-            // Non-leaders first, then whoever is closest. Pulling a leader out of another squad is
-            // legal but it forces that squad to elect a new leader, so it is the last resort.
+            // Former members of the fire team first, so a respawn keeps the same squad. Then
+            // non-leaders, then whoever is closest. Pulling a leader out of another squad is legal
+            // but it forces that squad to elect a new leader, so it is the last resort.
             result.Sort(delegate(AiActorController a, AiActorController b)
             {
+                int rosterOrder = (Roster.Contains(a.actor.actorIndex) ? 0 : 1) -
+                                  (Roster.Contains(b.actor.actorIndex) ? 0 : 1);
+                if (rosterOrder != 0)
+                {
+                    return rosterOrder;
+                }
+
                 int leaderOrder = (a.isSquadLeader ? 1 : 0) - (b.isSquadLeader ? 1 : 0);
                 if (leaderOrder != 0)
                 {
@@ -1577,6 +1870,23 @@ namespace MissionGunner
                 return;
             }
 
+            // The radio belongs to one life. Clear it the moment the player dies so the next
+            // deployment starts with an empty chat box instead of the previous squad's last words.
+            if (player.dead)
+            {
+                if (!_playerWasDead)
+                {
+                    _playerWasDead = true;
+                    Lines.Clear();
+                    ReleaseRally();
+                }
+
+                _active = false;
+                return;
+            }
+
+            _playerWasDead = false;
+
             var fps = LocalPlayer.controller;
             if (fps == null)
             {
@@ -1591,23 +1901,21 @@ namespace MissionGunner
                 return;
             }
 
-            // If the whole fire team has been wiped out while the player is still alive, allow the
-            // fallback below to build a new one from respawning bots.
-            if (_formedForLife && !player.dead && squad.aiMembers.Count == 0)
-            {
-                _formedForLife = false;
-                _announced = false;
-            }
-
-            // Fallback for game modes that spawn the player without the deferred wave path: wait
-            // until enough bots exist, then build the team in place.
-            if (!_formedForLife && !player.dead && Time.time >= _nextFormAttempt)
+            // Keep the fire team topped up. Members leave the squad when they die, so this also
+            // pulls them back in as they respawn, and rebuilds the team if it was wiped out.
+            if (Time.time >= _nextFormAttempt && !SquadIsFull())
             {
                 _nextFormAttempt = Time.time + 2f;
-                _playerRole = DetectRole(player);
-                if (FormSquad(player, _playerRole, false))
+
+                if (squad.aiMembers.Count == 0)
                 {
-                    _formedForLife = SquadIsFull();
+                    _announced = false;
+                }
+
+                _playerRole = DetectRole(player);
+
+                if (FormSquad(player, _playerRole, true, false))
+                {
                     squad = fps.playerSquad;
                 }
             }
@@ -1681,7 +1989,7 @@ namespace MissionGunner
 
             string key;
             Vector3 position;
-            string what;
+            string what = null;
             float distance = -1f;
 
             if (target != null)
@@ -1704,7 +2012,6 @@ namespace MissionGunner
                 position = speaker.actor.Position() + direction.normalized * 100f;
                 float fireBearing = Compass.BearingOf(speaker.actor.Position(), position);
                 key = "fire:" + Mathf.RoundToInt(fireBearing / 30f);
-                what = "Incoming fire";
             }
 
             float now = Time.time;
@@ -1728,12 +2035,18 @@ namespace MissionGunner
 
             float bearing = Compass.BearingOf(speaker.actor.Position(), position);
             int bearingDegrees = Mathf.RoundToInt(bearing) % 360;
-            string message = what + " | bearing " + bearingDegrees + "\u00B0 " +
-                             Compass.Cardinal(bearing);
 
-            message += distance >= 0f
-                ? " | " + FormatDistance(distance)
-                : " | range unknown";
+            // Spoken like a soldier would say it: "Enemy bearing 280 about 100 meters!"
+            string message = target != null
+                ? what + " bearing " + bearingDegrees
+                : "Taking fire from bearing " + bearingDegrees;
+
+            if (distance >= 0f)
+            {
+                message += " about " + FormatDistance(distance);
+            }
+
+            message += "!";
 
             PushChat(SpeakerTag(speaker), message, CalloutColor);
 
@@ -1801,7 +2114,7 @@ namespace MissionGunner
         {
             if (target.IsSeated() && target.seat != null && target.seat.vehicle != null)
             {
-                return "Enemy vehicle: " + target.seat.vehicle.name;
+                return "Enemy " + target.seat.vehicle.name;
             }
 
             var ai = target.controller as AiActorController;
@@ -1819,7 +2132,7 @@ namespace MissionGunner
 
                 if (count > 1)
                 {
-                    return "Enemy infantry squad (" + count + ")";
+                    return "Enemy squad of " + count;
                 }
             }
 
@@ -1830,10 +2143,10 @@ namespace MissionGunner
         {
             if (metres < 10f)
             {
-                return Mathf.RoundToInt(metres) + " m";
+                return Mathf.RoundToInt(metres) + " meters";
             }
 
-            return (Mathf.RoundToInt(metres / 10f) * 10) + " m";
+            return (Mathf.RoundToInt(metres / 10f) * 10) + " meters";
         }
 
         private static string SpeakerTag(AiActorController speaker)
@@ -1848,7 +2161,7 @@ namespace MissionGunner
                 ? speaker.actor.name
                 : "Squadmate";
 
-            return "[" + RoleName(role) + "] " + name;
+            return name + " (" + RoleName(role) + ")";
         }
 
         private static string RoleName(SquadRole role)
@@ -1913,6 +2226,8 @@ namespace MissionGunner
             float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
             EnsureStyles(scale);
 
+            int lines = ChatLineCount();
+
             if (_deployPending)
             {
                 DrawDeployStatus(scale);
@@ -1920,10 +2235,10 @@ namespace MissionGunner
             else if (LocalPlayer.controller != null && LocalPlayer.actor != null &&
                      !LocalPlayer.actor.dead)
             {
-                DrawSquadStatus(scale);
+                DrawSquadStatus(scale, lines);
             }
 
-            DrawChat(scale);
+            DrawChat(scale, lines);
         }
 
         private static void DrawDeployStatus(float scale)
@@ -1951,7 +2266,7 @@ namespace MissionGunner
             GUI.Label(rect, text, _deployStyle);
         }
 
-        private static void DrawSquadStatus(float scale)
+        private static void DrawSquadStatus(float scale, int lines)
         {
             if (LocalPlayer.controller == null || LocalPlayer.actor == null ||
                 LocalPlayer.actor.dead)
@@ -1965,10 +2280,13 @@ namespace MissionGunner
                 return;
             }
 
-            float width = 640f * scale;
-            float height = 24f * scale;
-            float y = (Compass.Enabled.Value ? 68f : 12f) * scale;
-            var rect = new Rect((Screen.width - width) * 0.5f, y, width, height);
+            // Same width as the radio, stacked directly on top of it. When the radio is empty the
+            // bar sits where the radio would have started, so it never jumps across the screen.
+            float width = ChatWidth * scale;
+            float height = SquadBarHeight * scale;
+            float bottom = Screen.height - ChatBottomMargin * scale;
+            float chatTop = lines > 0 ? bottom - ChatHeight(scale, lines) : bottom;
+            var rect = new Rect(16f * scale, chatTop - SquadBarGap * scale - height, width, height);
 
             var previous = GUI.color;
             GUI.color = new Color(0f, 0f, 0f, 0.5f);
@@ -1983,29 +2301,44 @@ namespace MissionGunner
             GUI.Label(rect, text, _statusStyle);
         }
 
-        private static void DrawChat(float scale)
+        private static int ChatLineCount()
         {
             if (!_active || Lines.Count == 0)
             {
-                return;
+                return 0;
             }
 
             // The loadout screen has its own layout; do not draw the radio over it.
             if (LoadoutUi.instance != null && LoadoutUi.IsOpen())
             {
+                return 0;
+            }
+
+            return Mathf.Min(VisibleChatLines, Lines.Count);
+        }
+
+        private static float ChatHeight(float scale, int lines)
+        {
+            return (ChatHeaderHeight + lines * ChatLineHeight + ChatPadding * 2f) * scale;
+        }
+
+        private static void DrawChat(float scale, int lines)
+        {
+            if (lines <= 0)
+            {
                 return;
             }
 
-            int count = Mathf.Min(VisibleChatLines, Lines.Count);
-            int start = Lines.Count - count;
+            int start = Lines.Count - lines;
 
-            float width = 720f * scale;
-            float lineHeight = 20f * scale;
-            float headerHeight = 20f * scale;
-            float padding = 8f * scale;
-            float height = headerHeight + count * lineHeight + padding * 2f;
+            float width = ChatWidth * scale;
+            float lineHeight = ChatLineHeight * scale;
+            float headerHeight = ChatHeaderHeight * scale;
+            float padding = ChatPadding * scale;
+            float height = ChatHeight(scale, lines);
 
-            var box = new Rect(16f * scale, Screen.height - height - 120f * scale, width, height);
+            var box = new Rect(16f * scale, Screen.height - height - ChatBottomMargin * scale,
+                               width, height);
 
             var previous = GUI.color;
             GUI.color = new Color(0f, 0f, 0f, 0.58f);
@@ -2016,7 +2349,7 @@ namespace MissionGunner
                                headerHeight),
                       "SQUAD NET", _chatHeaderStyle);
 
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < lines; i++)
             {
                 var line = Lines[start + i];
 
@@ -4163,10 +4496,16 @@ namespace MissionGunner
             }
 
             // Actor.SpawnAt: the player has actually appeared. Build the fire team and pick the
-            // role from the loadout that was just equipped.
+            // role from the loadout that was just equipped. The prefix redirects a respawning
+            // squadmate to the player's capture point.
             [HarmonyPatch(typeof(Actor), "SpawnAt")]
             private static class ActorSpawnAtPatch
             {
+                private static void Prefix(Actor __instance, ref Vector3 position)
+                {
+                    Lltb.RedirectSquadSpawn(__instance, ref position);
+                }
+
                 private static void Postfix(Actor __instance)
                 {
                     Lltb.OnActorSpawned(__instance);

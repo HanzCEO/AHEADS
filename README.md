@@ -232,18 +232,24 @@ runs is therefore the stance the actor fell in, so the fix is to put it back the
 
 ## Feature 6 - compass
 
-A bearing strip sits at the top centre of the screen and follows the body facing of one actor.
+A bearing strip sits at the top centre of the screen and follows the facing of one actor. It has no
+backing plate: the ticks and labels are drawn straight over the world, with a dark shadow behind the
+text so it stays legible against a bright sky.
 
 It is deliberately **actor-driven, not camera-driven**. `Compass.Track(actor)` points it at any
-actor, and the strip reads that actor's `transform.eulerAngles.y`; with no actor set it falls back to
-the local player. That is what lets other features share the same bearing frame: the squad callouts
-in feature 7 are spoken in these world bearings, and the strip can follow a squad leader instead of
-the player.
+actor, and the strip reads the tracked actor controller's `FacingDirection()`; with no actor set it
+falls back to the local player. That is what lets other features share the same bearing frame: the
+squad callouts in feature 7 are spoken in these world bearings, and the strip can follow a squad
+leader instead of the player.
+
+The facing comes from the controller rather than `actor.transform.eulerAngles.y` because the game
+only writes the actor transform's yaw when the body turns to walk. A player standing still and
+looking around never rotates it, which made the strip look frozen.
 
 Unity's world axes are used directly: `+Z` is north (`0°`), `+X` is east (`90°`). The strip shows
-`±60°` around the tracked heading, with a tick every `5°`, a label every `45°`, and a red centre
-marker for the exact facing. It is drawn with IMGUI, so it needs no prefab, canvas or camera
-reference and works on maps that replace the stock HUD.
+`±60°` around the tracked heading, with a hairline tick every `1°`, a taller tick every `5°` and
+`15°`, a label every `45°`, and a red centre marker for the exact facing. It is drawn with IMGUI, so
+it needs no prefab, canvas or camera reference and works on maps that replace the stock HUD.
 
 ### Settings
 
@@ -279,10 +285,26 @@ not use the deferred wave path still get a squad as soon as the player appears.
 A `Squad.AddMember` prefix caps the player's squad at the configured size. The vanilla squad-call
 key can therefore never grow the fire team past four.
 
+### Squad respawn
+
+The bots that make up the fire team are remembered by actor index, and that roster survives the
+player's death. When a member of the team respawns, a prefix on `Actor.SpawnAt` moves its spawn
+position to the capture point the player has selected, so the squad deploys together instead of
+trickling in from whichever point the AI commander picked. The squad is then topped back up from the
+roster as members reappear, which is also how the team refills after individual deaths.
+
+A freshly spawned team forms a loose ring around its leader and holds it for a few seconds before
+it starts moving. The AI's default movement is overridden for the duration, otherwise the follower
+logic would immediately walk everyone back into formation. Set `Rally seconds` to `0` to disable it.
+
 ### Squad radio
 
 The chat box is visible while the player has a squad. Only AI squadmates use it; the player has no
-callout input. A callout contains:
+callout input. A callout is phrased the way a soldier would say it:
+
+> Enemy squad of 6 bearing 280 about 100 meters!
+>
+> Taking fire from bearing 280!
 
 - **What** - enemy infantry, the size of the enemy squad, or the enemy vehicle's name.
 - **Where** - the compass bearing from the reporting bot, using the same world axes as feature 6.
@@ -293,6 +315,9 @@ takes a hit from a known shooter. They are keyed by the **enemy squad** (or vehi
 reporting actor, so an enemy squad of six produces one callout. A group that the squad can still see
 is never reported twice; after contact is lost and the cooldown expires it may be reported again.
 
+The chat box clears the moment the player dies, so the next deployment starts empty. The squad bar
+is the same width as the radio and sits directly on top of it, bottom-left of the screen.
+
 ### Settings
 
 | Key | Default | Meaning |
@@ -302,6 +327,7 @@ is never reported twice; after contact is lost and the cooldown expires it may b
 | `Max wait for squad (seconds)` | `45` | How long the spawn may be held. On expiry the player deploys and the squad fills as bots appear. |
 | `Callout cooldown (seconds)` | `20` | Minimum gap before the same enemy group can be reported again. |
 | `Chat line lifetime (seconds)` | `12` | How long a callout stays in the chat box. |
+| `Rally seconds` | `5` | How long a freshly spawned team circles its leader before moving. `0` disables it. |
 | `Log diagnostics` | `false` | Logs spawn holds, squad composition, roles and callouts. |
 
 ## Layout
@@ -388,6 +414,18 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 - Callout de-duplication is keyed by the enemy squad number (or vehicle instance ID), not by the
   reporting bot. That is what collapses six spotted enemies into one report. Do not change the key
   to the actor index without also adding group de-duplication.
+- The compass heading reads `ActorController.FacingDirection()`, not the actor transform. The game
+  only rotates the actor transform when the body turns to walk, so a standing player looking around
+  would otherwise leave the strip frozen. AI controllers expose the same call, so the strip works for
+  any tracked actor.
+- Squad respawns are handled by an `Actor.SpawnAt` prefix that rewrites the position for actors on
+  the fire-team roster. The roster keeps dead members on purpose: `AiActorController.Die` drops a bot
+  from its `Squad`, so without the roster there is nothing left to recognise it by when it respawns.
+  `RememberRoster` therefore keeps dead entries instead of rebuilding the list from the live squad.
+- The spawn rally calls `AiActorController.OverrideDefaultMovement` and `Goto(..., true)` on every
+  member. The override must always be released - `ReleaseRally` runs on player death and on scene
+  load, otherwise a death during the rally would freeze the squad's movement for the rest of the
+  match.
 - `Squad.AddMember` is prefixed to enforce the fire-team size. `Squad` constructors call
   `AddMember`, but during the player's solo-squad construction `FpsActorController.playerSquad`
   still points at the previous squad, so the prefix correctly treats it as a different squad.

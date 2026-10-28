@@ -247,6 +247,13 @@ Callout cooldown (seconds) = 20
 # Acceptable value range: From 2 to 60
 Chat line lifetime (seconds) = 12
 
+## How long a freshly spawned fire team holds a loose circle around its leader
+## before it starts moving. 0 disables the rally.
+# Setting type: Single
+# Default value: 5
+# Acceptable value range: From 0 to 20
+Rally seconds = 5
+
 ## Logs spawn holds, squad composition, role assignment and every callout.
 # Setting type: Boolean
 # Default value: false
