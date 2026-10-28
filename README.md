@@ -252,6 +252,58 @@ reference and works on maps that replace the stock HUD.
 | `Enabled` | `true` | Show the compass strip. |
 | `Strip width` | `520` | Strip width in pixels at 1080p; the HUD scales with resolution. |
 
+## Feature 7 - Long Live The Brotherhood
+
+The player no longer drops in alone. Their spawn is held until enough friendly bots exist to fill a
+four-man fire team; then the player spawns with those bots, and the squad is given four roles:
+
+| Role | How the player selects it |
+| --- | --- |
+| **Team Leader** | Put the Squad Leader Kit in a gear slot. |
+| **Grenadier** | Pick a grenade launcher as the primary, or a rifle with a grenade-launcher sub-weapon. |
+| **Automatic Rifleman** | Pick a `SUPPORT`-tagged weapon, or an automatic weapon with a belt-sized magazine. |
+| **Rifleman** | Anything else, including the standard assault rifle. |
+
+The player's accepted loadout is read after spawning, so the choice is made in the normal loadout
+screen. The other three roles are assigned to the three bots, one each. If the player is not the Team
+Leader, the AI with the Team Leader role is installed as the squad leader; otherwise the player leads.
+
+### Spawn hold
+
+`GameModeBase.SpawnActorListDeferred` is the single place where a wave turns ready actors into
+spawned ones. A prefix removes the player from that wave and starts a small coroutine. The bots in
+the same wave still spawn normally. The coroutine waits until three friendly, on-foot bots exist,
+then calls `Actor.SpawnAt` for the player. `Actor.SpawnAt` is also postfixed, so game modes that do
+not use the deferred wave path still get a squad as soon as the player appears.
+
+A `Squad.AddMember` prefix caps the player's squad at the configured size. The vanilla squad-call
+key can therefore never grow the fire team past four.
+
+### Squad radio
+
+The chat box is visible while the player has a squad. Only AI squadmates use it; the player has no
+callout input. A callout contains:
+
+- **What** - enemy infantry, the size of the enemy squad, or the enemy vehicle's name.
+- **Where** - the compass bearing from the reporting bot, using the same world axes as feature 6.
+- **How far** - the distance rounded to the nearest ten metres.
+
+Callouts are triggered when an AI squadmate has a spotted target, when it is taking fire, or when it
+takes a hit from a known shooter. They are keyed by the **enemy squad** (or vehicle), not by the
+reporting actor, so an enemy squad of six produces one callout. A group that the squad can still see
+is never reported twice; after contact is lost and the cooldown expires it may be reported again.
+
+### Settings
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | `true` | Master switch for the held spawn, fire team and callouts. |
+| `Squad size` | `4` | Actors in the fire team, including the player. |
+| `Max wait for squad (seconds)` | `45` | How long the spawn may be held. On expiry the player deploys and the squad fills as bots appear. |
+| `Callout cooldown (seconds)` | `20` | Minimum gap before the same enemy group can be reported again. |
+| `Chat line lifetime (seconds)` | `12` | How long a callout stays in the chat box. |
+| `Log diagnostics` | `false` | Logs spawn holds, squad composition, roles and callouts. |
+
 ## Layout
 
 ```
@@ -327,3 +379,15 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   `UnityEngine.IMGUIModule.dll` and `UnityEngine.TextRenderingModule.dll` (`GUIStyle`, `TextAnchor`
   and `FontStyle` live there). Do not try to use `UnityEngine.Compass` - the game's input module
   already owns that name, which is why the class is `MissionGunner.Compass`.
+- Long Live The Brotherhood removes the player from the `actorsToSpawn` list in a prefix on the
+  `SpawnActorListDeferred` iterator. The prefix runs when the coroutine object is created, before its
+  body starts, so the player never reaches vanilla's early "spawn the non-AI actor" branch.
+- The squad is built from the normal `Squad` class. `Squad.members[0]` is treated as the leader in
+  several places, so when the player is not the Team Leader the AI leader is moved to index 0 as
+  well as installed with `Squad.MakeLeader`.
+- Callout de-duplication is keyed by the enemy squad number (or vehicle instance ID), not by the
+  reporting bot. That is what collapses six spotted enemies into one report. Do not change the key
+  to the actor index without also adding group de-duplication.
+- `Squad.AddMember` is prefixed to enforce the fire-team size. `Squad` constructors call
+  `AddMember`, but during the player's solo-squad construction `FpsActorController.playerSquad`
+  still points at the previous squad, so the prefix correctly treats it as a different squad.

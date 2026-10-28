@@ -211,3 +211,43 @@ Enabled = true
 # Default value: 520
 # Acceptable value range: From 240 to 1200
 Strip width = 520
+[Long Live The Brotherhood]
+
+## Master switch. Holds the player's spawn until a full fire team is ready, forms the
+## squad, assigns roles from the player's weapon selection, and enables squad callouts.
+# Setting type: Boolean
+# Default value: true
+Enabled = true
+
+## How many actors the player's fire team contains, including the player. The default
+## is a four-man team: the player plus three bots.
+# Setting type: Int32
+# Default value: 4
+# Acceptable value range: From 2 to 8
+Squad size = 4
+
+## How long the player's spawn may be held while waiting for enough friendly bots.
+## When this expires the player deploys anyway and the squad fills up as bots appear.
+# Setting type: Single
+# Default value: 45
+# Acceptable value range: From 0 to 180
+Max wait for squad (seconds) = 45
+
+## Minimum seconds before the same enemy group can be called out again. A group that
+## is still visible to the squad is never called twice, so six enemies in one squad
+## produce one callout rather than six.
+# Setting type: Single
+# Default value: 20
+# Acceptable value range: From 0 to 120
+Callout cooldown (seconds) = 20
+
+## How long a squad callout stays in the chat box.
+# Setting type: Single
+# Default value: 12
+# Acceptable value range: From 2 to 60
+Chat line lifetime (seconds) = 12
+
+## Logs spawn holds, squad composition, role assignment and every callout.
+# Setting type: Boolean
+# Default value: false
+Log diagnostics = false

@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using BepInEx;
@@ -30,9 +31,11 @@ namespace MissionGunner
     public sealed class MissionGunnerPlugin : BaseUnityPlugin
     {
         public const string Guid = "local.missiongunner";
-        public const string Version = "0.5.0";
+        public const string Version = "0.6.0";
 
         internal static ManualLogSource Log;
+
+        internal static MissionGunnerPlugin Instance;
 
         private const float FarDistance = 1e6f;
 
@@ -48,6 +51,7 @@ namespace MissionGunner
         private void Awake()
         {
             Log = Logger;
+            Instance = this;
 
             EnableFullVegetationRender = Config.Bind(
                 "Vegetation", "Full vegetation render", true,
@@ -253,6 +257,43 @@ namespace MissionGunner
                     "Width of the compass strip in pixels at 1080p. The HUD scales with resolution.",
                     new AcceptableValueRange<float>(240f, 1200f)));
 
+            Lltb.Enabled = Config.Bind(
+                "Long Live The Brotherhood", "Enabled", true,
+                "Master switch. Holds the player's spawn until a full fire team is ready, forms the " +
+                "squad, assigns roles from the player's weapon selection, and enables squad callouts.");
+
+            Lltb.SquadSize = Config.Bind(
+                "Long Live The Brotherhood", "Squad size", 4,
+                new ConfigDescription(
+                    "How many actors the player's fire team contains, including the player. The default " +
+                    "is a four-man team: the player plus three bots.",
+                    new AcceptableValueRange<int>(2, 8)));
+
+            Lltb.MaxWait = Config.Bind(
+                "Long Live The Brotherhood", "Max wait for squad (seconds)", 45f,
+                new ConfigDescription(
+                    "How long the player's spawn may be held while waiting for enough friendly bots. " +
+                    "When this expires the player deploys anyway and the squad fills up as bots appear.",
+                    new AcceptableValueRange<float>(0f, 180f)));
+
+            Lltb.CalloutCooldown = Config.Bind(
+                "Long Live The Brotherhood", "Callout cooldown (seconds)", 20f,
+                new ConfigDescription(
+                    "Minimum seconds before the same enemy group can be called out again. A group that " +
+                    "is still visible to the squad is never called twice, so six enemies in one squad " +
+                    "produce one callout rather than six.",
+                    new AcceptableValueRange<float>(0f, 120f)));
+
+            Lltb.ChatDuration = Config.Bind(
+                "Long Live The Brotherhood", "Chat line lifetime (seconds)", 12f,
+                new ConfigDescription(
+                    "How long a squad callout stays in the chat box.",
+                    new AcceptableValueRange<float>(2f, 60f)));
+
+            Lltb.Diagnostic = Config.Bind(
+                "Long Live The Brotherhood", "Log diagnostics", false,
+                "Logs spawn holds, squad composition, role assignment and every callout.");
+
             Logger.LogInfo("Mission Gunner loaded.");
 
             // PatchAll(Type) only scans that type's nested types, and it silently found none of this
@@ -280,7 +321,13 @@ namespace MissionGunner
         private void OnDestroy()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
+            HudRunner.Destroy();
             _harmony.UnpatchSelf();
+
+            if (Instance == this)
+            {
+                Instance = null;
+            }
         }
 
         private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -290,6 +337,9 @@ namespace MissionGunner
 
             // The compass follows whichever actor it is pointed at; that actor is gone now.
             Compass.Reset();
+
+            // Squad membership, roles, callout history and chat lines all belong to the old level.
+            Lltb.Reset();
 
             // Per-bot path throttle and smoothing state is keyed by actor index, which is reused.
             BotNav.Reset();
@@ -498,7 +548,7 @@ namespace MissionGunner
         /// <summary>Draws the strip. Called from <see cref="HudRunner"/>'s OnGUI.</summary>
         internal static void Draw()
         {
-            if (!Enabled.Value || GameManager.IsSpectating())
+            if (!Enabled.Value)
             {
                 return;
             }
@@ -509,11 +559,19 @@ namespace MissionGunner
                 return;
             }
 
+            // GameManager.instance is null in the main menu, and gameModeParameters is null until a
+            // level starts; IsSpectating dereferences it, so guard both.
+            if (GameManager.instance == null || GameManager.GameParameters() == null ||
+                GameManager.IsSpectating())
+            {
+                return;
+            }
+
             float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
             EnsureStyles(scale);
 
             float width = StripWidth.Value * scale;
-            float height = 52f * scale;
+            float height = 56f * scale;
             float x = (Screen.width - width) * 0.5f;
             float y = 10f * scale;
 
@@ -524,11 +582,11 @@ namespace MissionGunner
             GUI.DrawTexture(strip, Texture2D.whiteTexture);
             GUI.color = previous;
 
-            DrawTicks(strip, actor, scale);
             DrawCentreMarker(strip, scale);
+            DrawTicks(strip, actor, scale);
 
-            GUI.Label(new Rect(x, y + 26f * scale, width, 22f * scale),
-                      Mathf.RoundToInt(Heading(actor)) + "\u00B0", _degreeStyle);
+            GUI.Label(new Rect(x, y + 30f * scale, width, 22f * scale),
+                      (Mathf.RoundToInt(Heading(actor)) % 360) + "\u00B0", _degreeStyle);
         }
 
         private static void DrawTicks(Rect strip, Actor actor, float scale)
@@ -566,8 +624,8 @@ namespace MissionGunner
                 if (cardinal)
                 {
                     GUI.color = Color.white;
-                    GUI.Label(new Rect(px - 24f * scale, strip.y + 13f * scale, 48f * scale,
-                                       18f * scale),
+                    GUI.Label(new Rect(px - 24f * scale, strip.y + 12f * scale, 48f * scale,
+                                       14f * scale),
                               Cardinal(degrees), _cardinalStyle);
                 }
             }
@@ -579,7 +637,7 @@ namespace MissionGunner
         {
             var previous = GUI.color;
             GUI.color = new Color(1f, 0.32f, 0.22f, 0.95f);
-            GUI.DrawTexture(new Rect(strip.center.x - scale, strip.y, 2f * scale, strip.height),
+            GUI.DrawTexture(new Rect(strip.center.x - scale, strip.y, 2f * scale, 16f * scale),
                             Texture2D.whiteTexture);
             GUI.color = previous;
         }
@@ -608,6 +666,1411 @@ namespace MissionGunner
                 fontSize = Mathf.RoundToInt(12f * scale)
             };
             _cardinalStyle.normal.textColor = new Color(1f, 0.92f, 0.65f, 1f);
+        }
+    }
+
+
+    /// <summary>
+    /// Feature 7: Long Live The Brotherhood.
+    ///
+    /// The player no longer drops into the map alone. Their spawn is held until enough friendly bots
+    /// exist to fill a four-man fire team, the player is spawned with that team, and every member is
+    /// given one of four roles. The player's accepted loadout chooses their role, so picking a rifle,
+    /// a grenade launcher, a support weapon or the squad leader kit is how you choose what you play.
+    ///
+    /// The squad is a normal <see cref="Squad"/>, not a parallel system: the bots are moved into the
+    /// player's squad with <c>AiActorController.ChangeToSquad</c>, so the game's own order, formation,
+    /// cover and vehicle logic applies. Only the first four members are allowed in - a
+    /// <see cref="Squad.AddMember"/> prefix refuses a fifth.
+    ///
+    /// The second half is the squad radio. AI members report contacts in the chat box using the
+    /// compass bearing from feature 6, the distance, and what they can see. A report is keyed by the
+    /// enemy squad (or vehicle), not by the reporting actor, so six enemies in one squad produce one
+    /// callout. A group that is still visible to the squad is never reported twice; after the squad
+    /// loses contact and the cooldown expires it may be reported again. The player does not generate
+    /// callouts - only the AI squadmates do.
+    /// </summary>
+    internal static class Lltb
+    {
+        internal static ConfigEntry<bool> Enabled;
+        internal static ConfigEntry<int> SquadSize;
+        internal static ConfigEntry<float> MaxWait;
+        internal static ConfigEntry<float> CalloutCooldown;
+        internal static ConfigEntry<float> ChatDuration;
+        internal static ConfigEntry<bool> Diagnostic;
+
+        internal enum SquadRole
+        {
+            TeamLeader,
+            Grenadier,
+            AutomaticRifleman,
+            Rifleman
+        }
+
+        private sealed class ChatLine
+        {
+            internal string Text;
+            internal float Time;
+            internal Color Color;
+        }
+
+        private const int MaxChatLines = 10;
+        private const int VisibleChatLines = 7;
+
+        private static readonly Color CalloutColor = new Color(1f, 0.86f, 0.48f, 1f);
+        private static readonly Color SystemColor = new Color(0.62f, 1f, 0.72f, 1f);
+
+        private static readonly Dictionary<int, SquadRole> Roles = new Dictionary<int, SquadRole>();
+        private static readonly Dictionary<string, float> LastCallout = new Dictionary<string, float>();
+        private static readonly List<ChatLine> Lines = new List<ChatLine>();
+
+        private static SquadRole _playerRole = SquadRole.Rifleman;
+        private static bool _active;
+        private static bool _formedForLife;
+        private static bool _announced;
+        private static bool _deployPending;
+        private static bool _deployTimedOut;
+        private static float _deployStarted;
+        private static int _deployHave;
+        private static int _deployNeed;
+        private static Coroutine _deployRoutine;
+        private static float _nextTick;
+        private static float _nextFormAttempt;
+
+        private static GUIStyle _deployStyle;
+        private static GUIStyle _statusStyle;
+        private static GUIStyle _chatStyle;
+        private static GUIStyle _chatHeaderStyle;
+        private static float _styleScale = -1f;
+
+        internal static void Reset()
+        {
+            if (_deployRoutine != null && MissionGunnerPlugin.Instance != null)
+            {
+                MissionGunnerPlugin.Instance.StopCoroutine(_deployRoutine);
+            }
+
+            _deployRoutine = null;
+            _deployPending = false;
+            _deployTimedOut = false;
+            _deployHave = 0;
+            _deployNeed = 0;
+            _formedForLife = false;
+            _announced = false;
+            _active = false;
+            _playerRole = SquadRole.Rifleman;
+            _nextTick = 0f;
+            _nextFormAttempt = 0f;
+
+            Roles.Clear();
+            LastCallout.Clear();
+            Lines.Clear();
+        }
+
+        /// <summary>
+        /// Called from the <c>SpawnActorListDeferred</c> prefix. Removes the player from the vanilla
+        /// spawn list and starts the held-deploy coroutine, so the bots in the same list still spawn
+        /// normally while the player waits for them.
+        /// </summary>
+        internal static void HoldPlayerSpawn(GameModeBase mode, List<Actor> actorsToSpawn, int team)
+        {
+            if (!Enabled.Value || mode == null || actorsToSpawn == null)
+            {
+                return;
+            }
+
+            var player = LocalPlayer.actor;
+            if (player == null || player.team != team || !player.dead || player.isScheduledToSpawn)
+            {
+                return;
+            }
+
+            if (!actorsToSpawn.Contains(player))
+            {
+                return;
+            }
+
+            actorsToSpawn.Remove(player);
+            BeginDeploy(player);
+        }
+
+        private static void BeginDeploy(Actor player)
+        {
+            if (_deployPending || MissionGunnerPlugin.Instance == null)
+            {
+                return;
+            }
+
+            _deployPending = true;
+            _deployTimedOut = false;
+            _deployStarted = Time.time;
+            _deployHave = 0;
+            _deployNeed = Mathf.Max(1, Mathf.Clamp(SquadSize.Value, 2, 8) - 1);
+            _deployRoutine = MissionGunnerPlugin.Instance.StartCoroutine(DeployRoutine(player));
+
+            if (Diagnostic.Value)
+            {
+                MissionGunnerPlugin.Log.LogInfo(
+                    "lltb: holding the player's spawn until " + _deployNeed + " squadmates are ready");
+            }
+        }
+
+        private static IEnumerator DeployRoutine(Actor player)
+        {
+            while (true)
+            {
+                if (!Enabled.Value)
+                {
+                    _deployTimedOut = true;
+                    break;
+                }
+
+                if (player == null || !player.dead || player.isScheduledToSpawn ||
+                    GameModeBase.activeGameMode == null || ActorManager.instance == null)
+                {
+                    _deployPending = false;
+                    _deployRoutine = null;
+                    yield break;
+                }
+
+                var spawn = ResolveSpawn(player);
+                if (spawn != null)
+                {
+                    _deployHave = CountCandidates(player, spawn.GetSpawnPosition());
+                    if (_deployHave >= _deployNeed)
+                    {
+                        break;
+                    }
+                }
+                else
+                {
+                    // No spawn point means the loadout or deploy screen is still open. Do not let
+                    // that time count against the squad wait.
+                    _deployStarted = Time.time;
+                }
+
+                // If the rest of the team is already gone, waiting for squadmates would only delay
+                // the player while the enemy finishes the match. Deploy solo instead.
+                var alive = ActorManager.AliveActorsOnTeam(player.team);
+                if (alive == null || alive.Count == 0)
+                {
+                    _deployTimedOut = true;
+                    break;
+                }
+
+                if (Time.time - _deployStarted >= MaxWait.Value)
+                {
+                    _deployTimedOut = true;
+                    if (Diagnostic.Value)
+                    {
+                        MissionGunnerPlugin.Log.LogInfo(
+                            "lltb: squad wait expired with " + _deployHave + "/" + _deployNeed +
+                            " squadmates; deploying anyway");
+                    }
+                    break;
+                }
+
+                yield return new WaitForSeconds(0.5f);
+            }
+
+            var finalSpawn = ResolveSpawn(player);
+            if (finalSpawn != null && player != null && player.dead && !player.isScheduledToSpawn)
+            {
+                player.SpawnAt(finalSpawn.GetSpawnPosition(), Quaternion.identity, null);
+            }
+
+            _deployPending = false;
+            _deployRoutine = null;
+        }
+
+        private static SpawnPoint ResolveSpawn(Actor player)
+        {
+            // Match vanilla exactly: the player's own SelectedSpawnPoint returns null until the
+            // loadout has been accepted and a friendly spawn point has been picked. Falling back to
+            // a random spawn here would deploy the player behind the loadout screen.
+            if (player != null && player.controller != null)
+            {
+                return player.controller.SelectedSpawnPoint();
+            }
+
+            return null;
+        }
+
+        private static int CountCandidates(Actor player, Vector3 around)
+        {
+            return FindCandidates(player, around).Count;
+        }
+
+        /// <summary>
+        /// Called from the <c>Actor.SpawnAt</c> postfix. Builds the fire team as soon as the player
+        /// actually appears, so it also works in game modes that do not use the deferred wave path.
+        /// </summary>
+        internal static void OnActorSpawned(Actor actor)
+        {
+            if (!Enabled.Value || actor == null)
+            {
+                return;
+            }
+
+            if (actor.aiControlled)
+            {
+                // Actor indices are reused by respawns; a stale role would make FormSquad skip
+                // equipping the new bot because it thinks the role is already correct. Keep the
+                // role if the game respawned the bot back into the player's own squad.
+                var ai = actor.controller as AiActorController;
+                var fps = LocalPlayer.controller;
+                bool stillInPlayerSquad = fps != null && fps.playerSquad != null && ai != null &&
+                                          fps.playerSquad.aiMembers.Contains(ai);
+
+                if (!stillInPlayerSquad)
+                {
+                    Roles.Remove(actor.actorIndex);
+                }
+
+                return;
+            }
+
+            var manager = ActorManager.instance;
+            bool isPlayer = actor == LocalPlayer.actor ||
+                            (manager != null && manager.player != null && actor == manager.player);
+
+            if (!isPlayer)
+            {
+                return;
+            }
+
+            _formedForLife = false;
+            _announced = false;
+            _playerRole = DetectRole(actor);
+            Compass.Track(actor);
+
+            bool allowPartial = _deployTimedOut;
+            _deployTimedOut = false;
+
+            if (FormSquad(actor, _playerRole, allowPartial))
+            {
+                _formedForLife = SquadIsFull();
+            }
+            else
+            {
+                _nextFormAttempt = Time.time + 1f;
+            }
+        }
+
+        /// <summary>
+        /// Called from the <c>Squad.AddMember</c> prefix. The player's squad may never grow past the
+        /// configured fire-team size, including the player.
+        /// </summary>
+        internal static bool AllowSquadMember(Squad squad, ActorController member)
+        {
+            if (!Enabled.Value || squad == null || member == null || member.actor == null)
+            {
+                return true;
+            }
+
+            var fps = LocalPlayer.controller;
+            if (fps == null || squad != fps.playerSquad)
+            {
+                return true;
+            }
+
+            if (member.actor == LocalPlayer.actor)
+            {
+                return true;
+            }
+
+            int max = Mathf.Clamp(SquadSize.Value, 2, 8);
+            if (squad.members.Count >= max)
+            {
+                if (Diagnostic.Value)
+                {
+                    MissionGunnerPlugin.Log.LogInfo(
+                        "lltb: refused " + member.actor.name + " - the fire team is already full");
+                }
+
+                // ChangeToSquad has already removed the bot from its old squad before calling
+                // AddMember. Leaving its squad pointer aimed at that old squad would make the AI
+                // believe it still belongs to a squad that no longer lists it.
+                var ai = member as AiActorController;
+                if (ai != null)
+                {
+                    ai.squad = null;
+                }
+
+                return false;
+            }
+
+            return true;
+        }
+
+        private static bool SquadIsFull()
+        {
+            var fps = LocalPlayer.controller;
+            if (fps == null || fps.playerSquad == null)
+            {
+                return false;
+            }
+
+            int need = Mathf.Clamp(SquadSize.Value, 2, 8) - 1;
+            return fps.playerSquad.aiMembers.Count >= need;
+        }
+
+        private static bool FormSquad(Actor player, SquadRole playerRole, bool allowPartial)
+        {
+            var fps = LocalPlayer.controller;
+            if (fps == null || player == null)
+            {
+                return false;
+            }
+
+            var squad = fps.playerSquad;
+            if (squad == null)
+            {
+                return false;
+            }
+
+            int max = Mathf.Clamp(SquadSize.Value, 2, 8);
+            int need = max - 1;
+
+            // A game mode or a script may already have put bots in the player's squad. Drop any
+            // excess before assigning roles, so the team stays exactly the configured size.
+            while (squad.aiMembers.Count > need)
+            {
+                var extra = squad.aiMembers[need];
+                squad.DropMember(extra);
+                if (extra != null)
+                {
+                    extra.squad = null;
+                }
+            }
+
+            int missing = need - squad.aiMembers.Count;
+            var candidates = FindCandidates(player, player.Position());
+
+            // FindCandidates also returns bots that are already in this squad (the old fire team
+            // survives the player's death), so filter those out before filling the empty slots.
+            var fresh = new List<AiActorController>();
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                if (!squad.members.Contains(candidates[i]))
+                {
+                    fresh.Add(candidates[i]);
+                }
+            }
+
+            if (missing > 0)
+            {
+                if (fresh.Count < missing && !allowPartial)
+                {
+                    return false;
+                }
+
+                int take = Mathf.Min(missing, fresh.Count);
+                for (int i = 0; i < take; i++)
+                {
+                    fresh[i].ChangeToSquad(squad);
+                }
+            }
+
+            // Assign a role to every AI member. The player already knows theirs from the loadout.
+            var roles = RoleSetFor(playerRole, need);
+            for (int i = 0; i < squad.aiMembers.Count && i < roles.Count; i++)
+            {
+                var ai = squad.aiMembers[i];
+                if (ai == null || ai.actor == null)
+                {
+                    continue;
+                }
+
+                SquadRole current;
+                if (Roles.TryGetValue(ai.actor.actorIndex, out current) && current == roles[i])
+                {
+                    continue;
+                }
+
+                Roles[ai.actor.actorIndex] = roles[i];
+                EquipRole(ai.actor, roles[i]);
+            }
+
+            ApplyLeadership(squad, player, playerRole);
+            squad.SetRandomFormation();
+
+            _playerRole = playerRole;
+            _active = squad.members.Count > 1;
+
+            if (GameModeBase.activeGameMode != null)
+            {
+                GameModeBase.activeGameMode.OnSquadSpawned(squad);
+            }
+
+            if (_active && !_announced)
+            {
+                _announced = true;
+                PushChat("SQUAD",
+                         "Long Live The Brotherhood: " + squad.members.Count + "-man fire team formed. " +
+                         "You are " + RoleName(playerRole) + ".",
+                         SystemColor);
+            }
+
+            if (Diagnostic.Value)
+            {
+                MissionGunnerPlugin.Log.LogInfo(
+                    "lltb: squad formed with " + squad.members.Count + " members; player role " +
+                    RoleName(playerRole) + ", leader " + LeaderName(squad));
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// The game treats <c>squad.members[0]</c> as the leader in several places, so when the player
+        /// is not the Team Leader the AI leader is moved to the front of the list as well as being
+        /// installed through <see cref="Squad.MakeLeader"/>.
+        /// </summary>
+        private static void ApplyLeadership(Squad squad, Actor player, SquadRole playerRole)
+        {
+            if (playerRole == SquadRole.TeamLeader)
+            {
+                squad.MakeLeader(player.controller);
+                for (int i = 0; i < squad.aiMembers.Count; i++)
+                {
+                    if (squad.aiMembers[i] != null)
+                    {
+                        squad.aiMembers[i].isSquadLeader = false;
+                    }
+                }
+                return;
+            }
+
+            AiActorController leader = null;
+
+            for (int i = 0; i < squad.aiMembers.Count; i++)
+            {
+                var ai = squad.aiMembers[i];
+                if (ai == null || ai.actor == null)
+                {
+                    continue;
+                }
+
+                SquadRole role;
+                if (Roles.TryGetValue(ai.actor.actorIndex, out role) && role == SquadRole.TeamLeader)
+                {
+                    leader = ai;
+                    break;
+                }
+            }
+
+            if (leader == null && squad.aiMembers.Count > 0)
+            {
+                leader = squad.aiMembers[0];
+            }
+
+            if (leader == null)
+            {
+                return;
+            }
+
+            Roles[leader.actor.actorIndex] = SquadRole.TeamLeader;
+
+            squad.members.Remove(leader);
+            squad.members.Insert(0, leader);
+
+            for (int i = 0; i < squad.members.Count; i++)
+            {
+                var ai = squad.members[i] as AiActorController;
+                if (ai != null)
+                {
+                    ai.squadMemberIndex = i;
+                    ai.isSquadLeader = i == 0;
+                }
+            }
+
+            squad.MakeLeader(leader);
+        }
+
+        private static List<AiActorController> FindCandidates(Actor player, Vector3 around)
+        {
+            var result = new List<AiActorController>();
+
+            if (player == null || ActorManager.instance == null)
+            {
+                return result;
+            }
+
+            var alive = ActorManager.AliveActorsOnTeam(player.team);
+            if (alive == null)
+            {
+                return result;
+            }
+
+            for (int i = 0; i < alive.Count; i++)
+            {
+                var actor = alive[i];
+                if (actor == null || actor == player || actor.dead || !actor.aiControlled)
+                {
+                    continue;
+                }
+
+                if (actor.IsSeated() || actor.isScheduledToSpawn || actor.isInvisibleFollower)
+                {
+                    continue;
+                }
+
+                var ai = actor.controller as AiActorController;
+                if (ai == null || ai.actor == null || !ai.modifier.canJoinPlayerSquad)
+                {
+                    continue;
+                }
+
+                result.Add(ai);
+            }
+
+            // Non-leaders first, then whoever is closest. Pulling a leader out of another squad is
+            // legal but it forces that squad to elect a new leader, so it is the last resort.
+            result.Sort(delegate(AiActorController a, AiActorController b)
+            {
+                int leaderOrder = (a.isSquadLeader ? 1 : 0) - (b.isSquadLeader ? 1 : 0);
+                if (leaderOrder != 0)
+                {
+                    return leaderOrder;
+                }
+
+                float da = (a.actor.Position() - around).sqrMagnitude;
+                float db = (b.actor.Position() - around).sqrMagnitude;
+                return da.CompareTo(db);
+            });
+
+            return result;
+        }
+
+        private static List<SquadRole> RoleSetFor(SquadRole playerRole, int count)
+        {
+            var order = new[]
+            {
+                SquadRole.TeamLeader,
+                SquadRole.Grenadier,
+                SquadRole.AutomaticRifleman,
+                SquadRole.Rifleman
+            };
+
+            var available = new List<SquadRole>();
+            for (int i = 0; i < order.Length; i++)
+            {
+                if (order[i] != playerRole)
+                {
+                    available.Add(order[i]);
+                }
+            }
+
+            if (available.Count == 0)
+            {
+                available.Add(playerRole);
+            }
+
+            var roles = new List<SquadRole>(count);
+            for (int i = 0; i < count; i++)
+            {
+                roles.Add(available[i % available.Count]);
+            }
+
+            return roles;
+        }
+
+        private static SquadRole DetectRole(Actor actor)
+        {
+            if (actor == null || actor.weapons == null)
+            {
+                return SquadRole.Rifleman;
+            }
+
+            if (HasLeaderKit(actor))
+            {
+                return SquadRole.TeamLeader;
+            }
+
+            if (HasGrenadeLauncher(actor))
+            {
+                return SquadRole.Grenadier;
+            }
+
+            var primary = actor.weapons.Length > 0 ? actor.weapons[0] : null;
+            if (primary == null || primary.weaponEntry == null)
+            {
+                return SquadRole.Rifleman;
+            }
+
+            var entry = primary.weaponEntry;
+            entry.GenerateMainWeaponRole();
+
+            if (HasTag(entry, "SUPPORT"))
+            {
+                return SquadRole.AutomaticRifleman;
+            }
+
+            if (primary.configuration != null && primary.configuration.auto &&
+                (primary.configuration.ammo >= 45 || primary.configuration.spareAmmo >= 200))
+            {
+                return SquadRole.AutomaticRifleman;
+            }
+
+            return SquadRole.Rifleman;
+        }
+
+        /// <summary>
+        /// Whether the loadout carries a grenade launcher anywhere. A launcher in a gear slot is as
+        /// much a Grenadier choice as one in the primary slot, but a thrown grenade (role Grenade)
+        /// only counts in the primary slot.
+        /// </summary>
+        private static bool HasGrenadeLauncher(Actor actor)
+        {
+            if (actor == null || actor.weapons == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < actor.weapons.Length; i++)
+            {
+                var weapon = actor.weapons[i];
+                if (weapon == null)
+                {
+                    continue;
+                }
+
+                var entry = weapon.weaponEntry;
+                if (entry != null)
+                {
+                    entry.GenerateMainWeaponRole();
+                    if (entry.mainRole == Weapon.WeaponRole.GrenadeLauncher)
+                    {
+                        return true;
+                    }
+
+                    if (i == 0 && entry.mainRole == Weapon.WeaponRole.Grenade)
+                    {
+                        return true;
+                    }
+                }
+
+                if (HasGrenadeSubWeapon(weapon))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool HasLeaderKit(Actor actor)
+        {
+            if (actor == null || actor.weapons == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < actor.weapons.Length; i++)
+            {
+                var weapon = actor.weapons[i];
+                if (weapon == null)
+                {
+                    continue;
+                }
+
+                if (weapon is SquadLeaderKit)
+                {
+                    return true;
+                }
+
+                var entry = weapon.weaponEntry;
+                if (entry != null && !string.IsNullOrEmpty(entry.name) &&
+                    entry.name.IndexOf("leader kit", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static void EquipRole(Actor actor, SquadRole role)
+        {
+            if (actor == null || actor.dead || actor.IsSeated())
+            {
+                return;
+            }
+
+            var primary = FindPrimary(role);
+            if (primary != null)
+            {
+                actor.EquipNewWeaponEntry(primary, 0, false);
+            }
+
+            actor.SwitchToFirstAvailableWeapon();
+        }
+
+        private static WeaponManager.WeaponEntry FindPrimary(SquadRole role)
+        {
+            var manager = WeaponManager.instance;
+            if (manager == null || manager.allWeapons == null)
+            {
+                return null;
+            }
+
+            WeaponManager.WeaponEntry best = null;
+            int bestScore = int.MinValue;
+
+            for (int i = 0; i < manager.allWeapons.Count; i++)
+            {
+                var entry = manager.allWeapons[i];
+                if (entry == null || entry.prefab == null || entry.hidden)
+                {
+                    continue;
+                }
+
+                if (entry.slot != WeaponManager.WeaponSlot.Primary)
+                {
+                    continue;
+                }
+
+                if (!entry.usableByAi && !entry.usableByAiAllowOverride)
+                {
+                    continue;
+                }
+
+                var weapon = entry.prefab.GetComponent<Weapon>();
+                if (weapon == null || weapon.configuration == null || weapon.IsMountedWeapon())
+                {
+                    continue;
+                }
+
+                entry.GenerateMainWeaponRole();
+
+                int score = ScorePrimary(role, entry, weapon);
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    best = entry;
+                }
+            }
+
+            return best;
+        }
+
+        private static int ScorePrimary(SquadRole role, WeaponManager.WeaponEntry entry, Weapon weapon)
+        {
+            int score = 0;
+
+            bool isLauncher = entry.mainRole == Weapon.WeaponRole.GrenadeLauncher ||
+                              entry.mainRole == Weapon.WeaponRole.Grenade;
+            bool isAuto = weapon.configuration.auto;
+            int ammo = weapon.configuration.ammo;
+            int spare = weapon.configuration.spareAmmo;
+
+            switch (role)
+            {
+                case SquadRole.TeamLeader:
+                    if (HasTag(entry, "ASSAULT")) score += 60;
+                    if (entry.mainRole == Weapon.WeaponRole.AutoRifle ||
+                        entry.mainRole == Weapon.WeaponRole.SemiAutoRifle) score += 30;
+                    if (isLauncher) score -= 120;
+                    break;
+
+                case SquadRole.Grenadier:
+                    if (isLauncher) score += 120;
+                    if (HasGrenadeSubWeapon(weapon)) score += 90;
+                    if (HasTag(entry, "ASSAULT")) score += 20;
+                    if (HasTag(entry, "SUPPORT")) score -= 20;
+                    break;
+
+                case SquadRole.AutomaticRifleman:
+                    if (HasTag(entry, "SUPPORT")) score += 120;
+                    if (isAuto && ammo >= 45) score += 70;
+                    if (spare >= 200) score += 30;
+                    if (isLauncher) score -= 120;
+                    break;
+
+                case SquadRole.Rifleman:
+                    if (HasTag(entry, "ASSAULT")) score += 60;
+                    if (entry.mainRole == Weapon.WeaponRole.AutoRifle ||
+                        entry.mainRole == Weapon.WeaponRole.SemiAutoRifle) score += 40;
+                    if (HasTag(entry, "SUPPORT")) score -= 20;
+                    if (isLauncher) score -= 120;
+                    break;
+            }
+
+            return score;
+        }
+
+        private static bool HasGrenadeSubWeapon(Weapon weapon)
+        {
+            if (weapon == null || weapon.alternativeWeapons == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < weapon.alternativeWeapons.Count; i++)
+            {
+                var alternative = weapon.alternativeWeapons[i];
+                if (alternative == null)
+                {
+                    continue;
+                }
+
+                var entry = alternative.weaponEntry;
+                if (entry != null)
+                {
+                    entry.GenerateMainWeaponRole();
+                    if (entry.mainRole == Weapon.WeaponRole.GrenadeLauncher ||
+                        entry.mainRole == Weapon.WeaponRole.Grenade)
+                    {
+                        return true;
+                    }
+                }
+
+                var projectile = alternative.configuration != null
+                    ? alternative.configuration.projectilePrefab
+                    : null;
+
+                if (projectile != null &&
+                    (projectile.GetComponent<GrenadeProjectile>() != null ||
+                     projectile.GetComponent<ExplodingProjectile>() != null))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool HasTag(WeaponManager.WeaponEntry entry, string tag)
+        {
+            if (entry == null || entry.tags == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < entry.tags.Length; i++)
+            {
+                if (string.Equals(entry.tags[i], tag, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Polled from <see cref="HudRunner.Update"/>; callouts and chat expiry live here.</summary>
+        internal static void Tick()
+        {
+            if (!Enabled.Value || GameManager.instance == null || Time.time < _nextTick)
+            {
+                return;
+            }
+
+            _nextTick = Time.time + 0.2f;
+            ExpireChat();
+
+            var player = LocalPlayer.actor;
+            if (player == null)
+            {
+                _active = false;
+                return;
+            }
+
+            var fps = LocalPlayer.controller;
+            if (fps == null)
+            {
+                _active = false;
+                return;
+            }
+
+            var squad = fps.playerSquad;
+            if (squad == null)
+            {
+                _active = false;
+                return;
+            }
+
+            // If the whole fire team has been wiped out while the player is still alive, allow the
+            // fallback below to build a new one from respawning bots.
+            if (_formedForLife && !player.dead && squad.aiMembers.Count == 0)
+            {
+                _formedForLife = false;
+                _announced = false;
+            }
+
+            // Fallback for game modes that spawn the player without the deferred wave path: wait
+            // until enough bots exist, then build the team in place.
+            if (!_formedForLife && !player.dead && Time.time >= _nextFormAttempt)
+            {
+                _nextFormAttempt = Time.time + 2f;
+                _playerRole = DetectRole(player);
+                if (FormSquad(player, _playerRole, false))
+                {
+                    _formedForLife = SquadIsFull();
+                    squad = fps.playerSquad;
+                }
+            }
+
+            _active = squad != null && squad.members.Count > 1;
+
+            for (int i = 0; i < squad.aiMembers.Count; i++)
+            {
+                var ai = squad.aiMembers[i];
+                if (ai == null || ai.actor == null || ai.actor.dead)
+                {
+                    continue;
+                }
+
+                if (ai.HasSpottedTarget())
+                {
+                    var target = ai.GetTarget();
+                    if (target != null && !target.dead && target.team != player.team)
+                    {
+                        Callout(ai, target);
+                    }
+                }
+                else if (ai.IsTakingFire())
+                {
+                    Callout(ai, null);
+                }
+            }
+        }
+
+        /// <summary>Called from the <c>Actor.Damage</c> postfix, so a hit from a known shooter is
+        /// reported with a real range even when the AI has not turned to face them yet.</summary>
+        internal static void OnActorDamaged(Actor actor, DamageInfo info)
+        {
+            if (!Enabled.Value || actor == null || !actor.aiControlled)
+            {
+                return;
+            }
+
+            var ai = actor.controller as AiActorController;
+            if (ai == null || info.sourceActor == null || info.sourceActor.team == actor.team)
+            {
+                return;
+            }
+
+            var fps = LocalPlayer.controller;
+            if (fps == null)
+            {
+                return;
+            }
+
+            var squad = fps.playerSquad;
+            if (squad == null || !squad.aiMembers.Contains(ai))
+            {
+                return;
+            }
+
+            Callout(ai, info.sourceActor);
+        }
+
+        private static void Callout(AiActorController speaker, Actor target)
+        {
+            if (speaker == null || speaker.actor == null)
+            {
+                return;
+            }
+
+            if (target != null && target.dead)
+            {
+                return;
+            }
+
+            string key;
+            Vector3 position;
+            string what;
+            float distance = -1f;
+
+            if (target != null)
+            {
+                key = GroupKey(target);
+                position = target.Position();
+                what = DescribeTarget(target);
+                distance = Vector3.Distance(speaker.actor.Position(), position);
+            }
+            else
+            {
+                var direction = speaker.takingFireDirection;
+                direction.y = 0f;
+
+                if (direction.sqrMagnitude < 0.0001f)
+                {
+                    return;
+                }
+
+                position = speaker.actor.Position() + direction.normalized * 100f;
+                float fireBearing = Compass.BearingOf(speaker.actor.Position(), position);
+                key = "fire:" + Mathf.RoundToInt(fireBearing / 30f);
+                what = "Incoming fire";
+            }
+
+            float now = Time.time;
+
+            float last;
+            if (LastCallout.TryGetValue(key, out last))
+            {
+                if (now - last < CalloutCooldown.Value)
+                {
+                    return;
+                }
+
+                // Still looking at the same group: it has already been reported for this contact.
+                if (target != null && SquadStillSees(key))
+                {
+                    return;
+                }
+            }
+
+            LastCallout[key] = now;
+
+            float bearing = Compass.BearingOf(speaker.actor.Position(), position);
+            int bearingDegrees = Mathf.RoundToInt(bearing) % 360;
+            string message = what + " | bearing " + bearingDegrees + "\u00B0 " +
+                             Compass.Cardinal(bearing);
+
+            message += distance >= 0f
+                ? " | " + FormatDistance(distance)
+                : " | range unknown";
+
+            PushChat(SpeakerTag(speaker), message, CalloutColor);
+
+            if (Diagnostic.Value)
+            {
+                MissionGunnerPlugin.Log.LogInfo(
+                    "lltb callout [" + key + "] " + SpeakerTag(speaker) + ": " + message);
+            }
+        }
+
+        private static bool SquadStillSees(string key)
+        {
+            var fps = LocalPlayer.controller;
+            if (fps == null)
+            {
+                return false;
+            }
+
+            var squad = fps.playerSquad;
+            if (squad == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < squad.aiMembers.Count; i++)
+            {
+                var ai = squad.aiMembers[i];
+                if (ai == null || ai.actor == null || ai.actor.dead || !ai.HasSpottedTarget())
+                {
+                    continue;
+                }
+
+                var target = ai.GetTarget();
+                if (target != null && !target.dead && GroupKey(target) == key)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static string GroupKey(Actor target)
+        {
+            if (target == null)
+            {
+                return "none";
+            }
+
+            if (target.IsSeated() && target.seat != null && target.seat.vehicle != null)
+            {
+                return "vehicle:" + target.seat.vehicle.GetInstanceID();
+            }
+
+            var ai = target.controller as AiActorController;
+            if (ai != null && ai.squad != null)
+            {
+                return "squad:" + ai.squad.number;
+            }
+
+            return "actor:" + target.actorIndex;
+        }
+
+        private static string DescribeTarget(Actor target)
+        {
+            if (target.IsSeated() && target.seat != null && target.seat.vehicle != null)
+            {
+                return "Enemy vehicle: " + target.seat.vehicle.name;
+            }
+
+            var ai = target.controller as AiActorController;
+            if (ai != null && ai.squad != null)
+            {
+                int count = 0;
+                for (int i = 0; i < ai.squad.members.Count; i++)
+                {
+                    var member = ai.squad.members[i];
+                    if (member != null && member.actor != null && !member.actor.dead)
+                    {
+                        count++;
+                    }
+                }
+
+                if (count > 1)
+                {
+                    return "Enemy infantry squad (" + count + ")";
+                }
+            }
+
+            return "Enemy infantry";
+        }
+
+        private static string FormatDistance(float metres)
+        {
+            if (metres < 10f)
+            {
+                return Mathf.RoundToInt(metres) + " m";
+            }
+
+            return (Mathf.RoundToInt(metres / 10f) * 10) + " m";
+        }
+
+        private static string SpeakerTag(AiActorController speaker)
+        {
+            SquadRole role;
+            if (speaker.actor == null || !Roles.TryGetValue(speaker.actor.actorIndex, out role))
+            {
+                role = DetectRole(speaker.actor);
+            }
+
+            string name = speaker.actor != null && !string.IsNullOrEmpty(speaker.actor.name)
+                ? speaker.actor.name
+                : "Squadmate";
+
+            return "[" + RoleName(role) + "] " + name;
+        }
+
+        private static string RoleName(SquadRole role)
+        {
+            switch (role)
+            {
+                case SquadRole.TeamLeader:
+                    return "Team Leader";
+                case SquadRole.Grenadier:
+                    return "Grenadier";
+                case SquadRole.AutomaticRifleman:
+                    return "Automatic Rifleman";
+                default:
+                    return "Rifleman";
+            }
+        }
+
+        private static string LeaderName(Squad squad)
+        {
+            if (squad == null || squad.Leader() == null || squad.Leader().actor == null)
+            {
+                return "?";
+            }
+
+            return squad.Leader().actor == LocalPlayer.actor ? "you" : squad.Leader().actor.name;
+        }
+
+        private static void PushChat(string speaker, string message, Color color)
+        {
+            Lines.Add(new ChatLine
+            {
+                Text = speaker + ": " + message,
+                Time = Time.time,
+                Color = color
+            });
+
+            while (Lines.Count > MaxChatLines)
+            {
+                Lines.RemoveAt(0);
+            }
+        }
+
+        private static void ExpireChat()
+        {
+            for (int i = Lines.Count - 1; i >= 0; i--)
+            {
+                if (Time.time - Lines[i].Time > ChatDuration.Value)
+                {
+                    Lines.RemoveAt(i);
+                }
+            }
+        }
+
+        /// <summary>Draws the squad status, the spawn hold notice and the chat box.</summary>
+        internal static void Draw()
+        {
+            if (!Enabled.Value || GameManager.instance == null)
+            {
+                return;
+            }
+
+            float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
+            EnsureStyles(scale);
+
+            if (_deployPending)
+            {
+                DrawDeployStatus(scale);
+            }
+            else if (LocalPlayer.controller != null && LocalPlayer.actor != null &&
+                     !LocalPlayer.actor.dead)
+            {
+                DrawSquadStatus(scale);
+            }
+
+            DrawChat(scale);
+        }
+
+        private static void DrawDeployStatus(float scale)
+        {
+            // The loadout screen has its own layout; the spawn-hold notice belongs behind it.
+            if (LoadoutUi.instance != null && LoadoutUi.IsOpen())
+            {
+                return;
+            }
+
+            float width = 380f * scale;
+            float height = 28f * scale;
+            float y = (Compass.Enabled.Value ? 68f : 12f) * scale;
+            var rect = new Rect((Screen.width - width) * 0.5f, y, width, height);
+
+            var previous = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.55f);
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
+            GUI.color = previous;
+
+            string text = _deployHave >= _deployNeed
+                ? "DEPLOYING SQUAD..."
+                : "WAITING FOR SQUAD  " + _deployHave + "/" + _deployNeed;
+
+            GUI.Label(rect, text, _deployStyle);
+        }
+
+        private static void DrawSquadStatus(float scale)
+        {
+            if (LocalPlayer.controller == null || LocalPlayer.actor == null ||
+                LocalPlayer.actor.dead)
+            {
+                return;
+            }
+
+            var squad = LocalPlayer.squad;
+            if (squad == null)
+            {
+                return;
+            }
+
+            float width = 640f * scale;
+            float height = 24f * scale;
+            float y = (Compass.Enabled.Value ? 68f : 12f) * scale;
+            var rect = new Rect((Screen.width - width) * 0.5f, y, width, height);
+
+            var previous = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.5f);
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
+            GUI.color = previous;
+
+            string text = "SQUAD " + squad.members.Count + "/" +
+                          Mathf.Clamp(SquadSize.Value, 2, 8) +
+                          "  |  ROLE: " + RoleName(_playerRole) +
+                          "  |  LEADER: " + LeaderName(squad);
+
+            GUI.Label(rect, text, _statusStyle);
+        }
+
+        private static void DrawChat(float scale)
+        {
+            if (!_active || Lines.Count == 0)
+            {
+                return;
+            }
+
+            // The loadout screen has its own layout; do not draw the radio over it.
+            if (LoadoutUi.instance != null && LoadoutUi.IsOpen())
+            {
+                return;
+            }
+
+            int count = Mathf.Min(VisibleChatLines, Lines.Count);
+            int start = Lines.Count - count;
+
+            float width = 720f * scale;
+            float lineHeight = 20f * scale;
+            float headerHeight = 20f * scale;
+            float padding = 8f * scale;
+            float height = headerHeight + count * lineHeight + padding * 2f;
+
+            var box = new Rect(16f * scale, Screen.height - height - 120f * scale, width, height);
+
+            var previous = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.58f);
+            GUI.DrawTexture(box, Texture2D.whiteTexture);
+            GUI.color = previous;
+
+            GUI.Label(new Rect(box.x + padding, box.y + padding, box.width - padding * 2f,
+                               headerHeight),
+                      "SQUAD NET", _chatHeaderStyle);
+
+            for (int i = 0; i < count; i++)
+            {
+                var line = Lines[start + i];
+
+                GUI.color = line.Color;
+                GUI.Label(new Rect(box.x + padding,
+                                   box.y + padding + headerHeight + i * lineHeight,
+                                   box.width - padding * 2f, lineHeight),
+                          line.Text, _chatStyle);
+            }
+
+            GUI.color = previous;
+        }
+
+        private static void EnsureStyles(float scale)
+        {
+            if (Mathf.Abs(scale - _styleScale) < 0.01f && _deployStyle != null)
+            {
+                return;
+            }
+
+            _styleScale = scale;
+
+            _deployStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontStyle = FontStyle.Bold,
+                fontSize = Mathf.RoundToInt(14f * scale)
+            };
+            _deployStyle.normal.textColor = new Color(1f, 0.92f, 0.65f, 1f);
+
+            _statusStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontStyle = FontStyle.Bold,
+                fontSize = Mathf.RoundToInt(13f * scale)
+            };
+            _statusStyle.normal.textColor = new Color(0.82f, 0.94f, 1f, 1f);
+
+            _chatStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleLeft,
+                fontSize = Mathf.RoundToInt(13f * scale),
+                wordWrap = false,
+                clipping = TextClipping.Clip
+            };
+            _chatStyle.normal.textColor = Color.white;
+
+            _chatHeaderStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleLeft,
+                fontStyle = FontStyle.Bold,
+                fontSize = Mathf.RoundToInt(12f * scale)
+            };
+            _chatHeaderStyle.normal.textColor = new Color(0.55f, 1f, 0.65f, 1f);
         }
     }
 
@@ -2685,6 +4148,51 @@ namespace MissionGunner
                     }
                 }
             }
+
+            // GameModeBase.SpawnActorListDeferred: the player's spawn is handled here by vanilla.
+            // Remove the player from the list and hold their deploy until the same wave has produced
+            // enough friendly bots; the bots themselves continue to spawn normally.
+            [HarmonyPatch(typeof(GameModeBase), "SpawnActorListDeferred")]
+            private static class SpawnActorListDeferredPatch
+            {
+                private static bool Prefix(GameModeBase __instance, List<Actor> actorsToSpawn, int team)
+                {
+                    Lltb.HoldPlayerSpawn(__instance, actorsToSpawn, team);
+                    return true;
+                }
+            }
+
+            // Actor.SpawnAt: the player has actually appeared. Build the fire team and pick the
+            // role from the loadout that was just equipped.
+            [HarmonyPatch(typeof(Actor), "SpawnAt")]
+            private static class ActorSpawnAtPatch
+            {
+                private static void Postfix(Actor __instance)
+                {
+                    Lltb.OnActorSpawned(__instance);
+                }
+            }
+
+            // Squad.AddMember: the player's squad is capped at the configured fire-team size.
+            [HarmonyPatch(typeof(Squad), "AddMember")]
+            private static class SquadAddMemberPatch
+            {
+                private static bool Prefix(Squad __instance, ActorController a)
+                {
+                    return Lltb.AllowSquadMember(__instance, a);
+                }
+            }
+
+            // Actor.Damage: an AI squadmate that is hit reports the shooter. This is what gives a
+            // "taking fire" callout a real range when the shooter is known.
+            [HarmonyPatch(typeof(Actor), "Damage")]
+            private static class ActorDamagePatch
+            {
+                private static void Postfix(Actor __instance, DamageInfo info)
+                {
+                    Lltb.OnActorDamaged(__instance, info);
+                }
+            }
         }
     }
 
@@ -2883,9 +4391,26 @@ namespace MissionGunner
             _instance = go.AddComponent<HudRunner>();
         }
 
+        internal static void Destroy()
+        {
+            if (_instance == null)
+            {
+                return;
+            }
+
+            UnityEngine.Object.Destroy(_instance.gameObject);
+            _instance = null;
+        }
+
+        private void Update()
+        {
+            MissionGunnerPlugin.Lltb.Tick();
+        }
+
         private void OnGUI()
         {
             MissionGunnerPlugin.Compass.Draw();
+            MissionGunnerPlugin.Lltb.Draw();
         }
     }
 
