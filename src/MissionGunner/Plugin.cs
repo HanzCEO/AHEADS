@@ -116,6 +116,12 @@ namespace MissionGunner
                 "body actually passes through a canopy. Off: standing inside any canopy is enough, " +
                 "even if the bot has an angle past the leaves.");
 
+            Concealment.VehicleMode = Config.Bind(
+                "Concealment", "Vehicle concealment", Concealment.VehicleCover.EnclosedSeats,
+                "Off: vehicles never hide you. EnclosedSeats: a tank or APC hull hides you, but an " +
+                "open jeep or helicopter seat does not, because you are plainly visible in it. " +
+                "AnySeat: any seat hides you, open vehicles included.");
+
             Concealment.MemorySeconds = Config.Bind(
                 "Concealment", "Sight memory (seconds)", 10f,
                 new ConfigDescription(
@@ -383,7 +389,7 @@ namespace MissionGunner
 
 
     /// <summary>
-    /// Feature 2: foliage conceals the player from bots.
+    /// Feature 2: foliage and vehicle hulls conceal the player from bots.
     ///
     /// Every bush and tree on these maps is an ordinary GameObject carrying a LODGroup, spawned by
     /// MapMagic's object output. They are *not* terrain trees (the terrain reports zero tree
@@ -398,6 +404,11 @@ namespace MissionGunner
     /// inside a box is concealed, and (with 'Require full cover') a box lying across the line of
     /// sight conceals them too.
     ///
+    /// Vehicle hulls are a separate case. The sight ray deliberately drops the vehicle layer
+    /// (<c>CAN_SEE_RAY_NO_VEHICLE_MASK</c>) whenever either party is seated, so vanilla lets bots see
+    /// straight through a tank. <c>Seat.enclosed</c> already marks "inside the hull" for armour and
+    /// audio, so it is reused here to decide whether a seat conceals its occupant.
+    ///
     /// Concealment only ever applies to the player. A bot that saw the player go into cover keeps
     /// them as a target and keeps firing at the last place it actually saw them, for
     /// <see cref="MemorySeconds"/> - so hiding is not an instant escape, but it does stop new bots
@@ -407,8 +418,17 @@ namespace MissionGunner
     {
         internal static ConfigEntry<bool> Enabled;
         internal static ConfigEntry<bool> RequiresCoverage;
+        internal static ConfigEntry<VehicleCover> VehicleMode;
         internal static ConfigEntry<float> MemorySeconds;
         internal static ConfigEntry<bool> Diagnostic;
+
+        /// <summary>Which kinds of vehicle seat count as cover.</summary>
+        internal enum VehicleCover
+        {
+            Off,
+            EnclosedSeats,
+            AnySeat
+        }
 
         /// <summary>One piece of foliage, as an axis-aligned box around its highest-detail mesh.</summary>
         private struct Cover
@@ -516,15 +536,23 @@ namespace MissionGunner
             LastSeen.Clear();
             _loggedBlocks = 0;
             _loggedCovers = 0;
+            _loggedVehicle = 0;
         }
 
-        /// <summary>Whether foliage hides the player from this bot's eye.</summary>
+        /// <summary>Whether foliage or a vehicle hull hides the player from this bot's eye.</summary>
         internal static bool Hides(Actor viewer, Vector3 eye, Vector3 body)
         {
             var player = LocalPlayer.actor;
             if (player == null)
             {
                 return false;
+            }
+
+            // Sitting inside a hull is cover in its own right, and needs no foliage test.
+            if (InConcealingVehicle(player))
+            {
+                LogVehicle(player);
+                return true;
             }
 
             // The common case: the player is standing inside a bush. Test the head and the feet,
@@ -555,8 +583,43 @@ namespace MissionGunner
             return false;
         }
 
-        private static bool Contains(Cover cover, Vector3 point)
+        /// <summary>
+        /// Whether the player is sitting somewhere a bot cannot see them. <c>Seat.enclosed</c> is the
+        /// game's own "you are inside the hull" marker, already used for armour rating and muffled
+        /// audio, so a tank or APC hides its occupants while an open jeep or helicopter does not.
+        /// </summary>
+        private static bool InConcealingVehicle(Actor player)
         {
+            if (VehicleMode.Value == VehicleCover.Off || !player.IsSeated())
+            {
+                return false;
+            }
+
+            var seat = player.seat;
+            if (seat == null)
+            {
+                return false;
+            }
+
+            return VehicleMode.Value == VehicleCover.AnySeat || seat.enclosed;
+        }
+
+        private static int _loggedVehicle;
+
+        private static void LogVehicle(Actor player)
+        {
+            if (!Diagnostic.Value || _loggedVehicle++ >= 5)
+            {
+                return;
+            }
+
+            var seat = player.seat;
+            MissionGunnerPlugin.Log.LogInfo(
+                "vehicle hull hid the player: seat enclosed=" + (seat != null && seat.enclosed) +
+                " vehicle=" + (seat != null && seat.vehicle != null ? seat.vehicle.name : "?"));
+        }
+
+        private static bool Contains(Cover cover, Vector3 point)        {
             return Mathf.Abs(point.x - cover.Center.x) <= cover.Half.x &&
                    Mathf.Abs(point.y - cover.Center.y) <= cover.Half.y &&
                    Mathf.Abs(point.z - cover.Center.z) <= cover.Half.z;
@@ -714,14 +777,14 @@ namespace MissionGunner
             if (_loggedBlocks <= 20)
             {
                 MissionGunnerPlugin.Log.LogInfo(
-                    "foliage hid the player from a bot" +
+                    "cover hid the player from a bot" +
                     (Remembers(viewer) ? " that had already spotted them" : " that had not"));
             }
         }
 
         private static int _converted;
 
-        /// <summary>Counts the times vanilla could see the player and foliage took that away.</summary>
+        /// <summary>Counts the times vanilla could see the player and cover took that away.</summary>
         internal static void LogConverted(Actor viewer)
         {
             if (!Diagnostic.Value)
@@ -733,7 +796,7 @@ namespace MissionGunner
             if (_converted <= 20)
             {
                 MissionGunnerPlugin.Log.LogInfo(
-                    "converted: bot could see the player but foliage hid them (total " + _converted + ")");
+                    "converted: bot could see the player but cover hid them (total " + _converted + ")");
             }
         }
     }

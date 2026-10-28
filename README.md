@@ -56,11 +56,11 @@ Written to `BepInEx\config\local.missiongunner.cfg` on first run.
 Because the values are configurable rather than hard-coded, "full render" is the default but the
 performance cost stays under your control.
 
-## Feature 2 - foliage concealment
+## Feature 2 - foliage and vehicle concealment
 
-Bots cannot acquire the player through foliage, but a bot that has already seen the player enter
-cover keeps hunting them for a while instead of forgetting instantly - so hiding is not an escape
-once you have been spotted.
+Bots cannot acquire the player through foliage or through a vehicle hull, but a bot that has already
+seen the player enter cover keeps hunting them for a while instead of forgetting instantly - so
+hiding is not an escape once you have been spotted.
 
 ### Why foliage had to be measured rather than raycast
 
@@ -83,14 +83,32 @@ with `Require full cover` a box lying across the sight line conceals them as wel
 Note that `CanSeeRayTest` cannot be patched directly - it is a one-liner that Mono inlines into its
 callers before Harmony can touch it.
 
+### Vehicle hulls
+
+The sight ray deliberately drops the vehicle layer whenever either party is seated:
+
+```
+CAN_SEE_RAY_NO_VEHICLE_MASK      = 8388609   // layers 0, 23
+CAN_SEE_RAY_INCLUDE_VEHICLE_MASK = 8392705   // layers 0, 12, 23
+int mask = (a.IsSeated() || b.IsSeated()) ? NO_VEHICLE : INCLUDE_VEHICLE;
+```
+
+So vanilla lets a bot see straight through a tank the moment you climb in - the hull is only treated
+as an obstacle while *nobody* is seated. The mod reuses `Seat.enclosed`, which the game already uses
+to mark "inside the hull" for armour rating and muffled audio, rather than inventing its own geometry.
+
+Note this only conceals the *player*; the vehicle itself is still spotted and engaged through the
+separate `Vehicle.canSeePlayer` path, which is untouched.
+
 ### Settings
 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `Enabled` | `true` | Master switch for concealment. |
 | `Require full cover` | `true` | On: foliage conceals when inside it *and* when it crosses the sight line. Off: only being inside counts. |
+| `Vehicle concealment` | `EnclosedSeats` | `Off` / `EnclosedSeats` (tanks and APCs hide you, open jeeps do not) / `AnySeat`. |
 | `Sight memory (seconds)` | `10` | How long a bot keeps hunting a player it has lost sight of. `0` = instant forget. |
-| `Log diagnostics` | `false` | Logs cover setup and every sight line foliage converted. |
+| `Log diagnostics` | `false` | Logs cover setup and every sight line cover converted. |
 
 ## Feature 3 - bot navigation stabiliser
 

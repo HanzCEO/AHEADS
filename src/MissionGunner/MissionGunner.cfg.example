@@ -59,8 +59,8 @@ Max full LOD count = 200000
 Log diagnostics = false
 [Concealment]
 
-## Master switch for foliage concealment. When on, foliage blocks bot sight of the
-## player, and bots cannot acquire the player through it.
+## Master switch for concealment. When on, foliage and vehicle hulls block bot sight
+## of the player, and bots cannot acquire the player through them.
 # Setting type: Boolean
 # Default value: true
 Enabled = true
@@ -71,6 +71,14 @@ Enabled = true
 # Setting type: Boolean
 # Default value: true
 Require full cover = true
+
+## Off: vehicles never hide you. EnclosedSeats: a tank or APC hull hides you, but an
+## open jeep or helicopter seat does not, because you are plainly visible in it.
+## AnySeat: any seat hides you, open vehicles included.
+# Setting type: VehicleCover
+# Default value: EnclosedSeats
+# Acceptable values: Off, EnclosedSeats, AnySeat
+Vehicle concealment = EnclosedSeats
 
 ## How long a bot keeps hunting the player after losing sight of them, instead of
 ## instantly forgetting. This is what makes entering a bush while already spotted
