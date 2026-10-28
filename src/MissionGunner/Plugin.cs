@@ -2869,6 +2869,7 @@ namespace MissionGunner
             _loggedBlocks = 0;
             _loggedCovers = 0;
             _loggedVehicle = 0;
+            _loggedSeat = null;
         }
 
         /// <summary>Whether foliage or a vehicle hull hides the player from this bot's eye.</summary>
@@ -2881,6 +2882,8 @@ namespace MissionGunner
             }
 
             // Sitting inside a hull is cover in its own right, and needs no foliage test.
+            LogSeatState(player);
+
             if (InConcealingVehicle(player))
             {
                 LogVehicle(player);
@@ -2937,6 +2940,38 @@ namespace MissionGunner
         }
 
         private static int _loggedVehicle;
+        private static Seat _loggedSeat;
+
+        /// <summary>
+        /// Reports the player's seat once per seat change, so it is obvious from the log whether the
+        /// game really marks a given vehicle as enclosed.
+        /// </summary>
+        private static void LogSeatState(Actor player)
+        {
+            if (!Diagnostic.Value)
+            {
+                return;
+            }
+
+            if (!player.IsSeated())
+            {
+                // Clearing this makes re-entering the same seat log again.
+                _loggedSeat = null;
+                return;
+            }
+
+            var seat = player.seat;
+            if (seat == _loggedSeat)
+            {
+                return;
+            }
+
+            _loggedSeat = seat;
+            MissionGunnerPlugin.Log.LogInfo(
+                "player seated: enclosed=" + (seat != null && seat.enclosed) +
+                " vehicle=" + (seat != null && seat.vehicle != null ? seat.vehicle.name : "?") +
+                " concealing=" + InConcealingVehicle(player));
+        }
 
         private static void LogVehicle(Actor player)
         {
@@ -2951,7 +2986,8 @@ namespace MissionGunner
                 " vehicle=" + (seat != null && seat.vehicle != null ? seat.vehicle.name : "?"));
         }
 
-        private static bool Contains(Cover cover, Vector3 point)        {
+        private static bool Contains(Cover cover, Vector3 point)
+        {
             return Mathf.Abs(point.x - cover.Center.x) <= cover.Half.x &&
                    Mathf.Abs(point.y - cover.Center.y) <= cover.Half.y &&
                    Mathf.Abs(point.z - cover.Center.z) <= cover.Half.z;
