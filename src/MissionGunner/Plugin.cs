@@ -30,7 +30,7 @@ namespace MissionGunner
     public sealed class MissionGunnerPlugin : BaseUnityPlugin
     {
         public const string Guid = "local.missiongunner";
-        public const string Version = "0.4.0";
+        public const string Version = "0.5.0";
 
         internal static ManualLogSource Log;
 
@@ -242,6 +242,17 @@ namespace MissionGunner
                 "Ragdoll stance", "Log diagnostics", false,
                 "Logs every stance restored after a ragdoll.");
 
+            Compass.Enabled = Config.Bind(
+                "Compass", "Enabled", true,
+                "Shows a bearing strip at the top centre of the screen. It reads the facing of the " +
+                "actor it is tracking, which defaults to the local player.");
+
+            Compass.StripWidth = Config.Bind(
+                "Compass", "Strip width", 520f,
+                new ConfigDescription(
+                    "Width of the compass strip in pixels at 1080p. The HUD scales with resolution.",
+                    new AcceptableValueRange<float>(240f, 1200f)));
+
             Logger.LogInfo("Mission Gunner loaded.");
 
             // PatchAll(Type) only scans that type's nested types, and it silently found none of this
@@ -262,6 +273,8 @@ namespace MissionGunner
             }
 
             SceneManager.sceneLoaded += OnSceneLoaded;
+
+            HudRunner.Create();
         }
 
         private void OnDestroy()
@@ -274,6 +287,9 @@ namespace MissionGunner
         {
             // Bot sight memory must not survive into a new level.
             Concealment.ResetSight();
+
+            // The compass follows whichever actor it is pointed at; that actor is gone now.
+            Compass.Reset();
 
             // Per-bot path throttle and smoothing state is keyed by actor index, which is reused.
             BotNav.Reset();
@@ -386,6 +402,214 @@ namespace MissionGunner
                 lodDisable.maxDist = FarDistance;
             }
         }
+
+
+    /// <summary>
+    /// Feature 6: a compass bearing strip at the top centre of the screen.
+    ///
+    /// The strip is deliberately actor-driven rather than camera-driven. <see cref="Track"/> can
+    /// point it at any <see cref="Actor"/>, and the needle follows that actor's body facing. That
+    /// keeps the readout useful for other features: the squad callouts in feature 7 speak in the
+    /// same world bearings, and the strip can follow a squad leader when the player is not the one
+    /// doing the looking.
+    ///
+    /// Unity's world axes are the compass axes here: +Z is north (0 degrees), +X is east
+    /// (90 degrees), so <see cref="BearingOf"/> is the signed angle from north in the horizontal
+    /// plane. No scene setup, prefab or camera reference is needed; the strip is drawn with IMGUI
+    /// so it also works on maps that replace the whole UI.
+    /// </summary>
+    internal static class Compass
+    {
+        internal static ConfigEntry<bool> Enabled;
+        internal static ConfigEntry<float> StripWidth;
+
+        private static Actor _target;
+
+        private static GUIStyle _degreeStyle;
+        private static GUIStyle _cardinalStyle;
+        private static float _styleScale = -1f;
+
+        private static readonly string[] Cardinals =
+        {
+            "N", "NE", "E", "SE", "S", "SW", "W", "NW"
+        };
+
+        /// <summary>Points the strip at an actor. Pass null to fall back to the local player.</summary>
+        internal static void Track(Actor actor)
+        {
+            _target = actor;
+        }
+
+        /// <summary>The actor whose facing the strip currently follows.</summary>
+        internal static Actor TrackedActor()
+        {
+            if (_target != null && !_target.dead)
+            {
+                return _target;
+            }
+
+            var player = LocalPlayer.actor;
+            if (player != null && !player.dead)
+            {
+                return player;
+            }
+
+            return null;
+        }
+
+        internal static void Reset()
+        {
+            _target = null;
+        }
+
+        /// <summary>Compass heading of an actor's body facing, 0-360 degrees.</summary>
+        internal static float Heading(Actor actor)
+        {
+            if (actor == null)
+            {
+                return 0f;
+            }
+
+            return Mathf.Repeat(actor.transform.eulerAngles.y, 360f);
+        }
+
+        /// <summary>Bearing from one world position to another, 0-360 degrees.</summary>
+        internal static float BearingOf(Vector3 from, Vector3 to)
+        {
+            var delta = to - from;
+            delta.y = 0f;
+
+            if (delta.sqrMagnitude < 0.0001f)
+            {
+                return 0f;
+            }
+
+            // Atan2(x, z) makes +Z (Unity forward) north and +X east, matching the strip labels.
+            return Mathf.Repeat(Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg, 360f);
+        }
+
+        /// <summary>Eight-point cardinal name for a bearing.</summary>
+        internal static string Cardinal(float bearing)
+        {
+            int index = Mathf.RoundToInt(Mathf.Repeat(bearing, 360f) / 45f) % Cardinals.Length;
+            return Cardinals[index];
+        }
+
+        /// <summary>Draws the strip. Called from <see cref="HudRunner"/>'s OnGUI.</summary>
+        internal static void Draw()
+        {
+            if (!Enabled.Value || GameManager.IsSpectating())
+            {
+                return;
+            }
+
+            var actor = TrackedActor();
+            if (actor == null)
+            {
+                return;
+            }
+
+            float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
+            EnsureStyles(scale);
+
+            float width = StripWidth.Value * scale;
+            float height = 52f * scale;
+            float x = (Screen.width - width) * 0.5f;
+            float y = 10f * scale;
+
+            var strip = new Rect(x, y, width, height);
+
+            var previous = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.52f);
+            GUI.DrawTexture(strip, Texture2D.whiteTexture);
+            GUI.color = previous;
+
+            DrawTicks(strip, actor, scale);
+            DrawCentreMarker(strip, scale);
+
+            GUI.Label(new Rect(x, y + 26f * scale, width, 22f * scale),
+                      Mathf.RoundToInt(Heading(actor)) + "\u00B0", _degreeStyle);
+        }
+
+        private static void DrawTicks(Rect strip, Actor actor, float scale)
+        {
+            float heading = Heading(actor);
+
+            // Only the visible 120 degrees are walked, so the loop cost is fixed regardless of
+            // how the strip is configured.
+            int start = Mathf.FloorToInt((heading - 60f) / 5f) * 5;
+            int end = Mathf.CeilToInt((heading + 60f) / 5f) * 5;
+
+            var previous = GUI.color;
+
+            for (int degrees = start; degrees <= end; degrees += 5)
+            {
+                float relative = Mathf.DeltaAngle(heading, degrees);
+                if (relative < -60f || relative > 60f)
+                {
+                    continue;
+                }
+
+                float t = (relative + 60f) / 120f;
+                float px = strip.x + t * strip.width;
+
+                bool cardinal = Mathf.Approximately(Mathf.Repeat(degrees, 90f), 0f);
+                bool major = Mathf.Approximately(Mathf.Repeat(degrees, 15f), 0f);
+
+                float tickHeight = (cardinal ? 13f : (major ? 9f : 5f)) * scale;
+                float tickWidth = (cardinal ? 2f : 1f) * scale;
+
+                GUI.color = new Color(1f, 1f, 1f, cardinal ? 0.95f : (major ? 0.75f : 0.45f));
+                GUI.DrawTexture(new Rect(px - tickWidth * 0.5f, strip.y, tickWidth, tickHeight),
+                                Texture2D.whiteTexture);
+
+                if (cardinal)
+                {
+                    GUI.color = Color.white;
+                    GUI.Label(new Rect(px - 24f * scale, strip.y + 13f * scale, 48f * scale,
+                                       18f * scale),
+                              Cardinal(degrees), _cardinalStyle);
+                }
+            }
+
+            GUI.color = previous;
+        }
+
+        private static void DrawCentreMarker(Rect strip, float scale)
+        {
+            var previous = GUI.color;
+            GUI.color = new Color(1f, 0.32f, 0.22f, 0.95f);
+            GUI.DrawTexture(new Rect(strip.center.x - scale, strip.y, 2f * scale, strip.height),
+                            Texture2D.whiteTexture);
+            GUI.color = previous;
+        }
+
+        private static void EnsureStyles(float scale)
+        {
+            if (Mathf.Abs(scale - _styleScale) < 0.01f && _degreeStyle != null)
+            {
+                return;
+            }
+
+            _styleScale = scale;
+
+            _degreeStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontStyle = FontStyle.Bold,
+                fontSize = Mathf.RoundToInt(19f * scale)
+            };
+            _degreeStyle.normal.textColor = Color.white;
+
+            _cardinalStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontStyle = FontStyle.Bold,
+                fontSize = Mathf.RoundToInt(12f * scale)
+            };
+            _cardinalStyle.normal.textColor = new Color(1f, 0.92f, 0.65f, 1f);
+        }
+    }
 
 
     /// <summary>
@@ -2639,6 +2863,29 @@ namespace MissionGunner
                         " lodLevels=" + lods);
                 }
             }
+        }
+    }
+
+    /// <summary>Draws the mod's screen overlays. One persistent object for the whole session.</summary>
+    internal sealed class HudRunner : MonoBehaviour
+    {
+        private static HudRunner _instance;
+
+        internal static void Create()
+        {
+            if (_instance != null)
+            {
+                return;
+            }
+
+            var go = new GameObject("MissionGunner.Hud");
+            UnityEngine.Object.DontDestroyOnLoad(go);
+            _instance = go.AddComponent<HudRunner>();
+        }
+
+        private void OnGUI()
+        {
+            MissionGunnerPlugin.Compass.Draw();
         }
     }
 

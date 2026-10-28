@@ -230,6 +230,28 @@ runs is therefore the stance the actor fell in, so the fix is to put it back the
 | `Bot stance hold (seconds)` | `2.5` | How long a bot keeps the restored stance before its AI takes over again. `0` restores it for a single frame. |
 | `Log diagnostics` | `false` | Logs every stance restored after a ragdoll. |
 
+## Feature 6 - compass
+
+A bearing strip sits at the top centre of the screen and follows the body facing of one actor.
+
+It is deliberately **actor-driven, not camera-driven**. `Compass.Track(actor)` points it at any
+actor, and the strip reads that actor's `transform.eulerAngles.y`; with no actor set it falls back to
+the local player. That is what lets other features share the same bearing frame: the squad callouts
+in feature 7 are spoken in these world bearings, and the strip can follow a squad leader instead of
+the player.
+
+Unity's world axes are used directly: `+Z` is north (`0°`), `+X` is east (`90°`). The strip shows
+`±60°` around the tracked heading, with a tick every `5°`, a label every `45°`, and a red centre
+marker for the exact facing. It is drawn with IMGUI, so it needs no prefab, canvas or camera
+reference and works on maps that replace the stock HUD.
+
+### Settings
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | `true` | Show the compass strip. |
+| `Strip width` | `520` | Strip width in pixels at 1080p; the HUD scales with resolution. |
+
 ## Layout
 
 ```
@@ -301,3 +323,7 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   `build.ps1` and the csproj reference it. Crouch/prone toggles live in the private
   `FpsActorController.crouchInput` / `proneInput` struct fields, so they are written reflectively;
   `PlayerActionInput.useToggle` itself is public.
+- The compass HUD is IMGUI, so both `build.ps1` and the csproj also reference
+  `UnityEngine.IMGUIModule.dll` and `UnityEngine.TextRenderingModule.dll` (`GUIStyle`, `TextAnchor`
+  and `FontStyle` live there). Do not try to use `UnityEngine.Compass` - the game's input module
+  already owns that name, which is why the class is `MissionGunner.Compass`.

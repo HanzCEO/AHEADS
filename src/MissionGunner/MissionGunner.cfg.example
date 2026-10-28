@@ -198,3 +198,16 @@ Bot stance hold (seconds) = 2.5
 # Setting type: Boolean
 # Default value: false
 Log diagnostics = false
+[Compass]
+
+## Shows a bearing strip at the top centre of the screen. It reads the facing of the
+## actor it is tracking, which defaults to the local player.
+# Setting type: Boolean
+# Default value: true
+Enabled = true
+
+## Width of the compass strip in pixels at 1080p. The HUD scales with resolution.
+# Setting type: Single
+# Default value: 520
+# Acceptable value range: From 240 to 1200
+Strip width = 520
