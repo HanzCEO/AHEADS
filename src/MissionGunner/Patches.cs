@@ -1,0 +1,357 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using HarmonyLib;
+using MapMagic;
+using MapMagicDemo;
+using Pathfinding;
+using UnityEngine;
+
+namespace MissionGunner
+{
+    /// <summary>Harmony entry points.</summary>
+    internal static class Patches
+    {
+        // Options.Apply(bool isLevelStart): the game scales grass distance and density down here,
+        // which also runs on every options change and on level start.
+        [HarmonyPatch(typeof(Options), "Apply")]
+        private static class OptionsApplyPatch
+        {
+            private static void Postfix()
+            {
+                if (!MissionGunnerPlugin.EnableFullVegetationRender.Value)
+                {
+                    return;
+                }
+
+                TerrainApplier.ApplyAll(true);
+            }
+        }
+
+        // MapMagic.Chunk.SetSettings: MapMagic writes its own tree distances into each chunk.
+        [HarmonyPatch(typeof(Chunk), "SetSettings")]
+        private static class ChunkSetSettingsPatch
+        {
+            private static void Postfix(Chunk __instance)
+            {
+                if (!MissionGunnerPlugin.EnableFullVegetationRender.Value || __instance == null)
+                {
+                    return;
+                }
+
+                TerrainApplier.Apply(__instance.terrain, true);
+            }
+        }
+
+        // LodDisable.Update: the MapMagic root that disables tree LODGroups by distance.
+        [HarmonyPatch(typeof(LodDisable), "Update")]
+        private static class LodDisableUpdatePatch
+        {
+            private static void Postfix(LodDisable __instance)
+            {
+                if (__instance == null || !MissionGunnerPlugin.EnableFullVegetationRender.Value)
+                {
+                    return;
+                }
+
+                MissionGunnerPlugin.ConfigureLodDisable(__instance);
+                MissionGunnerPlugin.SweepLodGroupsThrottled();
+                MissionGunnerPlugin.ConfigureLodDisable(__instance);
+            }
+        }
+
+        // ActorManager.DoCanSeeCheck: the caller of CanSeeRayTest, and therefore where the
+        // visibility answer actually comes from. CanSeeRayTest itself is a one-liner that Mono
+        // inlines, so patching it directly has no effect - the callers were already compiled.
+        [HarmonyPatch(typeof(ActorManager), "DoCanSeeCheck")]
+        private static class DoCanSeeCheckPatch
+        {
+            private static void Postfix(ref bool __result, Actor a, Actor b)
+            {
+                if (!Concealment.Enabled.Value || a == null || b == null)
+                {
+                    return;
+                }
+
+                // Only the player is meant to be able to sneak; bots keep seeing each other.
+                var player = LocalPlayer.actor;
+                if (player == null || b != player)
+                {
+                    return;
+                }
+
+                var eye = Concealment.EyePosition(a);
+                var body = Concealment.EyePosition(b);
+
+                if (!Concealment.Hides(a, eye, body))
+                {
+                    // Vanilla's own answer stands; a clear line is what the bot remembers.
+                    if (__result)
+                    {
+                        Concealment.SawPlayer(a);
+                    }
+
+                    return;
+                }
+
+                // Foliage is in the way, so this bot gets no fresh sight of the player. A bot that
+                // already saw them keeps the target and keeps firing at the last known position.
+                if (__result)
+                {
+                    Concealment.LogConverted(a);
+                }
+
+                __result = false;
+                Concealment.HoldTarget(a);
+                Concealment.LogBlocked(a);
+            }
+        }
+
+        // TransformPool.SetTransforms: vegetation spawned later, e.g. by streaming.
+        [HarmonyPatch(typeof(TransformPool), "SetTransforms")]
+        private static class TransformPoolSetTransformsPatch
+        {
+            private static void Postfix()
+            {
+                if (!MissionGunnerPlugin.EnableFullVegetationRender.Value)
+                {
+                    return;
+                }
+
+                MissionGunnerPlugin.SweepLodGroupsThrottled();
+            }
+        }
+
+        // AiActorController.Goto(GotoRequest, bool): the single funnel every path request goes
+        // through. Throttling here stops per-frame repath loops without touching the callers.
+        [HarmonyPatch]
+        private static class GotoPathRequestPatch
+        {
+            private static MethodBase TargetMethod()
+            {
+                return AccessTools.Method(
+                    typeof(AiActorController), "Goto",
+                    new Type[] { typeof(AiActorController.GotoRequest), typeof(bool) });
+            }
+
+            private static bool Prefix(AiActorController __instance,
+                                       ref AiActorController.GotoRequest request,
+                                       bool isMovementOverride, ref bool __result)
+            {
+                BotNav.ClampChaseRequest(__instance, ref request.destination);
+
+                if (BotNav.ShouldAllowPathRequest(__instance, request.destination, isMovementOverride))
+                {
+                    BotNav.SetPendingDestination(__instance, request.destination);
+                    return true;
+                }
+
+                __result = false;
+                return false;
+            }
+
+            private static void Postfix(AiActorController __instance,
+                                        AiActorController.GotoRequest request, bool __result)
+            {
+                Vector3 destination =
+                    BotNav.TakePendingDestination(__instance, request.destination);
+
+                if (__result)
+                {
+                    BotNav.CommitPathRequest(__instance, destination);
+                }
+            }
+        }
+
+        // AiActorController.OnPathComplete(Path): learn which destinations actually failed so
+        // unreachable patrol points and chase targets do not get retried every frame, and give
+        // the accepted route some variety. The parameter must be named 'p' to match the
+        // original - Harmony binds patch arguments by name, not by type.
+        [HarmonyPatch(typeof(AiActorController), "OnPathComplete")]
+        private static class OnPathCompletePatch
+        {
+            private static void Postfix(AiActorController __instance, Path p)
+            {
+                BotNav.NotePathResult(__instance, p);
+                RouteVariety.Reshape(__instance, p);
+            }
+        }
+
+        // AiActorController.ExtrapolateLastSeenTargetPosition(float): clamp the chase lead.
+        [HarmonyPatch(typeof(AiActorController), "ExtrapolateLastSeenTargetPosition")]
+        private static class ExtrapolateLastSeenTargetPositionPatch
+        {
+            private static void Postfix(AiActorController __instance, ref Vector3 __result)
+            {
+                BotNav.ClampChaseDestination(__instance, ref __result);
+            }
+        }
+
+        // AiActorController.StrafeTarget(): insert a pause between random-direction strafes.
+        [HarmonyPatch(typeof(AiActorController), "StrafeTarget")]
+        private static class StrafeTargetPatch
+        {
+            private static bool Prefix(AiActorController __instance)
+            {
+                return BotNav.ShouldStrafe(__instance);
+            }
+
+            private static void Postfix(AiActorController __instance)
+            {
+                BotNav.NoteStrafeStarted(__instance);
+            }
+        }
+
+        // AiActorController.Velocity(): turn-rate limit the movement direction for infantry.
+        [HarmonyPatch(typeof(AiActorController), "Velocity")]
+        private static class VelocityPatch
+        {
+            private static void Postfix(AiActorController __instance, ref Vector3 __result)
+            {
+                __result = BotNav.SmoothVelocity(__instance, __result);
+            }
+        }
+
+        // AiActorController.CancelPath(bool): allow the follow-up order through immediately.
+        [HarmonyPatch(typeof(AiActorController), "CancelPath")]
+        private static class CancelPathPatch
+        {
+            private static void Postfix(AiActorController __instance)
+            {
+                BotNav.OnPathCancelled(__instance);
+            }
+        }
+
+        // AiActorController.SpawnAt: actor indices are reused, so clear stale nav state.
+        [HarmonyPatch(typeof(AiActorController), "SpawnAt")]
+        private static class SpawnAtPatch
+        {
+            private static void Postfix(AiActorController __instance)
+            {
+                BotNav.OnSpawn(__instance);
+                RouteVariety.OnSpawn(__instance);
+                RagdollStance.OnSpawn(__instance.actor);
+            }
+        }
+
+        // Actor.FinishGettingUp: the ragdoll is over and fallenOver has just been cleared. Put
+        // a crouched or prone actor back into the stance it fell in.
+        [HarmonyPatch(typeof(Actor), "FinishGettingUp")]
+        private static class FinishGettingUpPatch
+        {
+            private static void Postfix(Actor __instance)
+            {
+                RagdollStance.OnFinishedGettingUp(__instance);
+            }
+        }
+
+        // AiActorController.Crouch/Prone: pin the restored stance for a moment. The AI
+        // re-decides its stance every frame, so without this it would stand up on the frame
+        // after the get-up and the restore would never be visible.
+        [HarmonyPatch(typeof(AiActorController), "Crouch")]
+        private static class AiCrouchPatch
+        {
+            private static void Postfix(AiActorController __instance, ref bool __result)
+            {
+                Actor.Stance held;
+                if (RagdollStance.TryGetHeldStance(__instance, out held))
+                {
+                    __result = held == Actor.Stance.Crouch;
+                }
+            }
+        }
+
+        [HarmonyPatch(typeof(AiActorController), "Prone")]
+        private static class AiPronePatch
+        {
+            private static void Postfix(AiActorController __instance, ref bool __result)
+            {
+                Actor.Stance held;
+                if (RagdollStance.TryGetHeldStance(__instance, out held))
+                {
+                    __result = held == Actor.Stance.Prone;
+                }
+            }
+        }
+
+        // GameModeBase.SpawnActorListDeferred: the player's spawn is handled here by vanilla.
+        // Remove the player from the list and hold their deploy until a full fire team has been
+        // reserved; the reserved bots are held out of the waves too until then.
+        [HarmonyPatch(typeof(GameModeBase), "SpawnActorListDeferred")]
+        private static class SpawnActorListDeferredPatch
+        {
+            private static bool Prefix(GameModeBase __instance, List<Actor> actorsToSpawn, int team)
+            {
+                Lltb.HoldPlayerSpawn(__instance, actorsToSpawn, team);
+                return true;
+            }
+        }
+
+        // Actor.SpawnAt: the player has actually appeared. Build the fire team and pick the
+        // role from the loadout that was just equipped. The prefix redirects a respawning
+        // squadmate to the player's capture point.
+        [HarmonyPatch(typeof(Actor), "SpawnAt")]
+        private static class ActorSpawnAtPatch
+        {
+            private static void Prefix(Actor __instance, ref Vector3 position)
+            {
+                Lltb.RedirectSquadSpawn(__instance, ref position);
+            }
+
+            private static void Postfix(Actor __instance)
+            {
+                Lltb.OnActorSpawned(__instance);
+            }
+        }
+
+        // Squad.AddMember: the player's squad is capped at the configured fire-team size.
+        [HarmonyPatch(typeof(Squad), "AddMember")]
+        private static class SquadAddMemberPatch
+        {
+            private static bool Prefix(Squad __instance, ActorController a)
+            {
+                return Lltb.AllowSquadMember(__instance, a);
+            }
+        }
+
+        // Squad.AssignOrder / EnterVehicle / ExitVehicle: an AI leading the player's squad says
+        // its commands in the chat box.
+        [HarmonyPatch(typeof(Squad), "AssignOrder")]
+        private static class SquadAssignOrderPatch
+        {
+            private static void Postfix(Squad __instance, Order order)
+            {
+                Lltb.OnSquadOrder(__instance, order);
+            }
+        }
+
+        [HarmonyPatch(typeof(Squad), "EnterVehicle")]
+        private static class SquadEnterVehiclePatch
+        {
+            private static void Postfix(Squad __instance, Vehicle vehicle)
+            {
+                Lltb.OnSquadEnterVehicle(__instance, vehicle);
+            }
+        }
+
+        [HarmonyPatch(typeof(Squad), "ExitVehicle")]
+        private static class SquadExitVehiclePatch
+        {
+            private static void Postfix(Squad __instance)
+            {
+                Lltb.OnSquadExitVehicle(__instance);
+            }
+        }
+
+        // Actor.Damage: an AI squadmate that is hit reports the shooter. This is what gives a
+        // "taking fire" callout a real range when the shooter is known.
+        [HarmonyPatch(typeof(Actor), "Damage")]
+        private static class ActorDamagePatch
+        {
+            private static void Postfix(Actor __instance, DamageInfo info)
+            {
+                Lltb.OnActorDamaged(__instance, info);
+            }
+        }
+    }
+}

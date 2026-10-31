@@ -368,10 +368,30 @@ is the same width as the radio and sits directly on top of it, bottom-left of th
 ## Layout
 
 ```
-src\MissionGunner\Plugin.cs                      the entire mod
-src\MissionGunner\MissionGunner.cfg.example      default config template
-build.ps1                                        builds and deploys
+src\MissionGunner\
+  Plugin.cs                         entry point: config binding, Harmony, scene hooks, feature 1
+  Patches.cs                        every Harmony patch, each forwarding to its feature
+  HudRunner.cs                      per-frame driver for the overlays
+  Features\
+    Vegetation.cs                   feature 1 - terrain settings and the re-apply runner
+    Concealment.cs                  feature 2
+    BotNav.cs                       feature 3
+    RouteVariety.cs                 feature 4
+    RagdollStance.cs                feature 5
+    Compass.cs                      feature 6
+    Lltb\                           feature 7, one partial class split by concern:
+      Lltb.cs                         config, state, reset
+      Lltb.Spawn.cs                   spawn hold and squad spawn placement
+      Lltb.Squad.cs                   forming the squad, rally, leadership, candidates
+      Lltb.Roles.cs                   role detection and role loadouts
+      Lltb.Radio.cs                   tick, callouts, leader orders, chat
+      Lltb.Hud.cs                     deploy status, squad bar, chat box
+  MissionGunner.cfg.example         default config template
+build.ps1                           builds every .cs under src\MissionGunner and deploys
 ```
+
+A new feature goes in its own file under `Features\`, with its Harmony hooks added to `Patches.cs`.
+`build.ps1` picks up new files on its own.
 
 ## Building
 

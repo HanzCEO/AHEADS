@@ -1,0 +1,601 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace MissionGunner
+{
+    internal static partial class Lltb
+    {
+        /// <summary>
+        /// Called from the <c>Squad.AddMember</c> prefix. The player's squad may never grow past the
+        /// configured fire-team size, including the player.
+        /// </summary>
+        internal static bool AllowSquadMember(Squad squad, ActorController member)
+        {
+            if (!Enabled.Value || squad == null || member == null || member.actor == null)
+            {
+                return true;
+            }
+
+            var fps = LocalPlayer.controller;
+            if (fps == null || squad != fps.playerSquad)
+            {
+                return true;
+            }
+
+            if (member.actor == LocalPlayer.actor)
+            {
+                return true;
+            }
+
+            int max = Mathf.Clamp(SquadSize.Value, 2, 8);
+            if (squad.members.Count >= max)
+            {
+                if (Diagnostic.Value)
+                {
+                    MissionGunnerPlugin.Log.LogInfo(
+                        "lltb: refused " + member.actor.name + " - the fire team is already full");
+                }
+
+                // ChangeToSquad has already removed the bot from its old squad before calling
+                // AddMember. Leaving its squad pointer aimed at that old squad would make the AI
+                // believe it still belongs to a squad that no longer lists it.
+                var ai = member as AiActorController;
+                if (ai != null)
+                {
+                    ai.squad = null;
+                }
+
+                return false;
+            }
+
+            return true;
+        }
+
+        private static bool SquadIsFull()
+        {
+            var fps = LocalPlayer.controller;
+            if (fps == null || fps.playerSquad == null)
+            {
+                return false;
+            }
+
+            int need = Mathf.Clamp(SquadSize.Value, 2, 8) - 1;
+            return fps.playerSquad.aiMembers.Count >= need;
+        }
+
+        /// <summary>
+        /// Builds or tops up the fire team.
+        /// </summary>
+        /// <param name="rally">Hold the fresh team in a ring around its leader for a moment.</param>
+        /// <param name="place">
+        /// Move the chosen bots onto the player's spawn transform. Only true on the frame the
+        /// player lands: the reserved bots were spawned by the wave at the AI commander's capture
+        /// point, so they have to be brought over to the spot the player actually deployed at.
+        /// </param>
+        /// <param name="rosterOnly">
+        /// Only use bots reserved out of the player's spawn wave. False is the fallback for game
+        /// modes that spawn the player without that wave.
+        /// </param>
+        private static bool FormSquad(Actor player, SquadRole playerRole, bool allowPartial,
+                                      bool rally, bool place, bool rosterOnly)
+        {
+            var fps = LocalPlayer.controller;
+            if (fps == null || player == null)
+            {
+                return false;
+            }
+
+            var squad = fps.playerSquad;
+            if (squad == null)
+            {
+                return false;
+            }
+
+            int max = Mathf.Clamp(SquadSize.Value, 2, 8);
+            int need = max - 1;
+
+            // A game mode or a script may already have put bots in the player's squad. Drop any
+            // excess before assigning roles, so the team stays exactly the configured size.
+            while (squad.aiMembers.Count > need)
+            {
+                var extra = squad.aiMembers[need];
+                squad.DropMember(extra);
+                if (extra != null)
+                {
+                    extra.squad = null;
+                }
+            }
+
+            int missing = need - squad.aiMembers.Count;
+            var candidates = FindCandidates(player, player.Position(), rosterOnly);
+
+            // FindCandidates also returns bots that are already in this squad (the old fire team
+            // survives the player's death), so filter those out before filling the empty slots.
+            var fresh = new List<AiActorController>();
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                if (!squad.members.Contains(candidates[i]))
+                {
+                    fresh.Add(candidates[i]);
+                }
+            }
+
+            if (missing > 0)
+            {
+                if (fresh.Count < missing && !allowPartial)
+                {
+                    return false;
+                }
+
+                int take = Mathf.Min(missing, fresh.Count);
+                for (int i = 0; i < take; i++)
+                {
+                    fresh[i].ChangeToSquad(squad);
+                }
+            }
+
+            // Assign a role to every AI member. The player already knows theirs from the loadout.
+            var roles = RoleSetFor(playerRole, need);
+            for (int i = 0; i < squad.aiMembers.Count && i < roles.Count; i++)
+            {
+                var ai = squad.aiMembers[i];
+                if (ai == null || ai.actor == null)
+                {
+                    continue;
+                }
+
+                SquadRole current;
+                if (Roles.TryGetValue(ai.actor.actorIndex, out current) && current == roles[i])
+                {
+                    continue;
+                }
+
+                Roles[ai.actor.actorIndex] = roles[i];
+                EquipRole(ai.actor, roles[i]);
+            }
+
+            if (place)
+            {
+                PlaceSquadAtSpawn(squad, player);
+            }
+
+            // Reordering the squad, picking a new formation and telling the game mode about it are
+            // only worth doing when the team actually changed. Tick calls FormSquad every couple of
+            // seconds while a slot is empty, and rerolling the formation each time would make the
+            // followers jitter.
+            string key = FormationKey(squad, playerRole);
+            bool changed = key != _formationKey;
+            _formationKey = key;
+
+            if (changed)
+            {
+                ApplyLeadership(squad, player, playerRole);
+                squad.SetRandomFormation();
+
+                if (GameModeBase.activeGameMode != null)
+                {
+                    GameModeBase.activeGameMode.OnSquadSpawned(squad);
+                }
+            }
+
+            RememberRoster(squad);
+
+            _playerRole = playerRole;
+            _active = squad.members.Count > 1;
+
+            if (_active && !_announced)
+            {
+                _announced = true;
+                PushChat("SQUAD",
+                         "Long Live The Brotherhood: " + squad.members.Count + "-man fire team formed. " +
+                         "You are " + RoleName(playerRole) + ".",
+                         SystemColor);
+            }
+
+            if (rally && changed)
+            {
+                BeginRally(squad);
+            }
+
+            if (Diagnostic.Value)
+            {
+                MissionGunnerPlugin.Log.LogInfo(
+                    "lltb: squad formed with " + squad.members.Count + " members; player role " +
+                    RoleName(playerRole) + ", leader " + LeaderName(squad));
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Puts the whole fire team on the player's spawn transform, in a tight ring so nobody
+        /// spawns inside anybody else. The wave spawns its bots at the AI commander's capture
+        /// point, so this is what makes the squad actually appear with the player.
+        /// </summary>
+        private static void PlaceSquadAtSpawn(Squad squad, Actor player)
+        {
+            var spawn = ResolveSpawn(player);
+            Vector3 center = spawn != null ? SquadSpawnBase(spawn) : player.Position();
+            float step = 360f / Mathf.Max(1, squad.aiMembers.Count);
+
+            for (int i = 0; i < squad.aiMembers.Count; i++)
+            {
+                var ai = squad.aiMembers[i];
+                if (ai == null || ai.actor == null || ai.actor.dead || ai.actor.IsSeated())
+                {
+                    continue;
+                }
+
+                // A bot that is already at the spawn location stays where the game put it.
+                if (IsNearSpawn(ai.actor.Position(), center))
+                {
+                    continue;
+                }
+
+                float angle = step * i * Mathf.Deg2Rad;
+                var offset = new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle)) * 1.8f;
+                var target = center + offset;
+                target.y = center.y;
+
+                if (ai.HasPath())
+                {
+                    ai.CancelPath(false);
+                }
+
+                ai.actor.SetPositionAndRotation(target, ai.actor.transform.rotation);
+            }
+        }
+
+        /// <summary>
+        /// Identity of the current team shape. FormSquad runs every couple of seconds while a slot
+        /// is empty; reordering the squad and rerolling its formation on every one of those calls
+        /// would make the followers jitter, so the heavy steps only run when this changes.
+        /// </summary>
+        private static string FormationKey(Squad squad, SquadRole playerRole)
+        {
+            string key = ((int)playerRole).ToString();
+
+            for (int i = 0; i < squad.aiMembers.Count; i++)
+            {
+                var ai = squad.aiMembers[i];
+                key += ":" + (ai != null && ai.actor != null ? ai.actor.actorIndex : -1);
+            }
+
+            return key;
+        }
+
+        /// <summary>
+        /// Records which bots belong to the fire team. Members that died stay on the list: their
+        /// actor is the same actor when it respawns, so they can be pulled back into the squad and
+        /// can be redirected to the squad's capture point. The list is capped at the fire-team size
+        /// so leftover reservations cannot pile up.
+        /// </summary>
+        private static void RememberRoster(Squad squad)
+        {
+            int need = Mathf.Clamp(SquadSize.Value, 2, 8) - 1;
+            var kept = new List<int>();
+
+            // Squad members first, so a full team always keeps the bots that are actually in it.
+            for (int i = 0; i < squad.aiMembers.Count && kept.Count < need; i++)
+            {
+                var ai = squad.aiMembers[i];
+                if (ai != null && ai.actor != null && !kept.Contains(ai.actor.actorIndex))
+                {
+                    kept.Add(ai.actor.actorIndex);
+                }
+            }
+
+            // Then the rest of the roster: reservations that have not spawned yet and members that
+            // died and are waiting to come back.
+            for (int i = 0; i < Roster.Count && kept.Count < need; i++)
+            {
+                int index = Roster[i];
+                if (kept.Contains(index) || FindActor(index) == null)
+                {
+                    continue;
+                }
+
+                kept.Add(index);
+            }
+
+            Roster.Clear();
+            Roster.AddRange(kept);
+        }
+
+        private static Actor FindActor(int actorIndex)
+        {
+            var manager = ActorManager.instance;
+            if (manager == null || manager.actors == null)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < manager.actors.Count; i++)
+            {
+                var actor = manager.actors[i];
+                if (actor != null && actor.actorIndex == actorIndex)
+                {
+                    return actor;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// While the player is alive, a squadmate that dies is released from the fire team for good.
+        /// It respawns with the AI squads like any other bot instead of rejoining or being sent to
+        /// the player's spawn; the player gets a new full team on their own next deployment.
+        /// </summary>
+        private static void DropDeadSquadmates()
+        {
+            for (int i = Roster.Count - 1; i >= 0; i--)
+            {
+                var actor = FindActor(Roster[i]);
+                if (actor != null && !actor.dead)
+                {
+                    continue;
+                }
+
+                if (Diagnostic.Value)
+                {
+                    MissionGunnerPlugin.Log.LogInfo(
+                        "lltb: released " + (actor != null ? actor.name : "#" + Roster[i]) +
+                        " from the fire team; it respawns with the AI squads");
+                }
+
+                Roster.RemoveAt(i);
+            }
+        }
+
+        /// <summary>
+        /// A freshly spawned fire team forms a loose ring around its leader and holds it for a few
+        /// seconds before it starts moving. The default AI movement is overridden for the duration,
+        /// otherwise the follower logic would immediately walk everyone back into formation.
+        /// </summary>
+        private static void BeginRally(Squad squad)
+        {
+            if (squad == null || RallySeconds.Value <= 0f || MissionGunnerPlugin.Instance == null)
+            {
+                return;
+            }
+
+            if (_rallyRoutine != null)
+            {
+                return;
+            }
+
+            _rallyRoutine = MissionGunnerPlugin.Instance.StartCoroutine(RallyRoutine(squad));
+        }
+
+        private static IEnumerator RallyRoutine(Squad squad)
+        {
+            const float radius = 4.5f;
+
+            RallyHeld.Clear();
+
+            for (int i = 0; i < squad.aiMembers.Count; i++)
+            {
+                var ai = squad.aiMembers[i];
+                if (ai == null || ai.actor == null || ai.actor.dead || ai.actor.IsSeated())
+                {
+                    continue;
+                }
+
+                ai.OverrideDefaultMovement();
+                RallyHeld.Add(ai);
+            }
+
+            var leader = squad.Leader();
+            if (leader != null && leader.actor != null && RallyHeld.Count > 0)
+            {
+                Vector3 center = leader.actor.Position();
+                float step = 360f / RallyHeld.Count;
+
+                for (int i = 0; i < RallyHeld.Count; i++)
+                {
+                    float angle = step * i * Mathf.Deg2Rad;
+                    var offset = new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle)) * radius;
+                    RallyHeld[i].Goto(center + offset, true);
+                }
+            }
+
+            if (Diagnostic.Value && RallyHeld.Count > 0)
+            {
+                MissionGunnerPlugin.Log.LogInfo(
+                    "lltb: fire team rallying for " + RallySeconds.Value + "s");
+            }
+
+            yield return new WaitForSeconds(RallySeconds.Value);
+
+            FinishRally();
+
+            // Resume the squad's own movement now rather than waiting for the stand-still timeout.
+            var aiLeader = squad.Leader() as AiActorController;
+            if (squad.order != null && aiLeader != null)
+            {
+                squad.ReissueLastMoveSegment();
+            }
+        }
+
+        /// <summary>Releases the held bots. Safe to call whether or not a rally is running.</summary>
+        private static void FinishRally()
+        {
+            for (int i = 0; i < RallyHeld.Count; i++)
+            {
+                if (RallyHeld[i] != null)
+                {
+                    RallyHeld[i].ReleaseDefaultMovementOverride();
+                }
+            }
+
+            RallyHeld.Clear();
+            _rallyRoutine = null;
+        }
+
+        private static void ReleaseRally()
+        {
+            if (_rallyRoutine != null && MissionGunnerPlugin.Instance != null)
+            {
+                MissionGunnerPlugin.Instance.StopCoroutine(_rallyRoutine);
+            }
+
+            FinishRally();
+        }
+
+        /// <summary>
+        /// The game treats <c>squad.members[0]</c> as the leader in several places, so when the player
+        /// is not the Team Leader the AI leader is moved to the front of the list as well as being
+        /// installed through <see cref="Squad.MakeLeader"/>.
+        /// </summary>
+        private static void ApplyLeadership(Squad squad, Actor player, SquadRole playerRole)
+        {
+            if (playerRole == SquadRole.TeamLeader)
+            {
+                squad.MakeLeader(player.controller);
+                for (int i = 0; i < squad.aiMembers.Count; i++)
+                {
+                    if (squad.aiMembers[i] != null)
+                    {
+                        squad.aiMembers[i].isSquadLeader = false;
+                    }
+                }
+                return;
+            }
+
+            AiActorController leader = null;
+
+            for (int i = 0; i < squad.aiMembers.Count; i++)
+            {
+                var ai = squad.aiMembers[i];
+                if (ai == null || ai.actor == null)
+                {
+                    continue;
+                }
+
+                SquadRole role;
+                if (Roles.TryGetValue(ai.actor.actorIndex, out role) && role == SquadRole.TeamLeader)
+                {
+                    leader = ai;
+                    break;
+                }
+            }
+
+            if (leader == null && squad.aiMembers.Count > 0)
+            {
+                leader = squad.aiMembers[0];
+            }
+
+            if (leader == null)
+            {
+                return;
+            }
+
+            Roles[leader.actor.actorIndex] = SquadRole.TeamLeader;
+
+            squad.members.Remove(leader);
+            squad.members.Insert(0, leader);
+
+            for (int i = 0; i < squad.members.Count; i++)
+            {
+                var ai = squad.members[i] as AiActorController;
+                if (ai != null)
+                {
+                    ai.squadMemberIndex = i;
+                    ai.isSquadLeader = i == 0;
+                }
+            }
+
+            squad.MakeLeader(leader);
+        }
+
+        /// <summary>
+        /// Bots the fire team may be built from.
+        ///
+        /// With <paramref name="rosterOnly"/> the team can only be filled with bots reserved out of
+        /// the player's own spawn wave. That is what keeps a dead squadmate from being replaced by
+        /// an unrelated bot a second later: the squad is allowed to run out of people.
+        ///
+        /// Without it (the fallback for game modes that never hand the player a spawn wave) a bot
+        /// also has to be standing near <paramref name="around"/>, so nothing is pulled in from the
+        /// other side of the map.
+        /// </summary>
+        private static List<AiActorController> FindCandidates(Actor player, Vector3 around,
+                                                             bool rosterOnly)
+        {
+            var result = new List<AiActorController>();
+
+            if (player == null || ActorManager.instance == null)
+            {
+                return result;
+            }
+
+            var alive = ActorManager.AliveActorsOnTeam(player.team);
+            if (alive == null)
+            {
+                return result;
+            }
+
+            for (int i = 0; i < alive.Count; i++)
+            {
+                var actor = alive[i];
+                if (actor == null || actor == player || actor.dead || !actor.aiControlled)
+                {
+                    continue;
+                }
+
+                if (actor.IsSeated() || actor.isScheduledToSpawn || actor.isInvisibleFollower)
+                {
+                    continue;
+                }
+
+                bool reserved = Roster.Contains(actor.actorIndex);
+
+                if (rosterOnly && !reserved)
+                {
+                    continue;
+                }
+
+                if (!reserved && !IsNearSpawn(actor.Position(), around))
+                {
+                    continue;
+                }
+
+                var ai = actor.controller as AiActorController;
+                if (ai == null || ai.actor == null || !ai.modifier.canJoinPlayerSquad)
+                {
+                    continue;
+                }
+
+                result.Add(ai);
+            }
+
+            // Former members of the fire team first, so a respawn keeps the same squad. Then
+            // non-leaders, then whoever is closest. Pulling a leader out of another squad is legal
+            // but it forces that squad to elect a new leader, so it is the last resort.
+            result.Sort(delegate(AiActorController a, AiActorController b)
+            {
+                int rosterOrder = (Roster.Contains(a.actor.actorIndex) ? 0 : 1) -
+                                  (Roster.Contains(b.actor.actorIndex) ? 0 : 1);
+                if (rosterOrder != 0)
+                {
+                    return rosterOrder;
+                }
+
+                int leaderOrder = (a.isSquadLeader ? 1 : 0) - (b.isSquadLeader ? 1 : 0);
+                if (leaderOrder != 0)
+                {
+                    return leaderOrder;
+                }
+
+                float da = (a.actor.Position() - around).sqrMagnitude;
+                float db = (b.actor.Position() - around).sqrMagnitude;
+                return da.CompareTo(db);
+            });
+
+            return result;
+        }
+    }
+}

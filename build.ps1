@@ -2,7 +2,7 @@
 <#
     Mission Gunner - build and deploy.
 
-    Compiles src\MissionGunner\Plugin.cs against the game's own assemblies and copies the
+    Compiles every .cs file under src\MissionGunner against the game's own assemblies and copies the
     result into BepInEx\plugins\MissionGunner.
 
     Usage:
@@ -21,9 +21,9 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $ProjectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Source      = Join-Path $ProjectRoot 'src\MissionGunner\Plugin.cs'
+$SourceDir   = Join-Path $ProjectRoot 'src\MissionGunner'
 $OutDir      = Join-Path $ProjectRoot 'dist'
-$ConfigDir   = Join-Path $ProjectRoot 'src\MissionGunner'
+$ConfigDir   = $SourceDir
 
 if (-not $GameDir) {
     $GameDir = 'C:\Program Files (x86)\Steam\steamapps\common\Ravenfield'
@@ -32,10 +32,19 @@ if (-not $GameDir) {
 $Managed = Join-Path $GameDir 'ravenfield_Data\Managed'
 $Core    = Join-Path $GameDir 'BepInEx\core'
 
-foreach ($required in @($Source, (Join-Path $Managed 'Assembly-CSharp.dll'), (Join-Path $Core 'BepInEx.dll'))) {
+foreach ($required in @($SourceDir, (Join-Path $Managed 'Assembly-CSharp.dll'), (Join-Path $Core 'BepInEx.dll'))) {
     if (-not (Test-Path $required)) {
         throw "Missing required path: $required"
     }
+}
+
+# Every .cs file under the source folder is part of the plugin; obj\ and bin\ belong to IDE builds.
+$Sources = @(Get-ChildItem -Path $SourceDir -Filter '*.cs' -Recurse -File |
+    Where-Object { $_.FullName -notmatch '\\(obj|bin)\\' } |
+    Sort-Object FullName |
+    ForEach-Object { $_.FullName })
+if ($Sources.Count -eq 0) {
+    throw "No .cs files found under $SourceDir"
 }
 
 # The in-box .NET Framework compiler is the only one guaranteed to exist here.
@@ -60,7 +69,7 @@ foreach ($ref in $References) {
 }
 $CscArgs += "/r:$(Join-Path $Core 'BepInEx.dll')"
 $CscArgs += "/r:$(Join-Path $Core '0Harmony.dll')"
-$CscArgs += $Source
+$CscArgs += $Sources
 
 Write-Host "Compiling MissionGunner.dll..." -ForegroundColor Cyan
 & $Csc $CscArgs

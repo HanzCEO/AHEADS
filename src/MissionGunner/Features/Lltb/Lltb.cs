@@ -1,0 +1,151 @@
+using System;
+using System.Collections.Generic;
+using BepInEx.Configuration;
+using UnityEngine;
+
+namespace MissionGunner
+{
+    /// <summary>
+    /// Feature 7: Long Live The Brotherhood.
+    ///
+    /// The player no longer drops into the map alone. Their spawn is held until enough friendly bots
+    /// exist to fill a four-man fire team, the player is spawned with that team, and every member is
+    /// given one of four roles. The player's accepted loadout chooses their role, so picking a rifle,
+    /// a grenade launcher, a support weapon or the squad leader kit is how you choose what you play.
+    ///
+    /// The squad is a normal <see cref="Squad"/>, not a parallel system: the bots are moved into the
+    /// player's squad with <c>AiActorController.ChangeToSquad</c>, so the game's own order, formation,
+    /// cover and vehicle logic applies. Only the first four members are allowed in - a
+    /// <see cref="Squad.AddMember"/> prefix refuses a fifth.
+    ///
+    /// The second half is the squad radio. AI members report contacts in the chat box using the
+    /// compass bearing from feature 6, the distance, and what they can see. A report is keyed by the
+    /// enemy squad (or vehicle), not by the reporting actor, so six enemies in one squad produce one
+    /// callout. A group that is still visible to the squad is never reported twice; after the squad
+    /// loses contact and the cooldown expires it may be reported again. The player does not generate
+    /// callouts - only the AI squadmates do.
+    /// </summary>
+    internal static partial class Lltb
+    {
+        internal static ConfigEntry<bool> Enabled;
+        internal static ConfigEntry<int> SquadSize;
+        internal static ConfigEntry<float> MaxWait;
+        internal static ConfigEntry<float> CalloutCooldown;
+        internal static ConfigEntry<float> ChatDuration;
+        internal static ConfigEntry<float> RallySeconds;
+        internal static ConfigEntry<bool> Diagnostic;
+
+        internal enum SquadRole
+        {
+            TeamLeader,
+            Grenadier,
+            AutomaticRifleman,
+            Rifleman
+        }
+
+        private sealed class ChatLine
+        {
+            internal string Text;
+            internal float Time;
+            internal Color Color;
+        }
+
+        private const int MaxChatLines = 10;
+        private const int VisibleChatLines = 7;
+
+        // Layout is shared by the radio and the squad bar so the two always line up.
+        private const float ChatWidth = 720f;
+        private const float ChatBottomMargin = 120f;
+        private const float ChatLineHeight = 20f;
+        private const float ChatHeaderHeight = 20f;
+        private const float ChatPadding = 8f;
+        private const float SquadBarHeight = 24f;
+        private const float SquadBarGap = 4f;
+
+        private static readonly Color CalloutColor = new Color(1f, 0.86f, 0.48f, 1f);
+        private static readonly Color SystemColor = new Color(0.62f, 1f, 0.72f, 1f);
+        private static readonly Color OrderColor = new Color(0.6f, 0.82f, 1f, 1f);
+
+        private static readonly Dictionary<int, SquadRole> Roles = new Dictionary<int, SquadRole>();
+        private static readonly Dictionary<string, float> LastCallout = new Dictionary<string, float>();
+        private static readonly List<ChatLine> Lines = new List<ChatLine>();
+
+        /// <summary>
+        /// Actor indices of the bots that make up the player's fire team. It survives the player's
+        /// death: a member drops out of the <see cref="Squad"/> when it dies, but its index stays
+        /// here so the same bot rejoins when it respawns.
+        /// </summary>
+        private static readonly List<int> Roster = new List<int>();
+
+        private static SquadRole _playerRole = SquadRole.Rifleman;
+        private static bool _active;
+        private static bool _announced;
+        private static bool _deployPending;
+        private static bool _deployTimedOut;
+        private static bool _playerWasDead;
+        private static float _deployStarted;
+        private static int _deployHave;
+        private static int _deployNeed;
+        private static Coroutine _deployRoutine;
+        private static Coroutine _rallyRoutine;
+        private static readonly List<AiActorController> RallyHeld = new List<AiActorController>();
+        private static string _formationKey;
+        private static string _lastOrderKey;
+
+        // One spawn transform per life, shared by the player and the whole fire team.
+        private const float SquadSpawnRadius = 40f;
+
+        private static Vector3 _squadSpawnPosition;
+        private static SpawnPoint _squadSpawnPoint;
+        private static int _squadSpawnCount;
+        private static int _squadSpawnGeneration;
+        private static int _spawnGeneration;
+        private static bool _placeOnSpawn;
+
+        private static float _nextTick;
+        private static float _nextFormAttempt;
+
+        private static GUIStyle _deployStyle;
+        private static GUIStyle _statusStyle;
+        private static GUIStyle _chatStyle;
+        private static GUIStyle _chatHeaderStyle;
+        private static float _styleScale = -1f;
+
+        internal static void Reset()
+        {
+            if (_deployRoutine != null && MissionGunnerPlugin.Instance != null)
+            {
+                MissionGunnerPlugin.Instance.StopCoroutine(_deployRoutine);
+            }
+
+            ReleaseRally();
+
+            _deployRoutine = null;
+            _deployPending = false;
+            _deployTimedOut = false;
+            _deployHave = 0;
+            _deployNeed = 0;
+            _announced = false;
+            _active = false;
+            _playerWasDead = false;
+            _playerRole = SquadRole.Rifleman;
+            _formationKey = null;
+            _lastOrderKey = null;
+            _nextTick = 0f;
+
+            // A new level starts a new deployment generation.
+            _spawnGeneration = 0;
+            _squadSpawnGeneration = 0;
+            _squadSpawnPoint = null;
+            _squadSpawnPosition = Vector3.zero;
+            _squadSpawnCount = 0;
+            _placeOnSpawn = false;
+            _nextFormAttempt = 0f;
+
+            Roles.Clear();
+            LastCallout.Clear();
+            Lines.Clear();
+            Roster.Clear();
+        }
+    }
+}
