@@ -350,10 +350,25 @@ A callout is phrased the way a soldier would say it:
 - **Where** - the compass bearing from the reporting bot, using the same world axes as feature 6.
 - **How far** - the distance rounded to the nearest ten metres.
 
-Callouts are triggered when an AI squadmate has a spotted target, when it is taking fire, or when it
-takes a hit from a known shooter. They are keyed by the **enemy squad** (or vehicle), not by the
-reporting actor, so an enemy squad of six produces one callout. A group that the squad can still see
-is never reported twice; after contact is lost and the cooldown expires it may be reported again.
+Squadmates report what the squad does not know yet, not what they see. Everything they see, every
+hit from a known shooter and every burst of incoming fire updates the squad's picture of the enemy:
+a list of threats, each an enemy group or vehicle with its last known position, or just a direction
+for a shooter heard but not seen. Two groups within 40 m of each other are one threat. A report goes
+out only when it adds information:
+
+| News | Said when | Example |
+| --- | --- | --- |
+| Close | a threat is within 50 m (new, or known and now close) | `Enemy squad of 3 close, bearing 120, 40 meters!` |
+| Vehicle | a vehicle is seen, or a known threat turns out to be one | `Enemy APC bearing 45 about 200 meters!` |
+| Contact | a new threat within the callout range (300 m), or a shooter so far only heard is seen | `Enemy squad of 6 bearing 280 about 100 meters!` |
+| Taking fire | fire from a direction no known threat explains | `Taking fire from bearing 280!` |
+| Moved | a known threat is now 45 degrees round the squad from where it was reported | `Enemy squad of 4 moving, now bearing 200 about 150 meters!` |
+
+Fire from within 30 degrees of a known threat is the same fight and is never reported again. A
+threat not seen or heard from for the threat memory (45 s) is forgotten and reported afresh if it
+comes back. At least 4 s separate two reports; reports that have to wait go out most important first,
+and are dropped after 6 s as old news. The leader announces a new order at most once every 30 s,
+since the game re-plans squad orders often; the squad still follows every order.
 
 The chat box clears the moment the player dies, so the next deployment starts empty. The squad bar
 (`FIRE TEAM 3/4 - RIFLEMAN - LEADER: STORK`) sits directly on top of it, bottom-left of the screen.
@@ -365,8 +380,10 @@ The chat box clears the moment the player dies, so the next deployment starts em
 | `Enabled` | `true` | Master switch for the held spawn, fire team and callouts. |
 | `Squad size` | `4` | Actors in the fire team, including the player. |
 | `Give up waiting for squad after (seconds)` | `0` | `0` holds the spawn until the squad is full. Otherwise, how long the spawn may be held before the player deploys alone. |
-| `Callout cooldown (seconds)` | `20` | Minimum gap before the same enemy group can be reported again. |
-| `Chat line lifetime (seconds)` | `12` | How long a callout stays in the chat box. |
+| `Threat memory (seconds)` | `45` | How long the squad remembers an enemy it has not seen or been shot by. |
+| `Radio gap (seconds)` | `4` | At least this many seconds between two reports. |
+| `Callout range (metres)` | `300` | Infantry further away is not reported; vehicles always are. |
+| `Chat line lifetime (seconds)` | `24` | How long a callout stays in the chat box. |
 | `Rally seconds` | `5` | How long a freshly spawned team circles its leader before moving. `0` disables it. |
 | `Log diagnostics` | `false` | Logs spawn holds, squad composition, roles and callouts. |
 
@@ -376,9 +393,16 @@ Squadmates also say their callouts and orders out loud. The mod starts the voice
 (`voice\MissionGunner.Voice.exe` in the plugin folder) when the game starts, and the server exits
 with the game. The voices are made on this machine:
 - Kokoro speaks the line;
-- OpenVoice gives it one of ten squad voices (nine male, one female).
+- OpenVoice gives it the timbre of one of three actors.
 
-The server runs on the integrated GPU by default.
+Each actor was recorded calm and stressed, and has a voice for each. Contact and incoming-fire
+reports use the stressed voice, orders the calm one, with nothing in between. The stressed voice is
+the stressed clip's strained timbre at the faster pace and higher pitch measured from it when the
+voices are built (`voice\export\voices.py --pair`). Kokoro generates the line that way; nothing is
+pitch-shifted afterwards.
+
+The server runs on the dedicated GPU when there is one; the LSTMs in Kokoro run on the CPU,
+where they are faster than on DirectML.
 
 Each bot keeps one voice for the whole level, and no two members of the fire team share one. A
 squadmate closer than the radio distance is heard in person, from where they stand. Further away the
@@ -391,8 +415,9 @@ Settings, under `[Squad voices]`:
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `Enabled` | `true` | Speak squad chat lines. Takes effect on the next game start. |
-| `Device` | `auto` | `auto`, `integrated`, `discrete` or `cpu`. `auto` keeps the dedicated GPU free for the game. Takes effect on the next game start. |
+| `Device` | `auto` | `auto` (the dedicated GPU, if any), `integrated`, `discrete` or `cpu`. Takes effect on the next game start. |
 | `Volume` | `1` | Volume of squad voices. |
+| `Stressed reports` | `true` | Contact and incoming-fire reports in the stressed voice, orders in the calm one. Off: everything calm. |
 | `Radio distance (metres)` | `30` | Closer is heard in person, further over the radio. |
 
 ## Layout
@@ -415,7 +440,8 @@ src\MissionGunner\
       Lltb.Spawn.cs                   spawn hold and squad spawn placement
       Lltb.Squad.cs                   forming the squad, rally, leadership, candidates
       Lltb.Roles.cs                   role detection and role loadouts
-      Lltb.Radio.cs                   tick, callouts, leader orders, chat
+      Lltb.Radio.cs                   tick, leader orders, chat
+      Lltb.Threats.cs                 the squad's picture of the enemy, and what is worth reporting
       Lltb.Hud.cs                     deploy status, squad bar, chat box
       Lltb.Voice.cs                   squad voices: voice per bot, in person or radio playback
       VoiceClient.cs                  starts the voice server and talks to it

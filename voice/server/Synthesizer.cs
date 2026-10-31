@@ -10,7 +10,10 @@ using Microsoft.ML.OnnxRuntime;
 
 namespace MissionGunner.Voice
 {
-    /// <summary>One squad voice: a Kokoro base voice plus the OpenVoice embeddings of voices.json.</summary>
+    /// <summary>
+    /// One squad voice: a Kokoro base voice plus the OpenVoice embeddings of voices.json, and how the
+    /// actor's delivery changes at full stress, measured from their calm and stressed recordings.
+    /// </summary>
     internal sealed class SquadVoice
     {
         public int Id;
@@ -19,22 +22,52 @@ namespace MissionGunner.Voice
         public bool British;
         public float[] Styles;   // Kokoro style pack, [510, 256]
         public float[] SourceSe; // the base voice's OpenVoice embedding, [256]
-        public float[] TargetSe; // the reference clip's OpenVoice embedding, [256]
+        public float[] TargetSe; // the calm reference clip's OpenVoice embedding, [256]
+        public float[] StressedSe; // the stressed reference clip's, [256]
+        public float StressedSpeed = 1f;
+        public float StressedPitchRange = 1f;
+        public float StressedPitchRaise;
+    }
+
+    /// <summary>One piece of Kokoro's graph, as voice/export splits it; see <see cref="Synthesizer"/>.</summary>
+    internal sealed class KokoroPiece
+    {
+        public string File;
+        public bool Cpu;
+        public string[] Inputs;
+        public string[] Outputs;
+        public InferenceSession Session;
     }
 
     /// <summary>
     /// Text to speech in a squad voice, the same two steps as the export scripts: misaki's G2P and
     /// Kokoro speak the line in the base voice, then OpenVoice's converter gives it the reference
     /// voice's timbre. Not thread-safe; the server runs one line at a time.
+    ///
+    /// Kokoro comes as a chain of pieces (kokoro.json): its LSTMs run on the CPU, where they take a
+    /// few milliseconds, because DirectML steps through them one frame at a time and spent most of
+    /// each line there. Everything else runs on the GPU.
+    ///
+    /// On a GPU the converter also has a session per fixed input length (<see cref="ConvertBuckets"/>):
+    /// DirectML can only compile a graph whose shapes are known, and otherwise dispatches each of
+    /// its thousands of ops on its own, which made a fixed cost of a quarter second a line. A line is
+    /// padded with silence to its bucket and the output trimmed back; only the trailing silence
+    /// differs, at -60 dB. Kokoro cannot be padded the same way: its instance norms see the padding.
     /// </summary>
     internal sealed class Synthesizer : IDisposable
     {
         private const int StyleSize = 256;
         private const int MaxTokens = 510;
 
+        /// <summary>Fixed converter input lengths on a GPU, in seconds of base voice audio.</summary>
+        private static readonly int[] ConvertBuckets = { 3, 6, 12 };
+
         private readonly string _models;
-        private readonly InferenceSession _kokoro;
-        private readonly InferenceSession _convert;
+        private readonly List<KokoroPiece> _kokoro = new List<KokoroPiece>();
+        private string _kokoroOutput;
+        private InferenceSession _convert;
+        private readonly List<KeyValuePair<int, InferenceSession>> _convertFixed = new List<KeyValuePair<int, InferenceSession>>();
+        private readonly int _baseRate;
         private readonly RunOptions _run = new RunOptions();
         private readonly Dictionary<char, long> _vocab = new Dictionary<char, long>();
         private readonly string[] _graphemes;
@@ -61,35 +94,39 @@ namespace MissionGunner.Voice
             _graphemes = ((IEnumerable)frontend["g2p_graphemes"]).Cast<string>().ToArray();
             _phonemes = ((IEnumerable)frontend["g2p_phonemes"]).Cast<string>().ToArray();
             SampleRate = Convert.ToInt32(frontend["sample_rate"]);
+            _baseRate = Convert.ToInt32(frontend["base_sample_rate"]);
 
             LoadVoices(json);
+            LoadKokoro(json);
 
             Device = "CPU";
             if (device >= 0)
             {
                 try
                 {
-                    _kokoro = new InferenceSession(Path.Combine(models, "kokoro.onnx"), Options(threads, device));
-                    _convert = new InferenceSession(Path.Combine(models, "convert.onnx"), Options(threads, device));
+                    OpenSessions(threads, device);
 
-                    // A GPU can accept a graph and still fail on one of its ops; find out now.
-                    RunConvert(RunKokoro(new long[] { 0, 16, 0 }, new float[StyleSize], 1f), _voices[0]);
+                    // A GPU can accept a graph and still fail on one of its ops; find out now. This
+                    // also gets each session's slow first run out of the way.
+                    float[] probe = RunKokoro(new long[] { 0, 16, 0 }, new float[StyleSize], 1f, 1f, 0f);
+                    RunConvert(_convert, probe, _voices[0].SourceSe, _voices[0].TargetSe);
+                    foreach (var bucket in _convertFixed)
+                    {
+                        RunConvert(bucket.Value, new float[bucket.Key], _voices[0].SourceSe, _voices[0].TargetSe);
+                    }
+
                     Device = "DirectML adapter " + device;
                 }
                 catch (OnnxRuntimeException e)
                 {
-                    _kokoro?.Dispose();
-                    _convert?.Dispose();
-                    _kokoro = null;
-                    _convert = null;
+                    CloseSessions();
                     Device = "CPU (DirectML failed: " + e.Message.Split('\n')[0] + ")";
                 }
             }
 
-            if (_kokoro == null)
+            if (_convert == null)
             {
-                _kokoro = new InferenceSession(Path.Combine(models, "kokoro.onnx"), Options(threads, -1));
-                _convert = new InferenceSession(Path.Combine(models, "convert.onnx"), Options(threads, -1));
+                OpenSessions(threads, -1);
             }
 
             // Load the lexicons for every accent in use now, not on the first line spoken.
@@ -97,6 +134,61 @@ namespace MissionGunner.Voice
             {
                 G2P(british);
             }
+        }
+
+        private void LoadKokoro(JavaScriptSerializer json)
+        {
+            var manifest = (IDictionary)json.DeserializeObject(File.ReadAllText(Path.Combine(_models, "kokoro.json"), Encoding.UTF8));
+            _kokoroOutput = (string)manifest["output"];
+            foreach (IDictionary p in (IEnumerable)manifest["pieces"])
+            {
+                _kokoro.Add(new KokoroPiece
+                {
+                    File = (string)p["file"],
+                    Cpu = (bool)p["cpu"],
+                    Inputs = ((IEnumerable)p["inputs"]).Cast<string>().ToArray(),
+                    Outputs = ((IEnumerable)p["outputs"]).Cast<string>().ToArray()
+                });
+            }
+        }
+
+        private void OpenSessions(int threads, int device)
+        {
+            foreach (var piece in _kokoro)
+            {
+                piece.Session = new InferenceSession(Path.Combine(_models, piece.File), Options(threads, piece.Cpu ? -1 : device));
+            }
+
+            string convert = Path.Combine(_models, "convert.onnx");
+            _convert = new InferenceSession(convert, Options(threads, device));
+            if (device >= 0)
+            {
+                foreach (int seconds in ConvertBuckets)
+                {
+                    int length = seconds * _baseRate;
+                    var options = Options(threads, device);
+                    options.AddFreeDimensionOverrideByName("t", length);
+                    _convertFixed.Add(new KeyValuePair<int, InferenceSession>(length, new InferenceSession(convert, options)));
+                }
+            }
+        }
+
+        private void CloseSessions()
+        {
+            foreach (var piece in _kokoro)
+            {
+                piece.Session?.Dispose();
+                piece.Session = null;
+            }
+
+            _convert?.Dispose();
+            _convert = null;
+            foreach (var bucket in _convertFixed)
+            {
+                bucket.Value.Dispose();
+            }
+
+            _convertFixed.Clear();
         }
 
         private static SessionOptions Options(int threads, int device)
@@ -154,12 +246,22 @@ namespace MissionGunner.Voice
                     British = (bool)v["british"],
                     Styles = packs[baseVoice],
                     SourceSe = new float[StyleSize],
-                    TargetSe = new float[StyleSize]
+                    TargetSe = new float[StyleSize],
+                    StressedSe = new float[StyleSize]
                 };
 
-                // voices.bin is [N, 2, 256]: source (base voice) then target (reference clip).
-                Array.Copy(embeddings, id * 2 * StyleSize, voice.SourceSe, 0, StyleSize);
-                Array.Copy(embeddings, (id * 2 + 1) * StyleSize, voice.TargetSe, 0, StyleSize);
+                var stress = v["stress"] as IDictionary;
+                if (stress != null)
+                {
+                    voice.StressedSpeed = Convert.ToSingle(stress["speed"]);
+                    voice.StressedPitchRange = Convert.ToSingle(stress["pitch_range"]);
+                    voice.StressedPitchRaise = Convert.ToSingle(stress["pitch_raise"]);
+                }
+
+                // voices.bin is [N, 3, 256]: source (base voice), calm target, stressed target.
+                Array.Copy(embeddings, id * 3 * StyleSize, voice.SourceSe, 0, StyleSize);
+                Array.Copy(embeddings, (id * 3 + 1) * StyleSize, voice.TargetSe, 0, StyleSize);
+                Array.Copy(embeddings, (id * 3 + 2) * StyleSize, voice.StressedSe, 0, StyleSize);
                 _voices.Add(voice);
             }
 
@@ -193,12 +295,24 @@ namespace MissionGunner.Voice
         }
 
         /// <summary>
-        /// Speaks one line. <paramref name="speed"/> is Kokoro's speaking rate (1 is its natural
-        /// pace). Returns mono samples at <see cref="SampleRate"/>; empty when nothing is speakable.
+        /// Speaks one line, as stressed as <paramref name="stress"/> (0 calm, 1 the actor's stressed
+        /// recording). Stress moves the voice's pace, pitch range and pitch towards the actor's own
+        /// stressed delivery, and its timbre towards the stressed clip's. Returns mono samples at
+        /// <see cref="SampleRate"/>; empty when nothing is speakable.
         /// </summary>
-        internal float[] Say(int voice, string text, float speed, out string timing)
+        internal float[] Say(int voice, string text, float stress, out string timing)
         {
             var v = _voices[voice];
+            stress = Math.Max(0f, Math.Min(1f, stress));
+            float speed = 1f + (v.StressedSpeed - 1f) * stress;
+            float pitchRange = 1f + (v.StressedPitchRange - 1f) * stress;
+            float pitchRaise = v.StressedPitchRaise * stress;
+            var target = new float[StyleSize];
+            for (int i = 0; i < StyleSize; i++)
+            {
+                target[i] = v.TargetSe[i] + (v.StressedSe[i] - v.TargetSe[i]) * stress;
+            }
+
             var watch = Stopwatch.StartNew();
 
             string phonemes = G2P(v.British).Phonemize(text);
@@ -225,10 +339,10 @@ namespace MissionGunner.Voice
             var style = new float[StyleSize];
             Array.Copy(v.Styles, Math.Min(tokens - 1, v.Styles.Length / StyleSize - 1) * StyleSize, style, 0, StyleSize);
 
-            float[] baseAudio = RunKokoro(ids.ToArray(), style, speed);
+            float[] baseAudio = RunKokoro(ids.ToArray(), style, speed, pitchRange, pitchRaise);
             long kokoroMs = watch.ElapsedMilliseconds - g2pMs;
 
-            float[] audio = RunConvert(baseAudio, v);
+            float[] audio = RunConvert(baseAudio, v.SourceSe, target);
             long convertMs = watch.ElapsedMilliseconds - g2pMs - kokoroMs;
             double seconds = audio.Length / (double)SampleRate;
             timing = string.Format("{0:0.00} s of audio in {1} ms (g2p {2}, kokoro {3}, convert {4}), {5} tokens",
@@ -237,29 +351,72 @@ namespace MissionGunner.Voice
         }
 
         /// <summary>Kokoro: phoneme ids (padded with 0 at both ends) in the base voice, 24 kHz out.</summary>
-        private float[] RunKokoro(long[] ids, float[] style, float speed)
+        private float[] RunKokoro(long[] ids, float[] style, float speed, float pitchRange, float pitchRaise)
         {
-            using (var inputIds = OrtValue.CreateTensorValueFromMemory(ids, new long[] { 1, ids.Length }))
-            using (var styleValue = OrtValue.CreateTensorValueFromMemory(style, new long[] { 1, StyleSize }))
-            using (var speedValue = OrtValue.CreateTensorValueFromMemory(new[] { speed }, new long[] { 1 }))
-            using (var outputs = _kokoro.Run(_run,
-                       new Dictionary<string, OrtValue> { { "input_ids", inputIds }, { "style", styleValue }, { "speed", speedValue } },
-                       _kokoro.OutputNames))
+            var owned = new List<IDisposable>();
+            try
             {
-                return outputs[0].GetTensorDataAsSpan<float>().ToArray();
+                var values = new Dictionary<string, OrtValue>
+                {
+                    { "input_ids", OrtValue.CreateTensorValueFromMemory(ids, new long[] { 1, ids.Length }) },
+                    { "style", OrtValue.CreateTensorValueFromMemory(style, new long[] { 1, StyleSize }) },
+                    { "speed", OrtValue.CreateTensorValueFromMemory(new[] { speed }, new long[] { 1 }) },
+                    { "f0_range", OrtValue.CreateTensorValueFromMemory(new[] { pitchRange }, new long[] { 1 }) },
+                    { "f0_raise", OrtValue.CreateTensorValueFromMemory(new[] { pitchRaise }, new long[] { 1 }) }
+                };
+                owned.AddRange(values.Values);
+
+                // Each piece's outputs come back in CPU memory and feed the pieces after it.
+                foreach (var piece in _kokoro)
+                {
+                    var inputs = piece.Inputs.ToDictionary(name => name, name => values[name]);
+                    var outputs = piece.Session.Run(_run, inputs, piece.Outputs);
+                    owned.Add(outputs);
+                    for (int i = 0; i < piece.Outputs.Length; i++)
+                    {
+                        values[piece.Outputs[i]] = outputs[i];
+                    }
+                }
+
+                return values[_kokoroOutput].GetTensorDataAsSpan<float>().ToArray();
+            }
+            finally
+            {
+                foreach (var value in owned)
+                {
+                    value.Dispose();
+                }
             }
         }
 
         /// <summary>OpenVoice: base voice audio in, the squad voice's timbre out at SampleRate.</summary>
-        private float[] RunConvert(float[] baseAudio, SquadVoice voice)
+        private float[] RunConvert(float[] baseAudio, float[] sourceSe, float[] targetSe)
+        {
+            foreach (var bucket in _convertFixed)
+            {
+                if (baseAudio.Length <= bucket.Key)
+                {
+                    var padded = new float[bucket.Key];
+                    Array.Copy(baseAudio, padded, baseAudio.Length);
+                    float[] converted = RunConvert(bucket.Value, padded, sourceSe, targetSe);
+                    var trimmed = new float[(int)((long)converted.Length * baseAudio.Length / bucket.Key)];
+                    Array.Copy(converted, trimmed, trimmed.Length);
+                    return trimmed;
+                }
+            }
+
+            return RunConvert(_convert, baseAudio, sourceSe, targetSe);
+        }
+
+        private float[] RunConvert(InferenceSession session, float[] baseAudio, float[] sourceSe, float[] targetSe)
         {
             using (var audioValue = OrtValue.CreateTensorValueFromMemory(baseAudio, new long[] { baseAudio.Length }))
-            using (var src = OrtValue.CreateTensorValueFromMemory(voice.SourceSe, new long[] { 1, StyleSize, 1 }))
-            using (var tgt = OrtValue.CreateTensorValueFromMemory(voice.TargetSe, new long[] { 1, StyleSize, 1 }))
+            using (var src = OrtValue.CreateTensorValueFromMemory(sourceSe, new long[] { 1, StyleSize, 1 }))
+            using (var tgt = OrtValue.CreateTensorValueFromMemory(targetSe, new long[] { 1, StyleSize, 1 }))
             using (var tau = OrtValue.CreateTensorValueFromMemory(new[] { Tau }, new long[] { 1 }))
-            using (var outputs = _convert.Run(_run,
+            using (var outputs = session.Run(_run,
                        new Dictionary<string, OrtValue> { { "audio", audioValue }, { "src_se", src }, { "tgt_se", tgt }, { "tau", tau } },
-                       _convert.OutputNames))
+                       session.OutputNames))
             {
                 return outputs[0].GetTensorDataAsSpan<float>().ToArray();
             }
@@ -267,8 +424,7 @@ namespace MissionGunner.Voice
 
         public void Dispose()
         {
-            _kokoro.Dispose();
-            _convert.Dispose();
+            CloseSessions();
             _run.Dispose();
         }
     }

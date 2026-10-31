@@ -194,8 +194,18 @@ if ((Test-Path $ConfigTemplate) -and -not (Test-Path $InstalledConfig)) {
 }
 
 # Copies the files of $From that are missing or different under $To; the models are large.
-function Sync-Directory([string]$From, [string]$To) {
+# With -Prune, files under $To that $From no longer has are removed.
+function Sync-Directory([string]$From, [string]$To, [switch]$Prune) {
     $changed = 0
+    if ($Prune -and (Test-Path $To)) {
+        foreach ($file in Get-ChildItem -Path $To -File -Recurse) {
+            if (-not (Test-Path (Join-Path $From $file.FullName.Substring($To.Length).TrimStart('\')))) {
+                Remove-Item $file.FullName
+                $changed++
+            }
+        }
+    }
+
     foreach ($file in Get-ChildItem -Path $From -File -Recurse) {
         $target = Join-Path $To $file.FullName.Substring($From.Length).TrimStart('\')
         $existing = Get-Item $target -ErrorAction SilentlyContinue
@@ -219,7 +229,7 @@ if ($VoiceBuilt) {
         Write-Warning "The voice server is running; close Ravenfield to deploy it. Skipping the voice server."
     }
     else {
-        $changed = (Sync-Directory $VoiceOutDir $VoiceDir) + (Sync-Directory $VoiceModels (Join-Path $VoiceDir 'models'))
+        $changed = (Sync-Directory $VoiceOutDir $VoiceDir) + (Sync-Directory $VoiceModels (Join-Path $VoiceDir 'models') -Prune)
         Write-Host "Voice server deployed to $VoiceDir ($changed files updated)" -ForegroundColor Green
     }
 }

@@ -17,16 +17,18 @@ namespace MissionGunner.Voice
     ///
     ///   MissionGunner.Voice.exe [--models DIR] [--port N] [--threads N] [--device N] [--parent PID]
     ///
-    /// --device picks the GPU the models run on with DirectML: auto (default), integrated, discrete,
-    /// an adapter index (see --adapters), or cpu, which runs them on --threads threads (default 2).
-    ///   MissionGunner.Voice.exe --say VOICE "text" out.wav      (one line to a wav file, for testing)
+    /// --device picks the GPU the models run on with DirectML: auto (default: the dedicated GPU when
+    /// there is one), integrated, discrete, an adapter index (see --adapters), or cpu, which runs
+    /// them on --threads threads (default 2). The LSTMs run on the CPU either way.
+    ///   MissionGunner.Voice.exe --say VOICE "text" out.wav [STRESS]   (one line to a wav, for testing)
     ///
     /// Once the models are loaded it prints "READY port" on stdout; everything else goes to stderr.
     /// With --parent it exits when that process does, so a crashed game never leaves it behind.
     ///
     /// Protocol, UTF-8 lines:
     ///   server: VOICES n gender0 gender1 ...                  on connect (M or F per voice)
-    ///   client: SAY id voice speed text                       speak text; id is the client's
+    ///   client: SAY id voice stress text                      speak text; id is the client's;
+    ///                                                         stress from 0 (calm) to 1
     ///   client: CLEAR                                         drop every line not yet started
     ///   server: AUDIO id sampleRate samples\n + samples * 2 bytes of 16-bit little-endian PCM
     ///   server: FAIL id reason
@@ -40,7 +42,7 @@ namespace MissionGunner.Voice
         {
             public string Id;
             public int Voice;
-            public float Speed;
+            public float Stress;
             public string Text;
         }
 
@@ -74,12 +76,13 @@ namespace MissionGunner.Voice
                     int sayAt = Array.IndexOf(args, "--say");
                     if (sayAt >= 0)
                     {
-                        return SayToFile(synth, int.Parse(args[sayAt + 1], CultureInfo.InvariantCulture), args[sayAt + 2], args[sayAt + 3]);
+                        float stress = sayAt + 4 < args.Length ? float.Parse(args[sayAt + 4], CultureInfo.InvariantCulture) : 0f;
+                        return SayToFile(synth, int.Parse(args[sayAt + 1], CultureInfo.InvariantCulture), args[sayAt + 2], args[sayAt + 3], stress);
                     }
 
                     // The first run of each graph is the slow one; get it out of the way now.
                     string timing;
-                    synth.Say(0, "Ready.", 1f, out timing);
+                    synth.Say(0, "Ready.", 0f, out timing);
                     Log("warm-up: " + timing);
 
                     if (parent != null)
@@ -112,8 +115,8 @@ namespace MissionGunner.Voice
 
         /// <summary>
         /// --device: "cpu", an adapter index, "discrete" (most dedicated memory), "integrated"
-        /// (least), or "auto": the integrated GPU when there is also a discrete one, so the GPU the
-        /// game renders on stays free, otherwise the only GPU.
+        /// (least), or "auto", the same as discrete: the fastest GPU, about three times the speed of
+        /// a laptop's integrated one, even with the game rendering on it.
         /// </summary>
         private static int PickDevice(string choice)
         {
@@ -139,9 +142,7 @@ namespace MissionGunner.Voice
                 return -1;
             }
 
-            return choice == "discrete" || (choice == "auto" && adapters.Count == 1)
-                ? adapters[adapters.Count - 1].Index
-                : adapters[0].Index;
+            return choice == "integrated" ? adapters[0].Index : adapters[adapters.Count - 1].Index;
         }
 
         private static string Option(string[] args, string name)
@@ -197,7 +198,7 @@ namespace MissionGunner.Voice
                     try
                     {
                         string timing;
-                        float[] audio = synth.Say(request.Voice, request.Text, request.Speed, out timing);
+                        float[] audio = synth.Say(request.Voice, request.Text, request.Stress, out timing);
                         Log("say " + request.Id + " voice " + request.Voice + ": " + timing);
                         SendAudio(stream, writeLock, request.Id, synth.SampleRate, audio);
                     }
@@ -240,13 +241,12 @@ namespace MissionGunner.Voice
                     var request = new Request { Id = parts[1], Text = parts[4] };
                     if (!int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out request.Voice) ||
                         request.Voice < 0 || request.Voice >= synth.Voices.Count ||
-                        !float.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out request.Speed))
+                        !float.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out request.Stress))
                     {
-                        TrySend(stream, writeLock, "FAIL " + request.Id + " bad voice or speed");
+                        TrySend(stream, writeLock, "FAIL " + request.Id + " bad voice or stress");
                         continue;
                     }
 
-                    request.Speed = Math.Max(0.5f, Math.Min(2f, request.Speed));
 
                     // A radio line that waits too long is stale; keep the queue short.
                     Request oldest;
@@ -306,12 +306,12 @@ namespace MissionGunner.Voice
             }
         }
 
-        private static int SayToFile(Synthesizer synth, int voice, string text, string path)
+        private static int SayToFile(Synthesizer synth, int voice, string text, string path, float stress)
         {
             Log("phonemes: " + synth.Phonemize(voice, text));
             string timing;
-            synth.Say(voice, text, 1f, out timing); // warm-up
-            float[] audio = synth.Say(voice, text, 1f, out timing);
+            synth.Say(voice, text, stress, out timing); // warm-up
+            float[] audio = synth.Say(voice, text, stress, out timing);
             Log(timing);
 
             using (var w = new BinaryWriter(File.Create(path)))

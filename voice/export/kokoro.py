@@ -1,6 +1,6 @@
 """
-Export-time Kokoro base TTS: misaki for phonemes, the exported kokoro.onnx for audio. The C#
-voice server does the same with its own port of misaki's English lexicon rules.
+Export-time Kokoro base TTS: misaki for phonemes, the exported Kokoro pieces (kokoro.json) for
+audio. The C# voice server does the same with its own port of misaki's English lexicon rules.
 """
 
 import json
@@ -26,7 +26,11 @@ class Kokoro:
     def __init__(self, models):
         with open(os.path.join(models, "frontend.json"), encoding="utf-8") as f:
             self.vocab = json.load(f)["vocab"]
-        self.session = ort.InferenceSession(os.path.join(models, "kokoro.onnx"), providers=["CPUExecutionProvider"])
+        with open(os.path.join(models, "kokoro.json"), encoding="utf-8") as f:
+            manifest = json.load(f)
+        self.output = manifest["output"]
+        self.pieces = [(p, ort.InferenceSession(os.path.join(models, p["file"]), providers=["CPUExecutionProvider"]))
+                       for p in manifest["pieces"]]
         self._g2p = {}
 
     def phonemes(self, text, british):
@@ -38,14 +42,20 @@ class Kokoro:
     def ids(self, phonemes):
         return [self.vocab[c] for c in phonemes if c in self.vocab][:MAX_TOKENS - 2]
 
-    def render(self, ids, pack, speed=1.0):
+    def render(self, ids, pack, speed=1.0, f0_range=1.0, f0_raise=0.0):
         """24 kHz audio. The style row is picked by input length, as Kokoro's own pipeline does."""
         style = pack[max(0, min(len(ids) - 1, len(pack) - 1))]
-        return self.session.run(None, {
+        values = {
             "input_ids": np.array([[0, *ids, 0]], np.int64),
             "style": style.astype(np.float32),
             "speed": np.array([speed], np.float32),
-        })[0].reshape(-1)
+            "f0_range": np.array([f0_range], np.float32),
+            "f0_raise": np.array([f0_raise], np.float32),
+        }
+        for piece, session in self.pieces:
+            outputs = session.run(piece["outputs"], {name: values[name] for name in piece["inputs"]})
+            values.update(zip(piece["outputs"], outputs))
+        return values[self.output].reshape(-1)
 
-    def say(self, text, pack, british, speed=1.0):
-        return self.render(self.ids(self.phonemes(text, british)), pack, speed)
+    def say(self, text, pack, british, speed=1.0, f0_range=1.0, f0_raise=0.0):
+        return self.render(self.ids(self.phonemes(text, british)), pack, speed, f0_range, f0_raise)

@@ -19,18 +19,17 @@ namespace MissionGunner
     /// <see cref="Squad.AddMember"/> prefix refuses a fifth.
     ///
     /// The second half is the squad radio. AI members report contacts in the chat box using the
-    /// compass bearing from feature 6, the distance, and what they can see. A report is keyed by the
-    /// enemy squad (or vehicle), not by the reporting actor, so six enemies in one squad produce one
-    /// callout. A group that is still visible to the squad is never reported twice; after the squad
-    /// loses contact and the cooldown expires it may be reported again. The player does not generate
-    /// callouts - only the AI squadmates do.
+    /// compass bearing from feature 6, the distance, and what they can see - but only what the squad
+    /// does not know yet: see Lltb.Threats.cs. The player does not generate callouts - only the AI
+    /// squadmates do.
     /// </summary>
     internal static partial class Lltb
     {
         internal static ConfigEntry<bool> Enabled;
         internal static ConfigEntry<int> SquadSize;
         internal static ConfigEntry<float> MaxWait;
-        internal static ConfigEntry<float> CalloutCooldown;
+        internal static ConfigEntry<float> RadioGap;
+        internal static ConfigEntry<float> CalloutRange;
         internal static ConfigEntry<float> ChatDuration;
         internal static ConfigEntry<float> RallySeconds;
         internal static ConfigEntry<bool> Diagnostic;
@@ -100,6 +99,10 @@ namespace MissionGunner
         private static int _spawnGeneration;
         private static bool _placeOnSpawn;
 
+        // The game re-plans squad orders often; see OnSquadOrder.
+        private const float OrderGap = 30f;
+        private static float _lastOrderSpoken = -999f;
+
         private static float _nextTick;
         private static float _nextFormAttempt;
 
@@ -128,6 +131,8 @@ namespace MissionGunner
             _playerRole = SquadRole.Rifleman;
             _formationKey = null;
             _lastOrderKey = null;
+            _lastOrderSpoken = -999f;
+            ResetThreats();
             _nextTick = 0f;
 
             // A new level starts a new deployment generation.

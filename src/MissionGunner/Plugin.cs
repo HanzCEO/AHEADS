@@ -274,16 +274,29 @@ namespace MissionGunner
                     "the squadmates still being held then respawn with the AI squads instead.",
                     new AcceptableValueRange<float>(0f, 600f)));
 
-            Lltb.CalloutCooldown = Config.Bind(
-                "Long Live The Brotherhood", "Callout cooldown (seconds)", 20f,
+            Lltb.ThreatMemory = Config.Bind(
+                "Long Live The Brotherhood", "Threat memory (seconds)", 45f,
                 new ConfigDescription(
-                    "Minimum seconds before the same enemy group can be called out again. A group that " +
-                    "is still visible to the squad is never called twice, so six enemies in one squad " +
-                    "produce one callout rather than six.",
-                    new AcceptableValueRange<float>(0f, 120f)));
+                    "How long the squad remembers an enemy it has not seen or been shot by. Squadmates only " +
+                    "report what the squad does not know yet: a new enemy, fire from a new direction, an " +
+                    "enemy that comes close or moves round the flank. A forgotten enemy is reported afresh.",
+                    new AcceptableValueRange<float>(10f, 300f)));
+
+            Lltb.RadioGap = Config.Bind(
+                "Long Live The Brotherhood", "Radio gap (seconds)", 4f,
+                new ConfigDescription(
+                    "At least this many seconds between two reports. Reports in between wait, the most " +
+                    "important first, and are dropped if they wait more than 6 seconds.",
+                    new AcceptableValueRange<float>(0f, 30f)));
+
+            Lltb.CalloutRange = Config.Bind(
+                "Long Live The Brotherhood", "Callout range (metres)", 300f,
+                new ConfigDescription(
+                    "Enemy infantry further away than this is not reported; vehicles always are.",
+                    new AcceptableValueRange<float>(50f, 2000f)));
 
             Lltb.ChatDuration = Config.Bind(
-                "Long Live The Brotherhood", "Chat line lifetime (seconds)", 12f,
+                "Long Live The Brotherhood", "Chat line lifetime (seconds)", 24f,
                 new ConfigDescription(
                     "How long a squad callout stays in the chat box.",
                     new AcceptableValueRange<float>(2f, 60f)));
@@ -308,15 +321,19 @@ namespace MissionGunner
             Lltb.VoiceDevice = Config.Bind(
                 "Squad voices", "Device", "auto",
                 new ConfigDescription(
-                    "Where the voice server runs. auto: the integrated GPU when there is also a " +
-                    "dedicated one, so the game keeps the dedicated GPU to itself; otherwise the only " +
-                    "GPU. integrated / discrete pick that GPU; cpu is the slowest. If voices lag far " +
-                    "behind the chat, try discrete. Takes effect on the next game start.",
+                    "Where the voice server runs. auto: the dedicated GPU when there is one, otherwise " +
+                    "the only GPU; the same as discrete. integrated keeps the dedicated GPU to the game " +
+                    "at about a third of the speed; cpu is the slowest. Takes effect on the next game start.",
                     new AcceptableValueList<string>("auto", "integrated", "discrete", "cpu")));
 
             Lltb.VoiceVolume = Config.Bind(
                 "Squad voices", "Volume", 1f,
                 new ConfigDescription("Volume of squad voices.", new AcceptableValueRange<float>(0f, 1f)));
+
+            Lltb.VoiceStressed = Config.Bind(
+                "Squad voices", "Stressed reports", true,
+                "Contact and incoming-fire reports are spoken in each actor's stressed voice, orders in " +
+                "their calm one. Off: every line in the calm voice.");
 
             Lltb.VoiceRadioDistance = Config.Bind(
                 "Squad voices", "Radio distance (metres)", 30f,

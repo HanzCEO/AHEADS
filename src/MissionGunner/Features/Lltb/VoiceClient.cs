@@ -74,8 +74,11 @@ namespace MissionGunner
             return client;
         }
 
-        /// <summary>Asks for one line; returns its id, or -1 when the server is not ready.</summary>
-        internal int Say(int voice, float speed, string text)
+        /// <summary>
+        /// Asks for one line, as stressed as <paramref name="stress"/> (0 calm, 1 the actor's
+        /// stressed recording); returns its id, or -1 when the server is not ready.
+        /// </summary>
+        internal int Say(int voice, float stress, string text)
         {
             if (!Connected)
             {
@@ -84,7 +87,7 @@ namespace MissionGunner
 
             int id = Interlocked.Increment(ref _nextId);
             text = text.Replace('\r', ' ').Replace('\n', ' ');
-            Send("SAY " + id + " " + voice + " " + speed.ToString("0.00", CultureInfo.InvariantCulture) + " " + text);
+            Send("SAY " + id + " " + voice + " " + stress.ToString("0.00", CultureInfo.InvariantCulture) + " " + text);
             return id;
         }
 

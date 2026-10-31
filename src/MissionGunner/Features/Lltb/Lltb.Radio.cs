@@ -32,6 +32,7 @@ namespace MissionGunner
                     _playerWasDead = true;
                     Lines.Clear();
                     ClearVoice();
+                    ResetThreats();
                     ReleaseRally();
 
                     // A new life picks a new spawn transform; the squad must not keep using the
@@ -90,18 +91,20 @@ namespace MissionGunner
                     var target = ai.GetTarget();
                     if (target != null && !target.dead && target.team != player.team)
                     {
-                        Callout(ai, target);
+                        ObserveContact(ai, target);
                     }
                 }
                 else if (ai.IsTakingFire())
                 {
-                    Callout(ai, null);
+                    ObserveFire(ai, ai.takingFireDirection);
                 }
             }
+
+            ReportThreats();
         }
 
-        /// <summary>Called from the <c>Actor.Damage</c> postfix, so a hit from a known shooter is
-        /// reported with a real range even when the AI has not turned to face them yet.</summary>
+        /// <summary>Called from the <c>Actor.Damage</c> postfix, so a hit from a known shooter puts
+        /// them on the squad's picture even when the AI has not turned to face them yet.</summary>
         internal static void OnActorDamaged(Actor actor, DamageInfo info)
         {
             if (!Enabled.Value || actor == null || !actor.aiControlled)
@@ -127,121 +130,7 @@ namespace MissionGunner
                 return;
             }
 
-            Callout(ai, info.sourceActor);
-        }
-
-        private static void Callout(AiActorController speaker, Actor target)
-        {
-            if (speaker == null || speaker.actor == null)
-            {
-                return;
-            }
-
-            if (target != null && target.dead)
-            {
-                return;
-            }
-
-            string key;
-            Vector3 position;
-            string what = null;
-            float distance = -1f;
-
-            if (target != null)
-            {
-                key = GroupKey(target);
-                position = target.Position();
-                what = DescribeTarget(target);
-                distance = Vector3.Distance(speaker.actor.Position(), position);
-            }
-            else
-            {
-                var direction = speaker.takingFireDirection;
-                direction.y = 0f;
-
-                if (direction.sqrMagnitude < 0.0001f)
-                {
-                    return;
-                }
-
-                position = speaker.actor.Position() + direction.normalized * 100f;
-                float fireBearing = Compass.BearingOf(speaker.actor.Position(), position);
-                key = "fire:" + Mathf.RoundToInt(fireBearing / 30f);
-            }
-
-            float now = Time.time;
-
-            float last;
-            if (LastCallout.TryGetValue(key, out last))
-            {
-                if (now - last < CalloutCooldown.Value)
-                {
-                    return;
-                }
-
-                // Still looking at the same group: it has already been reported for this contact.
-                if (target != null && SquadStillSees(key))
-                {
-                    return;
-                }
-            }
-
-            LastCallout[key] = now;
-
-            float bearing = Compass.BearingOf(speaker.actor.Position(), position);
-            int bearingDegrees = Mathf.RoundToInt(bearing) % 360;
-
-            // Spoken like a soldier would say it: "Enemy bearing 280 about 100 meters!"
-            string message = target != null
-                ? what + " bearing " + bearingDegrees
-                : "Taking fire from bearing " + bearingDegrees;
-
-            if (distance >= 0f)
-            {
-                message += " about " + FormatDistance(distance);
-            }
-
-            message += "!";
-
-            PushChat(speaker.actor, message, CalloutSpeed);
-
-            if (Diagnostic.Value)
-            {
-                MissionGunnerPlugin.Log.LogInfo(
-                    "lltb callout [" + key + "] " + SpeakerTag(speaker) + ": " + message);
-            }
-        }
-
-        private static bool SquadStillSees(string key)
-        {
-            var fps = LocalPlayer.controller;
-            if (fps == null)
-            {
-                return false;
-            }
-
-            var squad = fps.playerSquad;
-            if (squad == null)
-            {
-                return false;
-            }
-
-            for (int i = 0; i < squad.aiMembers.Count; i++)
-            {
-                var ai = squad.aiMembers[i];
-                if (ai == null || ai.actor == null || ai.actor.dead || !ai.HasSpottedTarget())
-                {
-                    continue;
-                }
-
-                var target = ai.GetTarget();
-                if (target != null && !target.dead && GroupKey(target) == key)
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            ObserveContact(ai, info.sourceActor);
         }
 
         private static string GroupKey(Actor target)
@@ -384,7 +273,16 @@ namespace MissionGunner
                 return;
             }
 
+            // The game re-plans squad orders often; a leader who announced each one would never stop
+            // talking. A new order is only said once the last one has had time to be carried out.
+            // The squad still follows every order; only the announcement is skipped.
             _lastOrderKey = key;
+            if (Time.time - _lastOrderSpoken < OrderGap)
+            {
+                return;
+            }
+
+            _lastOrderSpoken = Time.time;
 
             var target = order.target != null ? order.target : order.source;
             string where = target != null && !string.IsNullOrEmpty(target.shortName) ? target.shortName : null;
@@ -472,7 +370,7 @@ namespace MissionGunner
             }
 
             LastCallout[key] = Time.time;
-            PushChat(leader.actor, message, OrderSpeed);
+            PushChat(leader.actor, message, CalmVoice);
 
             if (Diagnostic.Value)
             {
@@ -483,14 +381,14 @@ namespace MissionGunner
         /// <summary>
         /// Adds a line spoken by an actor. Like the game's own bot chat, only the name is coloured,
         /// in the speaker's team colour; the role stays in the diagnostics log. The line is also
-        /// spoken in the speaker's voice, at <paramref name="speed"/>.
+        /// spoken in the speaker's voice, calm or stressed (<paramref name="stressed"/>).
         /// </summary>
-        private static void PushChat(Actor speaker, string message, float speed)
+        private static void PushChat(Actor speaker, string message, bool stressed)
         {
             string name = speaker != null && !string.IsNullOrEmpty(speaker.name) ? speaker.name : "Squadmate";
             int team = speaker != null ? speaker.team : -1;
             PushChat(name, HudStyle.TeamColor(team), message);
-            Speak(speaker, message, speed);
+            Speak(speaker, message, stressed);
         }
 
         private static void PushChat(string speaker, Color speakerColor, string message)

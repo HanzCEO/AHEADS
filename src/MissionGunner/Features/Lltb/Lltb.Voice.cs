@@ -15,6 +15,11 @@ namespace MissionGunner
     /// their head; further away the line comes over the radio, band-limited and clipped with a
     /// squelch at each end. Transmissions never overlap: one line plays at a time, in order, and a
     /// line that waited too long to be spoken is dropped as stale.
+    ///
+    /// Each actor has two voices, from a calm and a stressed recording. Contact and incoming-fire
+    /// reports use the stressed one, orders the calm one; nothing in between. The stressed voice is
+    /// the stressed clip's timbre at the pace and pitch measured from it; Kokoro generates it that
+    /// way, nothing is shifted afterwards. <see cref="VoiceStressed"/> off keeps every line calm.
     /// </summary>
     internal static partial class Lltb
     {
@@ -22,9 +27,10 @@ namespace MissionGunner
         internal static ConfigEntry<string> VoiceDevice;
         internal static ConfigEntry<float> VoiceVolume;
         internal static ConfigEntry<float> VoiceRadioDistance;
+        internal static ConfigEntry<bool> VoiceStressed;
 
-        private const float CalloutSpeed = 1.1f;
-        private const float OrderSpeed = 1f;
+        private const bool StressedVoice = true;
+        private const bool CalmVoice = false;
         private const float StaleSeconds = 8f;
         private const float TransmissionGap = 0.25f;
 
@@ -98,14 +104,14 @@ namespace MissionGunner
         }
 
         /// <summary>Asks the server to speak a squadmate's chat line.</summary>
-        private static void Speak(Actor speaker, string message, float speed)
+        private static void Speak(Actor speaker, string message, bool stressed)
         {
             if (_voice == null || !_voice.Connected || speaker == null || !speaker.aiControlled)
             {
                 return;
             }
 
-            int id = _voice.Say(VoiceFor(speaker), speed, message);
+            int id = _voice.Say(VoiceFor(speaker), stressed && VoiceStressed.Value ? 1f : 0f, message);
             if (id >= 0)
             {
                 VoicePending[id] = new PendingLine { Speaker = speaker, Requested = Time.realtimeSinceStartup };

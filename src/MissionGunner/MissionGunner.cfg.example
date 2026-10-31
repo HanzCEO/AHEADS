@@ -232,19 +232,32 @@ Squad size = 4
 # Acceptable value range: From 0 to 600
 Give up waiting for squad after (seconds) = 0
 
-## Minimum seconds before the same enemy group can be called out again. A group that
-## is still visible to the squad is never called twice, so six enemies in one squad
-## produce one callout rather than six.
+## How long the squad remembers an enemy it has not seen or been shot by. Squadmates only
+## report what the squad does not know yet: a new enemy, fire from a new direction, an enemy that
+## comes close or moves round the flank. A forgotten enemy is reported afresh.
 # Setting type: Single
-# Default value: 20
-# Acceptable value range: From 0 to 120
-Callout cooldown (seconds) = 20
+# Default value: 45
+# Acceptable value range: From 10 to 300
+Threat memory (seconds) = 45
+
+## At least this many seconds between two reports. Reports in between wait, the most important
+## first, and are dropped if they wait more than 6 seconds.
+# Setting type: Single
+# Default value: 4
+# Acceptable value range: From 0 to 30
+Radio gap (seconds) = 4
+
+## Enemy infantry further away than this is not reported; vehicles always are.
+# Setting type: Single
+# Default value: 300
+# Acceptable value range: From 50 to 2000
+Callout range (metres) = 300
 
 ## How long a squad callout stays in the chat box.
 # Setting type: Single
-# Default value: 12
+# Default value: 24
 # Acceptable value range: From 2 to 60
-Chat line lifetime (seconds) = 12
+Chat line lifetime (seconds) = 24
 
 ## How long a freshly spawned fire team holds a loose circle around its leader
 ## before it starts moving. 0 disables the rally.
@@ -266,10 +279,9 @@ Log diagnostics = false
 # Default value: true
 Enabled = true
 
-## Where the voice server runs. auto: the integrated GPU when there is also a dedicated one, so
-## the game keeps the dedicated GPU to itself; otherwise the only GPU. integrated / discrete pick
-## that GPU; cpu is the slowest. If voices lag far behind the chat, try discrete. Takes effect on
-## the next game start.
+## Where the voice server runs. auto: the dedicated GPU when there is one, otherwise the only
+## GPU; the same as discrete. integrated keeps the dedicated GPU to the game at about a third of
+## the speed; cpu is the slowest. Takes effect on the next game start.
 # Setting type: String
 # Default value: auto
 # Acceptable values: auto, integrated, discrete, cpu
@@ -280,6 +292,12 @@ Device = auto
 # Default value: 1
 # Acceptable value range: From 0 to 1
 Volume = 1
+
+## Contact and incoming-fire reports are spoken in each actor's stressed voice, orders in their
+## calm one. Off: every line in the calm voice.
+# Setting type: Boolean
+# Default value: true
+Stressed reports = true
 
 ## A squadmate closer than this is heard in person, from where they stand; further away their
 ## lines come over the radio.
