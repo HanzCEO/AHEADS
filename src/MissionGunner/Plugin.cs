@@ -270,11 +270,12 @@ namespace MissionGunner
                     new AcceptableValueRange<int>(2, 8)));
 
             Lltb.MaxWait = Config.Bind(
-                "Long Live The Brotherhood", "Max wait for squad (seconds)", 45f,
+                "Long Live The Brotherhood", "Give up waiting for squad after (seconds)", 0f,
                 new ConfigDescription(
-                    "How long the player's spawn may be held while waiting for enough friendly bots. " +
-                    "When this expires the player deploys anyway and the squad fills up as bots appear.",
-                    new AcceptableValueRange<float>(0f, 180f)));
+                    "0 holds the player's spawn until the fire team is full, however long that takes. " +
+                    "Any other value is how long the spawn may be held before the player deploys alone; " +
+                    "the squadmates still being held then respawn with the AI squads instead.",
+                    new AcceptableValueRange<float>(0f, 600f)));
 
             Lltb.CalloutCooldown = Config.Bind(
                 "Long Live The Brotherhood", "Callout cooldown (seconds)", 20f,
@@ -767,6 +768,7 @@ namespace MissionGunner
 
         private static readonly Color CalloutColor = new Color(1f, 0.86f, 0.48f, 1f);
         private static readonly Color SystemColor = new Color(0.62f, 1f, 0.72f, 1f);
+        private static readonly Color OrderColor = new Color(0.6f, 0.82f, 1f, 1f);
 
         private static readonly Dictionary<int, SquadRole> Roles = new Dictionary<int, SquadRole>();
         private static readonly Dictionary<string, float> LastCallout = new Dictionary<string, float>();
@@ -792,6 +794,7 @@ namespace MissionGunner
         private static Coroutine _rallyRoutine;
         private static readonly List<AiActorController> RallyHeld = new List<AiActorController>();
         private static string _formationKey;
+        private static string _lastOrderKey;
 
         // One spawn transform per life, shared by the player and the whole fire team.
         private const float SquadSpawnRadius = 40f;
@@ -831,6 +834,7 @@ namespace MissionGunner
             _playerWasDead = false;
             _playerRole = SquadRole.Rifleman;
             _formationKey = null;
+            _lastOrderKey = null;
             _nextTick = 0f;
 
             // A new level starts a new deployment generation.
@@ -883,10 +887,80 @@ namespace MissionGunner
                 Roster.Clear();
                 ReserveWaveSquad(player, actorsToSpawn, team);
                 BeginDeploy(player);
-                return;
+            }
+            else
+            {
+                ReserveWaveSquad(player, actorsToSpawn, team);
             }
 
-            ReserveWaveSquad(player, actorsToSpawn, team);
+            HoldUntilSquadFull(actorsToSpawn);
+        }
+
+        /// <summary>
+        /// The fire team spawns as one wave or not at all. Until enough bots have been reserved to
+        /// fill it, the reserved ones are taken out of the wave too, so they stay dead and ready
+        /// and turn up again in the next wave's list. Once the roster is full they are moved to the
+        /// front of the list, so the active-soldier cap trims other bots rather than squadmates.
+        /// </summary>
+        private static void HoldUntilSquadFull(List<Actor> actorsToSpawn)
+        {
+            bool full = Roster.Count >= _deployNeed;
+            var squadmates = new List<Actor>();
+
+            for (int i = actorsToSpawn.Count - 1; i >= 0; i--)
+            {
+                var actor = actorsToSpawn[i];
+                if (actor != null && Roster.Contains(actor.actorIndex))
+                {
+                    squadmates.Insert(0, actor);
+                    actorsToSpawn.RemoveAt(i);
+                }
+            }
+
+            if (full)
+            {
+                actorsToSpawn.InsertRange(0, squadmates);
+            }
+
+            if (Diagnostic.Value && squadmates.Count > 0)
+            {
+                MissionGunnerPlugin.Log.LogInfo(full
+                    ? "lltb: squad full; spawning " + squadmates.Count + " squadmates with this wave"
+                    : "lltb: holding " + squadmates.Count + " squadmates until the squad is full (" +
+                      Roster.Count + "/" + _deployNeed + ")");
+            }
+        }
+
+        /// <summary>
+        /// How many bots the fire team waits for: the configured size, unless the team does not
+        /// have that many bots that may join the player's squad at all.
+        /// </summary>
+        private static int SquadTarget(Actor player)
+        {
+            int need = Mathf.Clamp(SquadSize.Value, 2, 8) - 1;
+            int eligible = 0;
+
+            var manager = ActorManager.instance;
+            if (manager == null)
+            {
+                return need;
+            }
+
+            foreach (var actor in manager.actors)
+            {
+                if (actor == null || actor == player || !actor.aiControlled || actor.team != player.team)
+                {
+                    continue;
+                }
+
+                var ai = actor.controller as AiActorController;
+                if (ai != null && ai.modifier.canJoinPlayerSquad && ++eligible >= need)
+                {
+                    break;
+                }
+            }
+
+            return Mathf.Min(need, eligible);
         }
 
         /// <summary>
@@ -939,10 +1013,9 @@ namespace MissionGunner
             _deployStarted = Time.time;
             _deployHave = 0;
 
-            // Wait for exactly the bots reserved out of this wave. Waiting for the configured size
-            // when the wave had fewer would stall the player for the whole timeout for a squadmate
-            // that is never coming; zero reservations means deploying alone straight away.
-            _deployNeed = Mathf.Min(Mathf.Clamp(SquadSize.Value, 2, 8) - 1, Roster.Count);
+            // Wait for a full fire team. Squadmates are held out of the waves until enough have
+            // been reserved, so this can take several waves; the timeout is the only way out.
+            _deployNeed = SquadTarget(player);
             _deployRoutine = MissionGunnerPlugin.Instance.StartCoroutine(DeployRoutine(player));
 
             if (Diagnostic.Value)
@@ -973,20 +1046,16 @@ namespace MissionGunner
                 var spawn = ResolveSpawn(player);
                 if (spawn != null)
                 {
-                    _deployHave = CountReservedReady(player);
-                    if (_deployHave >= _deployNeed)
+                    // While the roster is still filling, the held squadmates are dead, so show how
+                    // many have been gathered rather than how many are on their feet.
+                    _deployHave = Roster.Count < _deployNeed ? Roster.Count : CountReservedReady(player);
+                    if (Roster.Count >= _deployNeed && _deployHave >= _deployNeed)
                     {
                         break;
                     }
 
-                    // The wave has finished and the bots that made it are on their feet. Anything
-                    // that was trimmed out of the wave is never coming, so waiting the full timeout
-                    // for it would only keep the player dead.
-                    if (Time.time - _deployStarted > 1f &&
-                        !GameModeBase.activeGameMode.IsDeferredSpawnRunning(player.team))
-                    {
-                        break;
-                    }
+                    // A squadmate trimmed out of the wave by the active-soldier cap is still dead
+                    // and ready, so it comes back in the next wave; keep waiting for it.
                 }
                 else
                 {
@@ -995,16 +1064,9 @@ namespace MissionGunner
                     _deployStarted = Time.time;
                 }
 
-                // If the rest of the team is already gone, waiting for squadmates would only delay
-                // the player while the enemy finishes the match. Deploy solo instead.
-                var alive = ActorManager.AliveActorsOnTeam(player.team);
-                if (alive == null || alive.Count == 0)
-                {
-                    _deployTimedOut = true;
-                    break;
-                }
-
-                if (Time.time - _deployStarted >= MaxWait.Value)
+                // A wiped team is no reason to deploy early: every dead bot is in the next wave,
+                // so that wave fills the roster. Only an explicit give-up time ends the wait.
+                if (MaxWait.Value > 0f && Time.time - _deployStarted >= MaxWait.Value)
                 {
                     _deployTimedOut = true;
                     if (Diagnostic.Value)
@@ -1167,7 +1229,9 @@ namespace MissionGunner
                 return;
             }
 
-            if (!Roster.Contains(actor.actorIndex))
+            // Only the wave the player deploys with comes to the player's spot. Once the squad is
+            // out, a bot respawning later goes with the AI squads like any other bot.
+            if (!_deployPending || !Roster.Contains(actor.actorIndex))
             {
                 return;
             }
@@ -1598,6 +1662,32 @@ namespace MissionGunner
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// While the player is alive, a squadmate that dies is released from the fire team for good.
+        /// It respawns with the AI squads like any other bot instead of rejoining or being sent to
+        /// the player's spawn; the player gets a new full team on their own next deployment.
+        /// </summary>
+        private static void DropDeadSquadmates()
+        {
+            for (int i = Roster.Count - 1; i >= 0; i--)
+            {
+                var actor = FindActor(Roster[i]);
+                if (actor != null && !actor.dead)
+                {
+                    continue;
+                }
+
+                if (Diagnostic.Value)
+                {
+                    MissionGunnerPlugin.Log.LogInfo(
+                        "lltb: released " + (actor != null ? actor.name : "#" + Roster[i]) +
+                        " from the fire team; it respawns with the AI squads");
+                }
+
+                Roster.RemoveAt(i);
+            }
         }
 
         /// <summary>
@@ -2202,6 +2292,7 @@ namespace MissionGunner
             }
 
             _playerWasDead = false;
+            DropDeadSquadmates();
 
             var fps = LocalPlayer.controller;
             if (fps == null)
@@ -2217,9 +2308,9 @@ namespace MissionGunner
                 return;
             }
 
-            // Re-admit reserved squadmates that have come back from the dead. This only ever fills
-            // slots with bots reserved out of the player's spawn wave - no replacements are pulled
-            // in - so a squad that loses people stays short until those same bots respawn.
+            // Pick up reserved squadmates that spawned with the player but did not make it into the
+            // squad on the first try. Dead squadmates are already off the roster, so a squad that
+            // loses people stays short for the rest of this life.
             if (Time.time >= _nextFormAttempt && !SquadIsFull())
             {
                 _nextFormAttempt = Time.time + 2f;
@@ -2499,6 +2590,142 @@ namespace MissionGunner
             }
 
             return squad.Leader().actor == LocalPlayer.actor ? "you" : squad.Leader().actor.name;
+        }
+
+        /// <summary>
+        /// The AI leader of the player's squad, or null when the player leads, there is no squad,
+        /// or the given squad is not the player's.
+        /// </summary>
+        private static AiActorController SpeakingLeader(Squad squad)
+        {
+            var fps = LocalPlayer.controller;
+            if (!Enabled.Value || squad == null || fps == null || squad != fps.playerSquad)
+            {
+                return null;
+            }
+
+            if (LocalPlayer.actor == null || LocalPlayer.actor.dead)
+            {
+                return null;
+            }
+
+            var leader = squad.Leader() as AiActorController;
+            return leader != null && leader.actor != null && !leader.actor.dead ? leader : null;
+        }
+
+        /// <summary>
+        /// Called from the <c>Squad.AssignOrder</c> postfix. When an AI leads the player's squad it
+        /// says the new order out loud, the way it would on the radio. Re-assigning the order the
+        /// squad already has is not a new command and stays quiet.
+        /// </summary>
+        internal static void OnSquadOrder(Squad squad, Order order)
+        {
+            var leader = SpeakingLeader(squad);
+            if (leader == null || order == null)
+            {
+                return;
+            }
+
+            string key = order.uniqueID + ":" + order.type;
+            if (key == _lastOrderKey)
+            {
+                return;
+            }
+
+            _lastOrderKey = key;
+
+            var target = order.target != null ? order.target : order.source;
+            string where = target != null && !string.IsNullOrEmpty(target.shortName) ? target.shortName : null;
+            string message;
+
+            switch (order.type)
+            {
+                case Order.OrderType.Attack:
+                    message = where != null ? "Move out! We're taking " + where : "Move out! We're going in";
+                    break;
+                case Order.OrderType.Defend:
+                    message = where != null ? "Dig in, we're holding " + where : "Dig in, we hold here";
+                    break;
+                case Order.OrderType.Roam:
+                    message = "We're roaming. Eyes open";
+                    break;
+                case Order.OrderType.Repair:
+                    message = "Moving to patch up our vehicles";
+                    break;
+                case Order.OrderType.Move:
+                    message = where != null ? "On me, moving to " + where : "On me, we're moving";
+                    break;
+                case Order.OrderType.PatrolBase:
+                    message = where != null ? "Patrolling around " + where : "Patrolling the area";
+                    break;
+                case Order.OrderType.PatrolWaypoints:
+                    message = "Patrolling the route. Stay tight";
+                    break;
+                default:
+                    return;
+            }
+
+            // Bearing and range to the objective, in the same words the callouts use.
+            if (order.type != Order.OrderType.Roam && order.type != Order.OrderType.PatrolWaypoints &&
+                (order.target != null || order.targetSquad != null || order.hasOverrideTargetPosition))
+            {
+                Vector3 objective = order.ResolveCurrentTargetPosition();
+                Vector3 from = leader.actor.Position();
+                var flat = objective - from;
+                flat.y = 0f;
+
+                if (flat.magnitude >= 30f)
+                {
+                    message += ", bearing " + (Mathf.RoundToInt(Compass.BearingOf(from, objective)) % 360) +
+                               " about " + FormatDistance(flat.magnitude);
+                }
+            }
+
+            SayAsLeader(leader, message + "!");
+        }
+
+        /// <summary>Called from the <c>Squad.EnterVehicle</c> postfix.</summary>
+        internal static void OnSquadEnterVehicle(Squad squad, Vehicle vehicle)
+        {
+            var leader = SpeakingLeader(squad);
+            if (leader == null || vehicle == null)
+            {
+                return;
+            }
+
+            SayAsLeader(leader, "Mount up, get in the " + vehicle.name + "!");
+        }
+
+        /// <summary>Called from the <c>Squad.ExitVehicle</c> postfix.</summary>
+        internal static void OnSquadExitVehicle(Squad squad)
+        {
+            var leader = SpeakingLeader(squad);
+            if (leader == null)
+            {
+                return;
+            }
+
+            SayAsLeader(leader, "Dismount! Everybody out!");
+        }
+
+        private static void SayAsLeader(AiActorController leader, string message)
+        {
+            // The vehicle calls can fire again for the same vehicle as stragglers re-enter; one
+            // line per command is enough.
+            string key = "order:" + message;
+            float last;
+            if (LastCallout.TryGetValue(key, out last) && Time.time - last < 10f)
+            {
+                return;
+            }
+
+            LastCallout[key] = Time.time;
+            PushChat(SpeakerTag(leader), message, OrderColor);
+
+            if (Diagnostic.Value)
+            {
+                MissionGunnerPlugin.Log.LogInfo("lltb order " + SpeakerTag(leader) + ": " + message);
+            }
         }
 
         private static void PushChat(string speaker, string message, Color color)
@@ -4831,8 +5058,8 @@ namespace MissionGunner
             }
 
             // GameModeBase.SpawnActorListDeferred: the player's spawn is handled here by vanilla.
-            // Remove the player from the list and hold their deploy until the same wave has produced
-            // enough friendly bots; the bots themselves continue to spawn normally.
+            // Remove the player from the list and hold their deploy until a full fire team has been
+            // reserved; the reserved bots are held out of the waves too until then.
             [HarmonyPatch(typeof(GameModeBase), "SpawnActorListDeferred")]
             private static class SpawnActorListDeferredPatch
             {
@@ -4867,6 +5094,35 @@ namespace MissionGunner
                 private static bool Prefix(Squad __instance, ActorController a)
                 {
                     return Lltb.AllowSquadMember(__instance, a);
+                }
+            }
+
+            // Squad.AssignOrder / EnterVehicle / ExitVehicle: an AI leading the player's squad says
+            // its commands in the chat box.
+            [HarmonyPatch(typeof(Squad), "AssignOrder")]
+            private static class SquadAssignOrderPatch
+            {
+                private static void Postfix(Squad __instance, Order order)
+                {
+                    Lltb.OnSquadOrder(__instance, order);
+                }
+            }
+
+            [HarmonyPatch(typeof(Squad), "EnterVehicle")]
+            private static class SquadEnterVehiclePatch
+            {
+                private static void Postfix(Squad __instance, Vehicle vehicle)
+                {
+                    Lltb.OnSquadEnterVehicle(__instance, vehicle);
+                }
+            }
+
+            [HarmonyPatch(typeof(Squad), "ExitVehicle")]
+            private static class SquadExitVehiclePatch
+            {
+                private static void Postfix(Squad __instance)
+                {
+                    Lltb.OnSquadExitVehicle(__instance);
                 }
             }
 

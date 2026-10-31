@@ -226,12 +226,11 @@ Enabled = true
 # Acceptable value range: From 2 to 8
 Squad size = 4
 
-## How long the player's spawn may be held while waiting for enough friendly bots.
-## When this expires the player deploys anyway and the squad fills up as bots appear.
+## 0 holds the player's spawn until the fire team is full, however long that takes. Any other value is how long the spawn may be held before the player deploys alone; the squadmates still being held then respawn with the AI squads instead.
 # Setting type: Single
-# Default value: 45
-# Acceptable value range: From 0 to 180
-Max wait for squad (seconds) = 45
+# Default value: 0
+# Acceptable value range: From 0 to 600
+Give up waiting for squad after (seconds) = 0
 
 ## Minimum seconds before the same enemy group can be called out again. A group that
 ## is still visible to the squad is never called twice, so six enemies in one squad

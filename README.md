@@ -277,16 +277,24 @@ Leader, the AI with the Team Leader role is installed as the squad leader; other
 ### Spawn hold
 
 `GameModeBase.SpawnActorListDeferred` is the single place where a wave turns ready actors into
-spawned ones. A prefix removes the player from that wave and starts a small coroutine. The bots in
-the same wave still spawn normally. The coroutine waits until the reserved bots are on their feet,
-then calls `Actor.SpawnAt` for the player. `Actor.SpawnAt` is also postfixed, so game modes that do
-not use the deferred wave path still get a squad as soon as the player appears.
+spawned ones. A prefix removes the player from that wave and starts a small coroutine. The
+coroutine waits until a full squad of reserved bots is on its feet, then calls `Actor.SpawnAt` for
+the player. `Actor.SpawnAt` is also postfixed, so game modes that do not use the deferred wave path
+still get a squad as soon as the player appears.
 
 The prefix also **reserves** up to three bots out of that same wave. Those reservations are the only
 bots the fire team may be built from, so the player deploys with fresh spawns rather than with
-whoever happens to be alive on the far side of the map. The player's spawn is postponed until the
-reserved bots are on their feet; the wait is capped by `Max wait for squad`. If the wave could not
-supply a full team the player deploys with whatever it did supply.
+whoever happens to be alive on the far side of the map.
+
+The squad spawns **only when it is full**. While fewer bots than the squad needs have been reserved,
+the reserved bots are taken out of the wave as well, so they stay dead. A bot that is dead and ready
+turns up in every wave, so each later wave adds more reservations until the squad is full. That wave
+then spawns all of them together, put at the front of the list so the active-soldier cap trims other
+bots first. The target is lowered only when the team has fewer bots than the squad size.
+
+By default nothing cuts the wait short, not even a wiped team: every dead bot is in the next wave,
+so that wave fills the roster. `Give up waiting for squad after` can set a limit. When it expires the
+player deploys alone, and the squadmates still being held respawn with the AI squads.
 
 A `Squad.AddMember` prefix caps the player's squad at the configured size. The vanilla squad-call
 key can therefore never grow the fire team past four.
@@ -301,11 +309,12 @@ spawn location. Bots that the wave spawned at the AI commander's capture point a
 same transform when the player lands.
 
 The pick is dropped when the player dies (a new life starts a new team) and when a different capture
-point is selected. A squadmate that dies later and respawns comes back to that same capture point.
+point is selected. Only the wave the player deploys with is sent to that spot.
 
-The squad is allowed to **deplete**. A dead squadmate is never replaced by another bot: the slot
-stays empty until that same bot respawns, and only then does it rejoin. If every member is killed the
-player is left alone until they respawn.
+The squad is allowed to **deplete**. A squadmate that dies after the player has deployed is released
+from the fire team for good: it respawns with the AI squads at the AI commander's capture point like
+any other bot, and is never replaced or re-admitted. If every member is killed the player is left
+alone until they respawn and a new full team is gathered.
 
 A freshly spawned team forms a loose ring around its leader and holds it for a few seconds before
 it starts moving. The AI's default movement is overridden for the duration, otherwise the follower
@@ -314,7 +323,19 @@ logic would immediately walk everyone back into formation. Set `Rally seconds` t
 ### Squad radio
 
 The chat box is visible while the player has a squad. Only AI squadmates use it; the player has no
-callout input. A callout is phrased the way a soldier would say it:
+callout input.
+
+When an AI leads the squad (the player is not the Team Leader), the leader also says its commands, in
+blue. `Squad.AssignOrder`, `Squad.EnterVehicle` and `Squad.ExitVehicle` are postfixed:
+
+> Move out! We're taking ALPHA, bearing 280 about 300 meters!
+>
+> Mount up, get in the Jeep!
+
+Re-assigning the order the squad already has stays quiet, and the same line is not repeated within
+ten seconds.
+
+A callout is phrased the way a soldier would say it:
 
 > Enemy squad of 6 bearing 280 about 100 meters!
 >
@@ -338,7 +359,7 @@ is the same width as the radio and sits directly on top of it, bottom-left of th
 | --- | --- | --- |
 | `Enabled` | `true` | Master switch for the held spawn, fire team and callouts. |
 | `Squad size` | `4` | Actors in the fire team, including the player. |
-| `Max wait for squad (seconds)` | `45` | How long the spawn may be held for the reserved bots. On expiry the player deploys and the squad fills as bots appear. |
+| `Give up waiting for squad after (seconds)` | `0` | `0` holds the spawn until the squad is full. Otherwise, how long the spawn may be held before the player deploys alone. |
 | `Callout cooldown (seconds)` | `20` | Minimum gap before the same enemy group can be reported again. |
 | `Chat line lifetime (seconds)` | `12` | How long a callout stays in the chat box. |
 | `Rally seconds` | `5` | How long a freshly spawned team circles its leader before moving. `0` disables it. |
