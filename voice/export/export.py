@@ -1,0 +1,266 @@
+"""
+One-time export of the voice models to ONNX, plus the text-frontend assets the C# voice server
+needs. Nothing here runs at game time.
+
+Speech is made in two steps, the way OpenVoice is meant to be used: a base TTS speaks the line
+(Kokoro-82M, which has male and female English voices), then OpenVoice V2's tone colour converter
+gives it the timbre of the squadmate's reference voice. Neither step edits the voice.
+
+Outputs (in --out, default voice/build/models):
+  kokoro.onnx     Kokoro-82M v1.0 (onnx-community export, unchanged). Phoneme ids + style -> 24 kHz.
+  convert.onnx    24 kHz -> 22.05 kHz resampler + linear spectrogram + OpenVoice V2 tone colour
+                  converter. Base audio + source/target embeddings -> converted 22.05 kHz audio.
+  lexicon_{us,gb}_{gold,silver}.tsv
+                  misaki's English lexicons (as misaki's Lexicon loads them, capitalised forms
+                  included), one "word<TAB>phonemes" line per word. Words whose reading depends on
+                  the part of speech have "{TAG=phonemes|TAG=phonemes...}" instead.
+  g2p.bin         g2p_en's GRU weights, for words missing from the lexicons.
+  frontend.json   Kokoro's phoneme vocabulary, sample rates and g2p_en's alphabets.
+
+Run from the repo root with the export venv:
+  python -I voice/export/export.py --work ../_tools/voice-work
+"""
+
+import argparse
+import json
+import math
+import os
+import shutil
+import struct
+import sys
+
+import numpy as np
+import torch
+from torch import nn
+from torch.nn import functional as F
+
+KOKORO = "onnx-community/Kokoro-82M-v1.0-ONNX"
+BASE_RATE = 24000
+
+
+def parse_args():
+    p = argparse.ArgumentParser()
+    p.add_argument("--work", required=True, help="folder holding the OpenVoice clone")
+    p.add_argument("--out", default=os.path.join("voice", "build", "models"))
+    return p.parse_args()
+
+
+def import_sources(work):
+    sys.path.insert(0, os.path.join(work, "OpenVoice"))
+
+
+def load_json(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+class Hps(dict):
+    """Attribute access over a nested config dict, like OpenVoice's HParams."""
+
+    def __getattr__(self, name):
+        value = self[name]
+        return Hps(value) if isinstance(value, dict) else value
+
+
+def load_converter(hf):
+    from openvoice.models import SynthesizerTrn
+
+    hps = Hps(load_json(hf("myshell-ai/OpenVoiceV2", "converter/config.json")))
+    model = SynthesizerTrn(
+        len(hps.get("symbols", [])),
+        hps.data.filter_length // 2 + 1,
+        n_speakers=hps.data.n_speakers,
+        **hps.model,
+    )
+    ckpt = torch.load(hf("myshell-ai/OpenVoiceV2", "converter/checkpoint.pth"), map_location="cpu", weights_only=False)
+    model.load_state_dict(ckpt["model"], strict=False)
+    model.eval()
+    return model, hps
+
+
+def resampler_kernel(src, dst, half_width=24, beta=8.0):
+    """
+    Polyphase windowed-sinc resampler from src to dst Hz as one strided conv1d. Output samples
+    come in blocks of `up` for every `down` input samples; channel r of the conv computes output
+    sample r of each block. Returns (weight [up, 1, taps], up, down, left_pad).
+    """
+    g = math.gcd(src, dst)
+    up, down = dst // g, src // g
+    cutoff = 0.5 * min(1.0, up / down) * 0.95  # cycles per input sample
+    taps = down + 2 * half_width - 1
+    weight = np.zeros((up, 1, taps))
+    window = np.kaiser(2 * half_width, beta)
+    k = np.arange(-half_width + 1, half_width + 1)
+    for r in range(up):
+        offset, frac = divmod(r * down / up, 1.0)
+        h = 2 * cutoff * np.sinc(2 * cutoff * (frac - k)) * window
+        weight[r, 0, int(offset) + k + half_width - 1] = h / h.sum()
+    return torch.tensor(weight, dtype=torch.float32), up, down, half_width - 1
+
+
+def fourier_basis(n_fft, win):
+    """Real and imaginary DFT rows times a Hann window, as conv1d weights."""
+    window = torch.hann_window(win, periodic=True, dtype=torch.float64)
+    if win < n_fft:
+        pad = (n_fft - win) // 2
+        window = F.pad(window, (pad, n_fft - win - pad))
+    k = torch.arange(n_fft // 2 + 1, dtype=torch.float64).view(-1, 1)
+    t = torch.arange(n_fft, dtype=torch.float64).view(1, -1)
+    angle = 2 * math.pi * k * t / n_fft
+    real = torch.cos(angle) * window
+    imag = -torch.sin(angle) * window
+    return real.float().unsqueeze(1), imag.float().unsqueeze(1)
+
+
+class Convert(nn.Module):
+    """
+    Base TTS audio -> 22.05 kHz -> linear spectrogram -> OpenVoice V2 tone colour conversion.
+    Mirrors ToneColorConverter.convert, minus the WavMark watermark, which needs its own model.
+    """
+
+    def __init__(self, converter, conv_hps):
+        super().__init__()
+        self.converter = converter
+        self.n_fft = conv_hps.data.filter_length
+        self.hop = conv_hps.data.hop_length
+        real, imag = fourier_basis(self.n_fft, conv_hps.data.win_length)
+        self.register_buffer("basis_real", real)
+        self.register_buffer("basis_imag", imag)
+        kernel, self.up, self.down, self.left = resampler_kernel(BASE_RATE, conv_hps.data.sampling_rate)
+        self.register_buffer("resample", kernel)
+
+    def resampled(self, audio):
+        # audio: [T] at 24 kHz -> [T * up / down] at 22.05 kHz
+        n = audio.shape[0]
+        right = self.resample.shape[-1] + self.down
+        blocks = F.conv1d(F.pad(audio.view(1, 1, -1), (self.left, right)), self.resample, stride=self.down)
+        return blocks[0].transpose(0, 1).reshape(-1)[: n * self.up // self.down]
+
+    def spectrogram(self, audio):
+        # OpenVoice's spectrogram_torch: reflect pad, Hann STFT, magnitude with a 1e-6 floor.
+        side = (self.n_fft - self.hop) // 2
+        padded = F.pad(audio.view(1, 1, -1), (side, side), mode="reflect")
+        re = F.conv1d(padded, self.basis_real, stride=self.hop)
+        im = F.conv1d(padded, self.basis_imag, stride=self.hop)
+        return torch.sqrt(re * re + im * im + 1e-6)
+
+    def forward(self, audio, src_se, tgt_se, tau):
+        spec = self.spectrogram(self.resampled(audio))
+        spec_lengths = torch.zeros(1, dtype=torch.long) + spec.shape[2]
+        out = self.converter.voice_conversion(spec, spec_lengths, sid_src=src_se, sid_tgt=tgt_se, tau=tau[0])[0]
+        return out.view(-1)
+
+
+def export_convert(out, hf):
+    converter, conv_hps = load_converter(hf)
+    model = Convert(converter, conv_hps).eval()
+    se = torch.randn(1, 256, 1)
+
+    path = os.path.join(out, "convert.onnx")
+    with torch.no_grad():
+        torch.onnx.export(
+            model, (torch.randn(BASE_RATE * 2) * 0.1, se, se, torch.tensor([0.3])), path,
+            input_names=["audio", "src_se", "tgt_se", "tau"],
+            output_names=["converted"],
+            dynamic_axes={"audio": {0: "t"}, "converted": {0: "u"}},
+            opset_version=17,
+            dynamo=False,
+        )
+    print("wrote", path, f"{os.path.getsize(path) / 1e6:.1f} MB")
+    return conv_hps
+
+
+def export_kokoro(out, hf):
+    path = os.path.join(out, "kokoro.onnx")
+    shutil.copyfile(hf(KOKORO, "onnx/model.onnx"), path)
+    print("wrote", path, f"{os.path.getsize(path) / 1e6:.1f} MB")
+    return load_json(hf(KOKORO, "tokenizer.json"))["model"]["vocab"]
+
+
+def export_lexicons(out):
+    from misaki.en import Lexicon
+
+    for british in (False, True):
+        lexicon = Lexicon(british)
+        accent = "gb" if british else "us"
+        for kind, entries in (("gold", lexicon.golds), ("silver", lexicon.silvers)):
+            path = os.path.join(out, f"lexicon_{accent}_{kind}.tsv")
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                for word, ps in sorted(entries.items()):
+                    if isinstance(ps, dict):
+                        ps = "{" + "|".join(f"{tag}={p or ''}" for tag, p in ps.items()) + "}"
+                    f.write(f"{word}\t{ps}\n")
+            print("wrote", path, len(entries), "words")
+
+
+def export_g2p(out):
+    """g2p_en's GRU encoder-decoder, as little-endian float32 arrays with name/shape headers."""
+    # Importing g2p_en downloads NLTK corpora, so read its package files without importing it.
+    import ast
+    import importlib.util
+
+    package = os.path.dirname(importlib.util.find_spec("g2p_en").origin)
+    variables = np.load(os.path.join(package, "checkpoint20.npz"))
+    path = os.path.join(out, "g2p.bin")
+    with open(path, "wb") as f:
+        f.write(struct.pack("<i", len(variables.files)))
+        for name in sorted(variables.files):
+            arr = np.ascontiguousarray(variables[name], dtype="<f4")
+            encoded = name.encode("utf-8")
+            f.write(struct.pack("<i", len(encoded)))
+            f.write(encoded)
+            f.write(struct.pack("<i", arr.ndim))
+            for dim in arr.shape:
+                f.write(struct.pack("<i", dim))
+            f.write(arr.tobytes())
+    print("wrote", path, {n: variables[n].shape for n in sorted(variables.files)})
+
+    # The alphabets are the self.graphemes / self.phonemes literals in G2p.__init__.
+    with open(os.path.join(package, "g2p.py"), encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    alphabets = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Attribute) \
+                and node.targets[0].attr in ("graphemes", "phonemes"):
+            alphabets[node.targets[0].attr] = eval(compile(ast.Expression(node.value), "g2p.py", "eval"))
+    return alphabets["graphemes"], alphabets["phonemes"]
+
+
+def write_frontend(out, vocab, conv_hps, graphemes, phonemes):
+    frontend = {
+        "vocab": vocab,
+        "base_sample_rate": BASE_RATE,
+        "sample_rate": conv_hps.data.sampling_rate,
+        "g2p_graphemes": graphemes,
+        "g2p_phonemes": phonemes,
+    }
+    path = os.path.join(out, "frontend.json")
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(frontend, f, indent=1, ensure_ascii=False)
+    print("wrote", path)
+
+
+def main():
+    args = parse_args()
+    work = os.path.abspath(args.work)
+    out = os.path.abspath(args.out)
+    os.makedirs(out, exist_ok=True)
+    os.environ.setdefault("HF_HOME", os.path.join(work, "hf"))
+    import_sources(work)
+
+    from huggingface_hub import hf_hub_download as hf
+
+    # Models from the MeloTTS pipeline this replaced.
+    for stale in ("speak.onnx", "bert.onnx", "cmudict.txt", "vocab.txt"):
+        if os.path.exists(os.path.join(out, stale)):
+            os.remove(os.path.join(out, stale))
+
+    conv_hps = export_convert(out, hf)
+    vocab = export_kokoro(out, hf)
+    export_lexicons(out)
+    graphemes, phonemes = export_g2p(out)
+    write_frontend(out, vocab, conv_hps, graphemes, phonemes)
+
+
+if __name__ == "__main__":
+    main()

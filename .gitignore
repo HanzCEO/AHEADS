@@ -6,3 +6,5 @@ dist/
 .vs/
 obj/
 bin/
+voice/build/
+__pycache__/

@@ -1,0 +1,13 @@
+# One-time export environment. Not used at runtime: the game and the voice server never run Python.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.5.1+cpu
+numpy==1.26.4
+onnx==1.17.0
+onnxruntime==1.20.1
+huggingface_hub==0.26.5
+g2p_en==2.1.0
+misaki[en]==0.9.4
+en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+librosa==0.10.2.post1
+soundfile==0.12.1
+scipy==1.13.1
