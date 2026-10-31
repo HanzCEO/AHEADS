@@ -257,3 +257,33 @@ Rally seconds = 5
 # Setting type: Boolean
 # Default value: false
 Log diagnostics = false
+[Squad voices]
+
+## Squadmates speak their chat lines out loud. The voices are made on this machine by the voice
+## server next to the plugin (voice\MissionGunner.Voice.exe), which the mod starts with the game.
+## Takes effect on the next game start.
+# Setting type: Boolean
+# Default value: true
+Enabled = true
+
+## Where the voice server runs. auto: the integrated GPU when there is also a dedicated one, so
+## the game keeps the dedicated GPU to itself; otherwise the only GPU. integrated / discrete pick
+## that GPU; cpu is the slowest. If voices lag far behind the chat, try discrete. Takes effect on
+## the next game start.
+# Setting type: String
+# Default value: auto
+# Acceptable values: auto, integrated, discrete, cpu
+Device = auto
+
+## Volume of squad voices.
+# Setting type: Single
+# Default value: 1
+# Acceptable value range: From 0 to 1
+Volume = 1
+
+## A squadmate closer than this is heard in person, from where they stand; further away their
+## lines come over the radio.
+# Setting type: Single
+# Default value: 30
+# Acceptable value range: From 0 to 200
+Radio distance (metres) = 30

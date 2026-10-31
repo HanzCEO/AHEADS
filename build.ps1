@@ -3,7 +3,8 @@
     Mission Gunner - build and deploy.
 
     Compiles every .cs file under src\MissionGunner against the game's own assemblies and copies the
-    result into BepInEx\plugins\MissionGunner.
+    result into BepInEx\plugins\MissionGunner. Also builds the squad voice server (voice\server) and
+    deploys it with its models to BepInEx\plugins\MissionGunner\voice.
 
     Usage:
         .\build.ps1                  # build + deploy
@@ -59,7 +60,7 @@ $Dll = Join-Path $OutDir 'MissionGunner.dll'
 $References = @(
     'mscorlib.dll', 'netstandard.dll', 'System.dll', 'System.Core.dll',
     'Assembly-CSharp.dll', 'AstarPathfindingProject.dll', 'UnityEngine.dll', 'UnityEngine.CoreModule.dll', 'UnityEngine.TerrainModule.dll',
-    'UnityEngine.PhysicsModule.dll', 'UnityEngine.AnimationModule.dll', 'UnityEngine.IMGUIModule.dll',
+    'UnityEngine.PhysicsModule.dll', 'UnityEngine.AnimationModule.dll', 'UnityEngine.IMGUIModule.dll', 'UnityEngine.AudioModule.dll',
     'UnityEngine.TextRenderingModule.dll', 'UnityEngine.UI.dll'
 )
 
@@ -78,6 +79,86 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host "Build succeeded: $Dll" -ForegroundColor Green
+
+# --- Squad voice server ----------------------------------------------------------------------
+# A separate x64 exe the mod starts; it needs C# 7 and ONNX Runtime, so it is built with Visual
+# Studio's Roslyn compiler and NuGet packages fetched into voice\build\packages. The models come
+# from voice\export. Without either, the mod builds and runs voiceless.
+$VoiceSourceDir = Join-Path $ProjectRoot 'voice\server'
+$VoiceOutDir    = Join-Path $ProjectRoot 'voice\build\server'
+$VoiceModels    = Join-Path $ProjectRoot 'voice\build\models'
+$VoicePackages  = Join-Path $ProjectRoot 'voice\build\packages'
+$VoiceBuilt     = $false
+
+# Package, version, and the files of it the server ships with.
+$VoiceRuntime = @(
+    @('Microsoft.ML.OnnxRuntime.Managed', '1.20.1', 'lib\netstandard2.0\Microsoft.ML.OnnxRuntime.dll'),
+    @('Microsoft.ML.OnnxRuntime.DirectML', '1.20.1', 'runtimes\win-x64\native\onnxruntime.dll'),
+    @('Microsoft.AI.DirectML', '1.15.2', 'bin\x64-win\DirectML.dll'),
+    @('System.Memory', '4.5.5', 'lib\net461\System.Memory.dll'),
+    @('System.Buffers', '4.5.1', 'lib\net461\System.Buffers.dll'),
+    @('System.Numerics.Vectors', '4.5.0', 'lib\net46\System.Numerics.Vectors.dll'),
+    @('System.Runtime.CompilerServices.Unsafe', '4.5.3', 'lib\net461\System.Runtime.CompilerServices.Unsafe.dll')
+)
+
+function Get-VoicePackage([string]$Id, [string]$Version) {
+    $name = "$($Id.ToLowerInvariant()).$Version"
+    $dir = Join-Path $VoicePackages $name
+    if (Test-Path $dir) { return $dir }
+
+    New-Item -ItemType Directory -Force -Path $VoicePackages | Out-Null
+    $zip = Join-Path $VoicePackages "$name.zip"
+    if (-not (Test-Path $zip)) {
+        Write-Host "Downloading $Id $Version..." -ForegroundColor DarkGray
+        $url = "https://api.nuget.org/v3-flatcontainer/$($Id.ToLowerInvariant())/$Version/$name.nupkg"
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        (New-Object Net.WebClient).DownloadFile($url, "$zip.part")
+        Move-Item "$zip.part" $zip
+    }
+
+    Expand-Archive -Path $zip -DestinationPath "$dir.part" -Force
+    Move-Item "$dir.part" $dir
+    return $dir
+}
+
+$Vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+$Roslyn = $null
+if (Test-Path $Vswhere) {
+    $Roslyn = & $Vswhere -latest -prerelease -products * -requires Microsoft.Component.MSBuild `
+        -find 'MSBuild\**\Bin\Roslyn\csc.exe' | Select-Object -First 1
+}
+
+if (-not $Roslyn) {
+    Write-Warning "Visual Studio (or its Build Tools) not found; skipping the voice server."
+}
+else {
+    New-Item -ItemType Directory -Force -Path $VoiceOutDir | Out-Null
+    foreach ($package in $VoiceRuntime) {
+        $dir = Get-VoicePackage $package[0] $package[1]
+        Copy-Item (Join-Path $dir $package[2]) $VoiceOutDir -Force
+    }
+
+    $Framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+    $VoiceSources = @(Get-ChildItem -Path $VoiceSourceDir -Filter '*.cs' -File | Sort-Object FullName | ForEach-Object { $_.FullName })
+    $VoiceArgs = @('-nologo', '-noconfig', '-nostdlib+', '-langversion:latest', '-optimize+', '-platform:x64',
+        '-target:exe', '-utf8output', "-out:$(Join-Path $VoiceOutDir 'MissionGunner.Voice.exe')")
+    foreach ($ref in 'mscorlib.dll', 'System.dll', 'System.Core.dll', 'netstandard.dll', 'System.Web.Extensions.dll') {
+        $VoiceArgs += "-r:$(Join-Path $Framework $ref)"
+    }
+    foreach ($ref in 'Microsoft.ML.OnnxRuntime.dll', 'System.Memory.dll', 'System.Buffers.dll') {
+        $VoiceArgs += "-r:$(Join-Path $VoiceOutDir $ref)"
+    }
+    $VoiceArgs += $VoiceSources
+
+    Write-Host "Compiling MissionGunner.Voice.exe..." -ForegroundColor Cyan
+    & $Roslyn $VoiceArgs
+    if ($LASTEXITCODE -ne 0) {
+        throw "Voice server compilation failed with exit code $LASTEXITCODE"
+    }
+
+    Write-Host "Build succeeded: $VoiceOutDir" -ForegroundColor Green
+    $VoiceBuilt = $true
+}
 
 if ($BuildOnly) { return }
 
@@ -110,6 +191,37 @@ $InstalledConfig = Join-Path $GameDir 'BepInEx\config\local.missiongunner.cfg'
 if ((Test-Path $ConfigTemplate) -and -not (Test-Path $InstalledConfig)) {
     Copy-Item $ConfigTemplate $InstalledConfig
     Write-Host "Installed default config." -ForegroundColor DarkGray
+}
+
+# Copies the files of $From that are missing or different under $To; the models are large.
+function Sync-Directory([string]$From, [string]$To) {
+    $changed = 0
+    foreach ($file in Get-ChildItem -Path $From -File -Recurse) {
+        $target = Join-Path $To $file.FullName.Substring($From.Length).TrimStart('\')
+        $existing = Get-Item $target -ErrorAction SilentlyContinue
+        if ($existing -and $existing.Length -eq $file.Length -and $existing.LastWriteTimeUtc -eq $file.LastWriteTimeUtc) {
+            continue
+        }
+
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+        Copy-Item $file.FullName $target -Force
+        $changed++
+    }
+    return $changed
+}
+
+if ($VoiceBuilt) {
+    $VoiceDir = Join-Path $PluginDir 'voice'
+    if (-not (Test-Path (Join-Path $VoiceModels 'voices.json'))) {
+        Write-Warning "No voice models in $VoiceModels; run voice\export first. Skipping the voice server."
+    }
+    elseif (Get-Process MissionGunner.Voice -ErrorAction SilentlyContinue) {
+        Write-Warning "The voice server is running; close Ravenfield to deploy it. Skipping the voice server."
+    }
+    else {
+        $changed = (Sync-Directory $VoiceOutDir $VoiceDir) + (Sync-Directory $VoiceModels (Join-Path $VoiceDir 'models'))
+        Write-Host "Voice server deployed to $VoiceDir ($changed files updated)" -ForegroundColor Green
+    }
 }
 
 Write-Host "Deployed to $PluginDir" -ForegroundColor Green

@@ -143,6 +143,7 @@ namespace MissionGunner
             LastCallout.Clear();
             Lines.Clear();
             Roster.Clear();
+            ResetVoice();
         }
     }
 }

@@ -1,0 +1,354 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using BepInEx.Configuration;
+using UnityEngine;
+
+namespace MissionGunner
+{
+    /// <summary>
+    /// Squad voices: every line a squadmate says in the chat box is also spoken, by the voice
+    /// server (<see cref="VoiceClient"/>). Each bot keeps one voice for the whole level, and no two
+    /// members of the fire team share one while there are voices to spare.
+    ///
+    /// A squadmate within <see cref="VoiceRadioDistance"/> is heard directly, as a 3D sound at
+    /// their head; further away the line comes over the radio, band-limited and clipped with a
+    /// squelch at each end. Transmissions never overlap: one line plays at a time, in order, and a
+    /// line that waited too long to be spoken is dropped as stale.
+    /// </summary>
+    internal static partial class Lltb
+    {
+        internal static ConfigEntry<bool> VoiceEnabled;
+        internal static ConfigEntry<string> VoiceDevice;
+        internal static ConfigEntry<float> VoiceVolume;
+        internal static ConfigEntry<float> VoiceRadioDistance;
+
+        private const float CalloutSpeed = 1.1f;
+        private const float OrderSpeed = 1f;
+        private const float StaleSeconds = 8f;
+        private const float TransmissionGap = 0.25f;
+
+        private sealed class PendingLine
+        {
+            internal Actor Speaker;
+            internal float Requested;
+        }
+
+        private sealed class ReadyLine
+        {
+            internal Actor Speaker;
+            internal float Requested;
+            internal int SampleRate;
+            internal float[] Samples;
+        }
+
+        private static VoiceClient _voice;
+        private static readonly Dictionary<int, PendingLine> VoicePending = new Dictionary<int, PendingLine>();
+        private static readonly Queue<ReadyLine> VoiceReady = new Queue<ReadyLine>();
+        private static readonly Dictionary<int, int> VoiceOf = new Dictionary<int, int>();
+        private static AudioSource _voicePlaying;
+        private static float _voiceBusyUntil;
+        private static readonly System.Random Hiss = new System.Random();
+
+        /// <summary>Starts the voice server; it loads in the background while the menu is up.</summary>
+        internal static void StartVoice()
+        {
+            if (!VoiceEnabled.Value || _voice != null)
+            {
+                return;
+            }
+
+            string dir = Path.GetDirectoryName(typeof(Lltb).Assembly.Location);
+            string exe = Path.Combine(Path.Combine(dir, "voice"), "MissionGunner.Voice.exe");
+            if (!File.Exists(exe))
+            {
+                MissionGunnerPlugin.Log.LogWarning("voice: " + exe + " is missing; squadmates stay silent");
+                return;
+            }
+
+            try
+            {
+                _voice = VoiceClient.Start(exe, VoiceDevice.Value, LogVoice);
+            }
+            catch (Exception e)
+            {
+                MissionGunnerPlugin.Log.LogWarning("voice: could not start the server: " + e.Message);
+            }
+        }
+
+        internal static void StopVoice()
+        {
+            if (_voice != null)
+            {
+                _voice.Stop();
+                _voice = null;
+            }
+        }
+
+        private static void LogVoice(string line)
+        {
+            if (line.Contains("fatal") || line.Contains("failed") || line.Contains("lost") || line.Contains("exited"))
+            {
+                MissionGunnerPlugin.Log.LogWarning(line);
+            }
+            else if (Diagnostic.Value || !line.StartsWith("[voice] say ", StringComparison.Ordinal))
+            {
+                MissionGunnerPlugin.Log.LogInfo(line);
+            }
+        }
+
+        /// <summary>Asks the server to speak a squadmate's chat line.</summary>
+        private static void Speak(Actor speaker, string message, float speed)
+        {
+            if (_voice == null || !_voice.Connected || speaker == null || !speaker.aiControlled)
+            {
+                return;
+            }
+
+            int id = _voice.Say(VoiceFor(speaker), speed, message);
+            if (id >= 0)
+            {
+                VoicePending[id] = new PendingLine { Speaker = speaker, Requested = Time.realtimeSinceStartup };
+            }
+        }
+
+        /// <summary>
+        /// The bot's voice for this level. The first pick is a hash of its actor index, so the same
+        /// bot sounds the same every time it is seen; a voice already taken by another member of the
+        /// fire team is skipped.
+        /// </summary>
+        private static int VoiceFor(Actor speaker)
+        {
+            int voice;
+            if (VoiceOf.TryGetValue(speaker.actorIndex, out voice))
+            {
+                return voice;
+            }
+
+            int count = _voice.VoiceCount;
+            var taken = new HashSet<int>();
+            for (int i = 0; i < Roster.Count; i++)
+            {
+                int other;
+                if (Roster[i] != speaker.actorIndex && VoiceOf.TryGetValue(Roster[i], out other))
+                {
+                    taken.Add(other);
+                }
+            }
+
+            int first = (int)((uint)(speaker.actorIndex * 2654435761u) % (uint)count);
+            voice = first;
+            for (int step = 0; step < count; step++)
+            {
+                int candidate = (first + step) % count;
+                if (!taken.Contains(candidate))
+                {
+                    voice = candidate;
+                    break;
+                }
+            }
+
+            VoiceOf[speaker.actorIndex] = voice;
+            return voice;
+        }
+
+        /// <summary>Drops every line not yet heard: the radio belongs to one life.</summary>
+        private static void ClearVoice()
+        {
+            if (_voice != null)
+            {
+                _voice.Clear();
+            }
+
+            VoicePending.Clear();
+            VoiceReady.Clear();
+            if (_voicePlaying != null)
+            {
+                UnityEngine.Object.Destroy(_voicePlaying.gameObject);
+                _voicePlaying = null;
+            }
+
+            _voiceBusyUntil = 0f;
+        }
+
+        private static void ResetVoice()
+        {
+            ClearVoice();
+            VoiceOf.Clear();
+        }
+
+        /// <summary>Every frame, from <see cref="HudRunner.Update"/>: collects and plays finished lines.</summary>
+        internal static void UpdateVoice()
+        {
+            if (_voice == null)
+            {
+                return;
+            }
+
+            VoiceClient.Result result;
+            while (_voice.TryTake(out result))
+            {
+                PendingLine pending;
+                if (!VoicePending.TryGetValue(result.Id, out pending))
+                {
+                    continue; // cleared while it was being spoken
+                }
+
+                VoicePending.Remove(result.Id);
+                if (result.Samples == null)
+                {
+                    if (Diagnostic.Value && result.Error != "cleared")
+                    {
+                        MissionGunnerPlugin.Log.LogInfo("voice: line " + result.Id + " not spoken: " + result.Error);
+                    }
+
+                    continue;
+                }
+
+                VoiceReady.Enqueue(new ReadyLine
+                {
+                    Speaker = pending.Speaker,
+                    Requested = pending.Requested,
+                    SampleRate = result.SampleRate,
+                    Samples = result.Samples
+                });
+            }
+
+            float now = Time.realtimeSinceStartup;
+            while (VoiceReady.Count > 0 && now >= _voiceBusyUntil)
+            {
+                var line = VoiceReady.Dequeue();
+                if (now - line.Requested > StaleSeconds || line.Samples.Length == 0 ||
+                    line.Speaker == null || line.Speaker.dead || LocalPlayer.actor == null || LocalPlayer.actor.dead)
+                {
+                    continue;
+                }
+
+                float seconds = Play(line);
+                _voiceBusyUntil = now + seconds + TransmissionGap;
+            }
+        }
+
+        /// <summary>Plays one line, directly or over the radio; returns how long it lasts.</summary>
+        private static float Play(ReadyLine line)
+        {
+            float distance = Vector3.Distance(line.Speaker.Position(), LocalPlayer.actor.Position());
+            bool radio = distance > VoiceRadioDistance.Value;
+            float[] samples = radio ? RadioFilter(line.Samples, line.SampleRate) : line.Samples;
+
+            var clip = AudioClip.Create("MissionGunner voice", samples.Length, 1, line.SampleRate, false);
+            clip.SetData(samples, 0);
+
+            var go = new GameObject("MissionGunner voice");
+            var source = go.AddComponent<AudioSource>();
+            source.clip = clip;
+            source.volume = VoiceVolume.Value;
+            source.playOnAwake = false;
+            source.dopplerLevel = 0f;
+
+            if (radio)
+            {
+                source.spatialBlend = 0f;
+            }
+            else
+            {
+                // At the speaker's mouth, following them while they talk.
+                go.transform.SetParent(line.Speaker.transform, false);
+                go.transform.localPosition = new Vector3(0f, 1.6f, 0f);
+                source.spatialBlend = 1f;
+                source.rolloffMode = AudioRolloffMode.Linear;
+                source.minDistance = 4f;
+                source.maxDistance = VoiceRadioDistance.Value * 1.5f;
+            }
+
+            source.Play();
+            _voicePlaying = source;
+
+            float seconds = samples.Length / (float)line.SampleRate;
+            UnityEngine.Object.Destroy(go, seconds + 0.5f);
+            UnityEngine.Object.Destroy(clip, seconds + 1f);
+
+            if (Diagnostic.Value)
+            {
+                MissionGunnerPlugin.Log.LogInfo("voice: " + line.Speaker.name + " " + (radio ? "over the radio" : "in person") +
+                                                " at " + Mathf.RoundToInt(distance) + " m, " + seconds.ToString("0.0") + " s");
+            }
+
+            return seconds;
+        }
+
+        /// <summary>
+        /// A handheld radio: 300 Hz - 3 kHz, driven into soft clipping, a little hiss under the
+        /// voice, and a burst of squelch as the key opens and closes.
+        /// </summary>
+        private static float[] RadioFilter(float[] voice, int rate)
+        {
+            int open = rate * 8 / 100;
+            int close = rate * 14 / 100;
+            var output = new float[open + voice.Length + close];
+
+            var highPass = Biquad.HighPass(rate, 300f);
+            var lowPass1 = Biquad.LowPass(rate, 3000f);
+            var lowPass2 = Biquad.LowPass(rate, 3000f);
+
+            for (int i = 0; i < output.Length; i++)
+            {
+                int v = i - open;
+                bool keyed = v >= 0 && v < voice.Length;
+                float noise = (float)(Hiss.NextDouble() * 2.0 - 1.0);
+                float x = keyed ? voice[v] * 3f + noise * 0.02f : noise * 0.25f;
+
+                x = lowPass2.Next(lowPass1.Next(highPass.Next(x)));
+                output[i] = (float)Math.Tanh(x) * 0.8f;
+            }
+
+            return output;
+        }
+
+        /// <summary>An RBJ cookbook biquad filter, Butterworth Q.</summary>
+        private sealed class Biquad
+        {
+            private float _b0, _b1, _b2, _a1, _a2;
+            private float _x1, _x2, _y1, _y2;
+
+            internal static Biquad LowPass(int rate, float frequency)
+            {
+                return Make(rate, frequency, false);
+            }
+
+            internal static Biquad HighPass(int rate, float frequency)
+            {
+                return Make(rate, frequency, true);
+            }
+
+            private static Biquad Make(int rate, float frequency, bool high)
+            {
+                double w = 2.0 * Math.PI * frequency / rate;
+                double alpha = Math.Sin(w) / (2.0 * 0.7071);
+                double cos = Math.Cos(w);
+                double a0 = 1.0 + alpha;
+                double b1 = high ? -(1.0 + cos) : 1.0 - cos;
+                double b0 = high ? (1.0 + cos) / 2.0 : (1.0 - cos) / 2.0;
+
+                return new Biquad
+                {
+                    _b0 = (float)(b0 / a0),
+                    _b1 = (float)(b1 / a0),
+                    _b2 = (float)(b0 / a0),
+                    _a1 = (float)(-2.0 * cos / a0),
+                    _a2 = (float)((1.0 - alpha) / a0)
+                };
+            }
+
+            internal float Next(float x)
+            {
+                float y = _b0 * x + _b1 * _x1 + _b2 * _x2 - _a1 * _y1 - _a2 * _y2;
+                _x2 = _x1;
+                _x1 = x;
+                _y2 = _y1;
+                _y1 = y;
+                return y;
+            }
+        }
+    }
+}

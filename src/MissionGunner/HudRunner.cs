@@ -34,6 +34,7 @@ namespace MissionGunner
         private void Update()
         {
             Lltb.Tick();
+            Lltb.UpdateVoice();
         }
 
         private void OnGUI()

@@ -170,10 +170,61 @@ def export_convert(out, hf):
     return conv_hps
 
 
+def unfold_depthwise_upsampling(model):
+    """
+    Rewrites Kokoro's depthwise ConvTranspose upsamplers (kernel 3, stride 2, pad 1, output
+    padding 1), which DirectML rejects, as the identical computation it can run: interleave a zero
+    after every sample, then a depthwise Conv with the kernel flipped. Returns how many it rewrote.
+    """
+    import onnx
+    from onnx import helper, numpy_helper
+
+    graph = model.graph
+    weights = {init.name: init for init in graph.initializer}
+    rewritten = 0
+    for index, node in reversed(list(enumerate(graph.node))):
+        if node.op_type != "ConvTranspose":
+            continue
+        attrs = {a.name: helper.get_attribute_value(a) for a in node.attribute}
+        w = weights.get(node.input[1])
+        if w is None or attrs.get("group", 1) != w.dims[0] or list(w.dims[1:]) != [1, 3] or \
+                attrs.get("strides") != [2] or attrs.get("pads") != [1, 1] or attrs.get("output_padding") != [1]:
+            continue
+
+        name = node.name.replace("/", "_").strip("_")
+        flipped = numpy_helper.from_array(numpy_helper.to_array(w)[:, :, ::-1].copy(), name + "_flipped")
+        zero = numpy_helper.from_array(np.array(0, dtype=np.float32), name + "_zero")
+        axis = numpy_helper.from_array(np.array([3], dtype=np.int64), name + "_axis")
+        shape = numpy_helper.from_array(np.array([0, 0, -1], dtype=np.int64), name + "_shape")
+        graph.initializer.extend([flipped, zero, axis, shape])
+
+        x = node.input[0]
+        nodes = [
+            helper.make_node("Mul", [x, zero.name], [name + "_zeros"], name=name + "/zeros"),
+            helper.make_node("Unsqueeze", [x, axis.name], [name + "_x4"], name=name + "/x4"),
+            helper.make_node("Unsqueeze", [name + "_zeros", axis.name], [name + "_z4"], name=name + "/z4"),
+            helper.make_node("Concat", [name + "_x4", name + "_z4"], [name + "_pairs"], axis=3, name=name + "/pairs"),
+            helper.make_node("Reshape", [name + "_pairs", shape.name], [name + "_interleaved"], name=name + "/interleave"),
+            helper.make_node("Conv", [name + "_interleaved", flipped.name] + list(node.input[2:]), list(node.output),
+                             group=attrs["group"], kernel_shape=[3], pads=[1, 1], strides=[1], name=name + "/conv"),
+        ]
+        del graph.node[index]
+        for offset, new in enumerate(nodes):
+            graph.node.insert(index + offset, new)
+        rewritten += 1
+
+    onnx.checker.check_model(model)
+    return rewritten
+
+
 def export_kokoro(out, hf):
+    import onnx
+
+    model = onnx.load(hf(KOKORO, "onnx/model.onnx"))
+    rewritten = unfold_depthwise_upsampling(model)
     path = os.path.join(out, "kokoro.onnx")
-    shutil.copyfile(hf(KOKORO, "onnx/model.onnx"), path)
-    print("wrote", path, f"{os.path.getsize(path) / 1e6:.1f} MB")
+    onnx.save(model, path)
+    print("wrote", path, f"{os.path.getsize(path) / 1e6:.1f} MB, {rewritten} upsamplers unfolded for DirectML")
     return load_json(hf(KOKORO, "tokenizer.json"))["model"]["vocab"]
 
 

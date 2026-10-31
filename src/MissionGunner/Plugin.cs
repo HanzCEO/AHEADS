@@ -299,6 +299,32 @@ namespace MissionGunner
                 "Long Live The Brotherhood", "Log diagnostics", false,
                 "Logs spawn holds, squad composition, role assignment and every callout.");
 
+            Lltb.VoiceEnabled = Config.Bind(
+                "Squad voices", "Enabled", true,
+                "Squadmates speak their chat lines out loud. The voices are made on this machine by " +
+                "the voice server next to the plugin (voice\\MissionGunner.Voice.exe), which the mod " +
+                "starts with the game. Takes effect on the next game start.");
+
+            Lltb.VoiceDevice = Config.Bind(
+                "Squad voices", "Device", "auto",
+                new ConfigDescription(
+                    "Where the voice server runs. auto: the integrated GPU when there is also a " +
+                    "dedicated one, so the game keeps the dedicated GPU to itself; otherwise the only " +
+                    "GPU. integrated / discrete pick that GPU; cpu is the slowest. If voices lag far " +
+                    "behind the chat, try discrete. Takes effect on the next game start.",
+                    new AcceptableValueList<string>("auto", "integrated", "discrete", "cpu")));
+
+            Lltb.VoiceVolume = Config.Bind(
+                "Squad voices", "Volume", 1f,
+                new ConfigDescription("Volume of squad voices.", new AcceptableValueRange<float>(0f, 1f)));
+
+            Lltb.VoiceRadioDistance = Config.Bind(
+                "Squad voices", "Radio distance (metres)", 30f,
+                new ConfigDescription(
+                    "A squadmate closer than this is heard in person, from where they stand; further " +
+                    "away their lines come over the radio.",
+                    new AcceptableValueRange<float>(0f, 200f)));
+
             Logger.LogInfo("Mission Gunner loaded.");
 
             // PatchAll(Type) only scans that type's nested types, and it silently found none of this
@@ -321,12 +347,16 @@ namespace MissionGunner
             SceneManager.sceneLoaded += OnSceneLoaded;
 
             HudRunner.Create();
+            Lltb.StartVoice();
+            Application.quitting += Lltb.StopVoice;
         }
 
         private void OnDestroy()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
             HudRunner.Destroy();
+            Application.quitting -= Lltb.StopVoice;
+            Lltb.StopVoice();
             _harmony.UnpatchSelf();
 
             if (Instance == this)

@@ -370,6 +370,31 @@ The chat box clears the moment the player dies, so the next deployment starts em
 | `Rally seconds` | `5` | How long a freshly spawned team circles its leader before moving. `0` disables it. |
 | `Log diagnostics` | `false` | Logs spawn holds, squad composition, roles and callouts. |
 
+### Squad voices
+
+Squadmates also say their callouts and orders out loud. The mod starts the voice server
+(`voice\MissionGunner.Voice.exe` in the plugin folder) when the game starts, and the server exits
+with the game. The voices are made on this machine:
+- Kokoro speaks the line;
+- OpenVoice gives it one of ten squad voices (nine male, one female).
+
+The server runs on the integrated GPU by default.
+
+Each bot keeps one voice for the whole level, and no two members of the fire team share one. A
+squadmate closer than the radio distance is heard in person, from where they stand. Further away the
+line comes over the radio: band-limited, a little distorted, with a squelch at each end. One line
+plays at a time, in order. A line that has waited more than 8 seconds is dropped, and everything
+still waiting is dropped when the player dies.
+
+Settings, under `[Squad voices]`:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | `true` | Speak squad chat lines. Takes effect on the next game start. |
+| `Device` | `auto` | `auto`, `integrated`, `discrete` or `cpu`. `auto` keeps the dedicated GPU free for the game. Takes effect on the next game start. |
+| `Volume` | `1` | Volume of squad voices. |
+| `Radio distance (metres)` | `30` | Closer is heard in person, further over the radio. |
+
 ## Layout
 
 ```
@@ -392,6 +417,8 @@ src\MissionGunner\
       Lltb.Roles.cs                   role detection and role loadouts
       Lltb.Radio.cs                   tick, callouts, leader orders, chat
       Lltb.Hud.cs                     deploy status, squad bar, chat box
+      Lltb.Voice.cs                   squad voices: voice per bot, in person or radio playback
+      VoiceClient.cs                  starts the voice server and talks to it
   MissionGunner.cfg.example         default config template
 build.ps1                           builds every .cs under src\MissionGunner and deploys
 ```
@@ -413,6 +440,14 @@ Point it at a different install if needed:
 ```powershell
 .\build.ps1 -GameDir "D:\SteamLibrary\steamapps\common\Ravenfield"
 ```
+
+The script also builds the squad voice server, `voice\server\*.cs`, into
+`voice\build\server\MissionGunner.Voice.exe`. That needs Visual Studio or its Build Tools, found with
+vswhere, for a newer C# compiler. On first use it downloads the ONNX Runtime (DirectML) and DirectML
+NuGet packages into `voice\build\packages`. The server and the exported models in
+`voice\build\models` (made by `voice\export`) deploy to `BepInEx\plugins\MissionGunner\voice`; only
+changed files are copied. Without Visual Studio or the models the script warns and skips the voice
+server, and the mod still builds.
 
 ## Investigating the game code
 

@@ -31,6 +31,7 @@ namespace MissionGunner
                 {
                     _playerWasDead = true;
                     Lines.Clear();
+                    ClearVoice();
                     ReleaseRally();
 
                     // A new life picks a new spawn transform; the squad must not keep using the
@@ -202,7 +203,7 @@ namespace MissionGunner
 
             message += "!";
 
-            PushChat(speaker.actor, message);
+            PushChat(speaker.actor, message, CalloutSpeed);
 
             if (Diagnostic.Value)
             {
@@ -471,7 +472,7 @@ namespace MissionGunner
             }
 
             LastCallout[key] = Time.time;
-            PushChat(leader.actor, message);
+            PushChat(leader.actor, message, OrderSpeed);
 
             if (Diagnostic.Value)
             {
@@ -481,13 +482,15 @@ namespace MissionGunner
 
         /// <summary>
         /// Adds a line spoken by an actor. Like the game's own bot chat, only the name is coloured,
-        /// in the speaker's team colour; the role stays in the diagnostics log.
+        /// in the speaker's team colour; the role stays in the diagnostics log. The line is also
+        /// spoken in the speaker's voice, at <paramref name="speed"/>.
         /// </summary>
-        private static void PushChat(Actor speaker, string message)
+        private static void PushChat(Actor speaker, string message, float speed)
         {
             string name = speaker != null && !string.IsNullOrEmpty(speaker.name) ? speaker.name : "Squadmate";
             int team = speaker != null ? speaker.team : -1;
             PushChat(name, HudStyle.TeamColor(team), message);
+            Speak(speaker, message, speed);
         }
 
         private static void PushChat(string speaker, Color speakerColor, string message)
