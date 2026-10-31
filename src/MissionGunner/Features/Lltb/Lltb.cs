@@ -43,11 +43,13 @@ namespace MissionGunner
             Rifleman
         }
 
+        /// <summary>One chat line, drawn the way Ravenfield draws bot chat: "Name: message".</summary>
         private sealed class ChatLine
         {
-            internal string Text;
+            internal string Speaker;
+            internal Color SpeakerColor;
+            internal string Message;
             internal float Time;
-            internal Color Color;
         }
 
         private const int MaxChatLines = 10;
@@ -56,15 +58,11 @@ namespace MissionGunner
         // Layout is shared by the radio and the squad bar so the two always line up.
         private const float ChatWidth = 720f;
         private const float ChatBottomMargin = 120f;
-        private const float ChatLineHeight = 20f;
-        private const float ChatHeaderHeight = 20f;
-        private const float ChatPadding = 8f;
-        private const float SquadBarHeight = 24f;
-        private const float SquadBarGap = 4f;
-
-        private static readonly Color CalloutColor = new Color(1f, 0.86f, 0.48f, 1f);
-        private static readonly Color SystemColor = new Color(0.62f, 1f, 0.72f, 1f);
-        private static readonly Color OrderColor = new Color(0.6f, 0.82f, 1f, 1f);
+        private const float ChatLineHeight = 21f;
+        private const float ChatFontSize = 17f;
+        private const float ChatFadeSeconds = 1f;
+        private const float SquadBarHeight = 22f;
+        private const float SquadBarGap = 6f;
 
         private static readonly Dictionary<int, SquadRole> Roles = new Dictionary<int, SquadRole>();
         private static readonly Dictionary<string, float> LastCallout = new Dictionary<string, float>();
@@ -108,7 +106,6 @@ namespace MissionGunner
         private static GUIStyle _deployStyle;
         private static GUIStyle _statusStyle;
         private static GUIStyle _chatStyle;
-        private static GUIStyle _chatHeaderStyle;
         private static float _styleScale = -1f;
 
         internal static void Reset()

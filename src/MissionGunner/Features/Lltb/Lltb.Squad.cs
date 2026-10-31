@@ -188,10 +188,9 @@ namespace MissionGunner
             if (_active && !_announced)
             {
                 _announced = true;
-                PushChat("SQUAD",
+                PushChat("Squad", HudStyle.TeamColor(player.team),
                          "Long Live The Brotherhood: " + squad.members.Count + "-man fire team formed. " +
-                         "You are " + RoleName(playerRole) + ".",
-                         SystemColor);
+                         "You are " + RoleName(playerRole) + ".");
             }
 
             if (rally && changed)

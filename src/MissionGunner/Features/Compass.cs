@@ -143,14 +143,14 @@ namespace MissionGunner
 
             var strip = new Rect(x, y, width, height);
 
-            // No backing plate: the strip is drawn straight over the world so it does not box in
-            // the view. The labels carry a dark shadow instead so they stay legible on bright sky.
-            DrawCentreMarker(strip, scale);
+            // No backing plate: the strip is drawn straight over the world, like the rest of the
+            // game's HUD. Ticks and labels carry a black outline so they stay legible on bright sky.
             DrawTicks(strip, actor, scale);
+            DrawCentreMarker(strip, scale);
 
-            LabelWithShadow(new Rect(x, y + 38f * scale, width, 20f * scale),
-                            (Mathf.RoundToInt(Heading(actor)) % 360) + "\u00B0",
-                            _degreeStyle);
+            HudStyle.Text(new Rect(x, y + 38f * scale, width, 20f * scale),
+                          (Mathf.RoundToInt(Heading(actor)) % 360) + "\u00B0",
+                          _degreeStyle, Color.white, HudStyle.Outline(scale));
         }
 
         private static void DrawTicks(Rect strip, Actor actor, float scale)
@@ -162,7 +162,7 @@ namespace MissionGunner
             int start = Mathf.FloorToInt(heading - 60f);
             int end = Mathf.CeilToInt(heading + 60f);
 
-            var previous = GUI.color;
+            float outline = HudStyle.Outline(scale);
 
             for (int degrees = start; degrees <= end; degrees++)
             {
@@ -183,70 +183,38 @@ namespace MissionGunner
                 float tickHeight = (cardinal ? 20f : (major ? 15f : (medium ? 10f : 6f))) * scale;
                 float tickWidth = (cardinal ? 3f : (major ? 2.25f : (medium ? 1.5f : 1.1f))) * scale;
 
-                GUI.color = new Color(1f, 1f, 1f,
-                                      cardinal ? 0.95f : (major ? 0.82f : (medium ? 0.6f : 0.34f)));
-                GUI.DrawTexture(new Rect(px - tickWidth * 0.5f, strip.y, tickWidth, tickHeight),
-                                Texture2D.whiteTexture);
+                // Minor ticks only get the one-pixel border; a full outline on every degree would
+                // turn the strip into a black band.
+                HudStyle.Bar(new Rect(px - tickWidth * 0.5f, strip.y, tickWidth, tickHeight),
+                             new Color(1f, 1f, 1f,
+                                       cardinal ? 1f : (major ? 0.9f : (medium ? 0.7f : 0.45f))),
+                             medium ? outline : 1f);
 
                 if (label)
                 {
-                    LabelWithShadow(new Rect(px - 24f * scale, strip.y + 21f * scale, 48f * scale,
-                                             14f * scale),
-                                    Cardinal(degrees), _cardinalStyle);
+                    HudStyle.Text(new Rect(px - 24f * scale, strip.y + 21f * scale, 48f * scale,
+                                           16f * scale),
+                                  Cardinal(degrees), _cardinalStyle, Color.white, outline);
                 }
             }
-
-            GUI.color = previous;
         }
 
         private static void DrawCentreMarker(Rect strip, float scale)
         {
-            var previous = GUI.color;
-            GUI.color = new Color(1f, 0.32f, 0.22f, 0.95f);
-            GUI.DrawTexture(new Rect(strip.center.x - 1.5f * scale, strip.y, 3f * scale, 22f * scale),
-                            Texture2D.whiteTexture);
-            GUI.color = previous;
-        }
-
-        /// <summary>
-        /// Draws a label with a one-pixel black shadow. Without a backing plate this is what keeps
-        /// the white numbers readable against a bright sky.
-        /// </summary>
-        private static void LabelWithShadow(Rect rect, string text, GUIStyle style)
-        {
-            var previous = GUI.color;
-
-            GUI.color = new Color(0f, 0f, 0f, 0.7f);
-            GUI.Label(new Rect(rect.x + 1f, rect.y + 1f, rect.width, rect.height), text, style);
-
-            GUI.color = previous;
-            GUI.Label(rect, text, style);
+            HudStyle.Bar(new Rect(strip.center.x - 1.5f * scale, strip.y, 3f * scale, 22f * scale),
+                         new Color(1f, 0.32f, 0.22f, 1f), HudStyle.Outline(scale));
         }
 
         private static void EnsureStyles(float scale)
         {
-            if (Mathf.Abs(scale - _styleScale) < 0.01f && _degreeStyle != null)
+            if (Mathf.Abs(scale - _styleScale) < 0.01f && HudStyle.IsCurrent(_degreeStyle))
             {
                 return;
             }
 
             _styleScale = scale;
-
-            _degreeStyle = new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleCenter,
-                fontStyle = FontStyle.Bold,
-                fontSize = Mathf.RoundToInt(19f * scale)
-            };
-            _degreeStyle.normal.textColor = Color.white;
-
-            _cardinalStyle = new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleCenter,
-                fontStyle = FontStyle.Bold,
-                fontSize = Mathf.RoundToInt(12f * scale)
-            };
-            _cardinalStyle.normal.textColor = new Color(1f, 0.92f, 0.65f, 1f);
+            _degreeStyle = HudStyle.Label(20f * scale, TextAnchor.MiddleCenter);
+            _cardinalStyle = HudStyle.Label(14f * scale, TextAnchor.MiddleCenter);
         }
     }
 }

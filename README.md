@@ -233,8 +233,8 @@ runs is therefore the stance the actor fell in, so the fix is to put it back the
 ## Feature 6 - compass
 
 A bearing strip sits at the top centre of the screen and follows the facing of one actor. It has no
-backing plate: the ticks and labels are drawn straight over the world, with a dark shadow behind the
-text so it stays legible against a bright sky.
+backing plate: the ticks and labels are drawn straight over the world in the game's HUD font, with a
+black outline so they stay legible against a bright sky.
 
 It is deliberately **actor-driven, not camera-driven**. `Compass.Track(actor)` points it at any
 actor, and the strip reads the tracked actor controller's `FacingDirection()`; with no actor set it
@@ -325,8 +325,13 @@ logic would immediately walk everyone back into formation. Set `Rally seconds` t
 The chat box is visible while the player has a squad. Only AI squadmates use it; the player has no
 callout input.
 
-When an AI leads the squad (the player is not the Team Leader), the leader also says its commands, in
-blue. `Squad.AssignOrder`, `Squad.EnterVehicle` and `Squad.ExitVehicle` are postfixed:
+It is drawn like Ravenfield's own bot chat: no panel, one `Name: message` line per entry, the name
+in the speaker's team colour and the message in white, both with a black outline. Lines fade out over
+their last second. The font is borrowed from the game's HUD (`IngameUI.overlayText`), and
+`HudStyle.cs` holds this look for every overlay in the mod.
+
+When an AI leads the squad (the player is not the Team Leader), the leader also says its commands.
+`Squad.AssignOrder`, `Squad.EnterVehicle` and `Squad.ExitVehicle` are postfixed:
 
 > Move out! We're taking ALPHA, bearing 280 about 300 meters!
 >
@@ -351,7 +356,7 @@ reporting actor, so an enemy squad of six produces one callout. A group that the
 is never reported twice; after contact is lost and the cooldown expires it may be reported again.
 
 The chat box clears the moment the player dies, so the next deployment starts empty. The squad bar
-is the same width as the radio and sits directly on top of it, bottom-left of the screen.
+(`FIRE TEAM 3/4 - RIFLEMAN - LEADER: STORK`) sits directly on top of it, bottom-left of the screen.
 
 ### Settings
 
@@ -372,6 +377,7 @@ src\MissionGunner\
   Plugin.cs                         entry point: config binding, Harmony, scene hooks, feature 1
   Patches.cs                        every Harmony patch, each forwarding to its feature
   HudRunner.cs                      per-frame driver for the overlays
+  HudStyle.cs                       shared Ravenfield-style look: game font, outlines, team colours
   Features\
     Vegetation.cs                   feature 1 - terrain settings and the re-apply runner
     Concealment.cs                  feature 2

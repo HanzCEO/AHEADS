@@ -39,21 +39,15 @@ namespace MissionGunner
                 return;
             }
 
-            float width = 380f * scale;
-            float height = 28f * scale;
-            float y = (Compass.Enabled.Value ? 68f : 12f) * scale;
-            var rect = new Rect((Screen.width - width) * 0.5f, y, width, height);
-
-            var previous = GUI.color;
-            GUI.color = new Color(0f, 0f, 0f, 0.55f);
-            GUI.DrawTexture(rect, Texture2D.whiteTexture);
-            GUI.color = previous;
+            // Centred under the compass, like the game's own overlay text ("BLUE CAPTURED ...").
+            float y = (Compass.Enabled.Value ? 76f : 16f) * scale;
+            var rect = new Rect(0f, y, Screen.width, 30f * scale);
 
             string text = _deployHave >= _deployNeed
-                ? "DEPLOYING SQUAD..."
-                : "WAITING FOR SQUAD  " + _deployHave + "/" + _deployNeed;
+                ? "DEPLOYING SQUAD"
+                : "WAITING FOR SQUAD " + _deployHave + "/" + _deployNeed;
 
-            GUI.Label(rect, text, _deployStyle);
+            HudStyle.Text(rect, text, _deployStyle, Color.white, HudStyle.Outline(scale));
         }
 
         private static void DrawSquadStatus(float scale, int lines)
@@ -70,25 +64,19 @@ namespace MissionGunner
                 return;
             }
 
-            // Same width as the radio, stacked directly on top of it. When the radio is empty the
-            // bar sits where the radio would have started, so it never jumps across the screen.
-            float width = ChatWidth * scale;
+            // Stacked directly on top of the radio. When the radio is empty the bar sits where the
+            // radio would have started, so it never jumps across the screen.
             float height = SquadBarHeight * scale;
             float bottom = Screen.height - ChatBottomMargin * scale;
             float chatTop = lines > 0 ? bottom - ChatHeight(scale, lines) : bottom;
-            var rect = new Rect(16f * scale, chatTop - SquadBarGap * scale - height, width, height);
+            var rect = new Rect(16f * scale, chatTop - SquadBarGap * scale - height, ChatWidth * scale, height);
 
-            var previous = GUI.color;
-            GUI.color = new Color(0f, 0f, 0f, 0.5f);
-            GUI.DrawTexture(rect, Texture2D.whiteTexture);
-            GUI.color = previous;
+            // Upper case with dashes, in the game's own "SQUAD - FOLLOW" style.
+            string text = "FIRE TEAM " + squad.members.Count + "/" + Mathf.Clamp(SquadSize.Value, 2, 8) +
+                          " - " + RoleName(_playerRole).ToUpperInvariant() +
+                          " - LEADER: " + LeaderName(squad).ToUpperInvariant();
 
-            string text = "SQUAD " + squad.members.Count + "/" +
-                          Mathf.Clamp(SquadSize.Value, 2, 8) +
-                          "  |  ROLE: " + RoleName(_playerRole) +
-                          "  |  LEADER: " + LeaderName(squad);
-
-            GUI.Label(rect, text, _statusStyle);
+            HudStyle.Text(rect, text, _statusStyle, Color.white, HudStyle.Outline(scale));
         }
 
         private static int ChatLineCount()
@@ -109,9 +97,14 @@ namespace MissionGunner
 
         private static float ChatHeight(float scale, int lines)
         {
-            return (ChatHeaderHeight + lines * ChatLineHeight + ChatPadding * 2f) * scale;
+            return lines * ChatLineHeight * scale;
         }
 
+        /// <summary>
+        /// The radio, drawn like Ravenfield's own bot chat: no panel, one "Name: message" line per
+        /// entry with the name in the speaker's team colour, the message in white, and a black
+        /// outline on both. Lines fade out over their last second instead of vanishing.
+        /// </summary>
         private static void DrawChat(float scale, int lines)
         {
             if (lines <= 0)
@@ -120,80 +113,41 @@ namespace MissionGunner
             }
 
             int start = Lines.Count - lines;
-
-            float width = ChatWidth * scale;
             float lineHeight = ChatLineHeight * scale;
-            float headerHeight = ChatHeaderHeight * scale;
-            float padding = ChatPadding * scale;
-            float height = ChatHeight(scale, lines);
-
-            var box = new Rect(16f * scale, Screen.height - height - ChatBottomMargin * scale,
-                               width, height);
-
-            var previous = GUI.color;
-            GUI.color = new Color(0f, 0f, 0f, 0.58f);
-            GUI.DrawTexture(box, Texture2D.whiteTexture);
-            GUI.color = previous;
-
-            GUI.Label(new Rect(box.x + padding, box.y + padding, box.width - padding * 2f,
-                               headerHeight),
-                      "SQUAD NET", _chatHeaderStyle);
+            float outline = HudStyle.Outline(scale);
+            float x = 16f * scale;
+            float top = Screen.height - ChatBottomMargin * scale - ChatHeight(scale, lines);
 
             for (int i = 0; i < lines; i++)
             {
                 var line = Lines[start + i];
+                float age = Time.time - line.Time;
+                float alpha = Mathf.Clamp01((ChatDuration.Value - age) / ChatFadeSeconds);
+                float y = top + i * lineHeight;
 
-                GUI.color = line.Color;
-                GUI.Label(new Rect(box.x + padding,
-                                   box.y + padding + headerHeight + i * lineHeight,
-                                   box.width - padding * 2f, lineHeight),
-                          line.Text, _chatStyle);
+                string name = line.Speaker + ": ";
+                float nameWidth = _chatStyle.CalcSize(new GUIContent(name)).x;
+
+                var nameColor = line.SpeakerColor;
+                nameColor.a = alpha;
+
+                HudStyle.Text(new Rect(x, y, nameWidth, lineHeight), name, _chatStyle, nameColor, outline);
+                HudStyle.Text(new Rect(x + nameWidth, y, ChatWidth * scale - nameWidth, lineHeight),
+                              line.Message, _chatStyle, new Color(1f, 1f, 1f, alpha), outline);
             }
-
-            GUI.color = previous;
         }
 
         private static void EnsureStyles(float scale)
         {
-            if (Mathf.Abs(scale - _styleScale) < 0.01f && _deployStyle != null)
+            if (Mathf.Abs(scale - _styleScale) < 0.01f && HudStyle.IsCurrent(_chatStyle))
             {
                 return;
             }
 
             _styleScale = scale;
-
-            _deployStyle = new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleCenter,
-                fontStyle = FontStyle.Bold,
-                fontSize = Mathf.RoundToInt(14f * scale)
-            };
-            _deployStyle.normal.textColor = new Color(1f, 0.92f, 0.65f, 1f);
-
-            _statusStyle = new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleCenter,
-                fontStyle = FontStyle.Bold,
-                fontSize = Mathf.RoundToInt(13f * scale)
-            };
-            _statusStyle.normal.textColor = new Color(0.82f, 0.94f, 1f, 1f);
-
-            _chatStyle = new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleLeft,
-                fontSize = Mathf.RoundToInt(13f * scale),
-                wordWrap = false,
-                clipping = TextClipping.Clip
-            };
-            _chatStyle.normal.textColor = Color.white;
-
-            _chatHeaderStyle = new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleLeft,
-                fontStyle = FontStyle.Bold,
-                fontSize = Mathf.RoundToInt(12f * scale)
-            };
-            _chatHeaderStyle.normal.textColor = new Color(0.55f, 1f, 0.65f, 1f);
+            _deployStyle = HudStyle.Label(22f * scale, TextAnchor.MiddleCenter);
+            _statusStyle = HudStyle.Label(16f * scale, TextAnchor.MiddleLeft);
+            _chatStyle = HudStyle.Label(ChatFontSize * scale, TextAnchor.MiddleLeft);
         }
     }
 }

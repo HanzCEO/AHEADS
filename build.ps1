@@ -60,7 +60,7 @@ $References = @(
     'mscorlib.dll', 'netstandard.dll', 'System.dll', 'System.Core.dll',
     'Assembly-CSharp.dll', 'AstarPathfindingProject.dll', 'UnityEngine.dll', 'UnityEngine.CoreModule.dll', 'UnityEngine.TerrainModule.dll',
     'UnityEngine.PhysicsModule.dll', 'UnityEngine.AnimationModule.dll', 'UnityEngine.IMGUIModule.dll',
-    'UnityEngine.TextRenderingModule.dll'
+    'UnityEngine.TextRenderingModule.dll', 'UnityEngine.UI.dll'
 )
 
 $CscArgs = @('/nologo', '/noconfig', '/target:library', '/nostdlib+', '/warn:4', "/out:$Dll")
