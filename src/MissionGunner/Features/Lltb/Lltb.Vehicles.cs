@@ -25,6 +25,44 @@ namespace MissionGunner
         private const float MountGiveUp = 45f;
         private const float RefuseAfterGiveUp = 60f;
 
+        // Vehicle calls, each in several wordings. Placeholders: the vehicle name, the bearing and
+        // range phrase from WhereFromPlayer.
+        private static readonly PhraseSet MountNow = new PhraseSet(
+            "Mount up!",
+            "Everybody in!",
+            "Load up, we're moving!");
+
+        private static readonly PhraseSet MountPrompt = new PhraseSet(
+            "Mount up, get in the {0}{1}!",
+            "Get in the {0}{1}, let's go!",
+            "We're on the {0}{1}, mount up!",
+            "Come on, the {0}{1}, mount up!");
+
+        private static readonly PhraseSet MountWait = new PhraseSet(
+            "Waiting on you, the {0}{1}!",
+            "We're holding for you, {0}{1}!",
+            "Still waiting on you, {0}{1}!");
+
+        private static readonly PhraseSet MountAbandon = new PhraseSet(
+            "Forget the {0}, we move on foot!",
+            "Leave the {0}, we walk!",
+            "The {0} is not happening, on foot!");
+
+        private static readonly PhraseSet NoRoom = new PhraseSet(
+            "No room for all of us, we go on foot!",
+            "Not enough seats, we walk!",
+            "We don't all fit, on foot!");
+
+        private static readonly PhraseSet PlayerDismounted = new PhraseSet(
+            "Everybody out, we move on foot!",
+            "Off the vehicle, we go on foot!",
+            "Dismount, we're walking!");
+
+        private static readonly PhraseSet ExitVehicle = new PhraseSet(
+            "Dismount! Everybody out!",
+            "Everybody out!",
+            "Off the vehicle, go!");
+
         private static Vehicle _mountVehicle;
         private static float _mountSince;
         private static float _mountReminded;
@@ -93,9 +131,9 @@ namespace MissionGunner
                 var leader = SpeakingLeader(squad);
                 if (leader != null)
                 {
-                    SayAsLeader(leader, PlayerAboard(vehicle)
-                        ? "Mount up!"
-                        : "Mount up, get in the " + vehicle.name + WhereFromPlayer(vehicle.transform.position) + "!");
+                    SayAsLeader(leader, "mount:" + vehicle.GetInstanceID(), PlayerAboard(vehicle)
+                        ? MountNow.Pick()
+                        : MountPrompt.Format(vehicle.name, WhereFromPlayer(vehicle.transform.position)));
                 }
             }
 
@@ -142,7 +180,7 @@ namespace MissionGunner
                 _onFootPending = false;
                 if (vehicle != null)
                 {
-                    GoOnFoot(squad, vehicle, "No room for all of us, we go on foot!");
+                    GoOnFoot(squad, vehicle, NoRoom.Pick());
                 }
 
                 return;
@@ -165,7 +203,7 @@ namespace MissionGunner
             {
                 // The player got out of the team's vehicle: the team goes with them.
                 _playerWasAboard = false;
-                GoOnFoot(squad, vehicle, "Everybody out, we move on foot!");
+                GoOnFoot(squad, vehicle, PlayerDismounted.Pick());
                 return;
             }
 
@@ -179,15 +217,15 @@ namespace MissionGunner
             float waited = Time.time - _mountSince;
             if (waited >= MountGiveUp)
             {
-                GoOnFoot(squad, vehicle, "Forget the " + vehicle.name + ", we move on foot!");
+                GoOnFoot(squad, vehicle, MountAbandon.Format(vehicle.name));
                 return;
             }
 
             if (Time.time - _mountReminded >= MountReminder && leader != null)
             {
                 _mountReminded = Time.time;
-                SayAsLeader(leader, "Waiting on you, the " + vehicle.name +
-                                    WhereFromPlayer(vehicle.transform.position) + "!");
+                SayAsLeader(leader, "remind:" + vehicle.GetInstanceID(),
+                            MountWait.Format(vehicle.name, WhereFromPlayer(vehicle.transform.position)));
             }
         }
 
@@ -212,7 +250,7 @@ namespace MissionGunner
             var leader = SpeakingLeader(squad);
             if (leader != null)
             {
-                SayAsLeader(leader, message);
+                SayAsLeader(leader, "onfoot:" + vehicle.GetInstanceID(), message);
             }
         }
 

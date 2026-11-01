@@ -20,9 +20,20 @@ namespace MissionGunner
     ///   * Objectives. A platoon squad near an objective says when the team takes it or loses it.
     ///   * Movement. A platoon squad given a new attack or defend order says where it is going.
     ///
-    /// One leader talks at a time on the net, with <see cref="NetGap"/> between transmissions; a
-    /// line that waits longer than <see cref="NetStale"/> is dropped. Lines go through the squad
-    /// chat box and voices of feature 7, so this needs Long Live The Brotherhood.
+    /// A net that says everything is a net nobody listens to, so the traffic is kept to what the
+    /// platoon does not already know:
+    ///   * A contact another platoon squad has just called in - within <see cref="SameFight"/> of
+    ///     it, and <see cref="FightMemory"/> seconds ago - is the same fight and stays unsaid. Five
+    ///     squads in one firefight report it once.
+    ///   * Contacts cut in; objectives and moves are chatter. They wait while a contact is queued,
+    ///     are dropped when the net is full (<see cref="MaxPending"/>), and each point and each
+    ///     squad is only talked about every so often.
+    ///   * One leader talks at a time, <see cref="NetGap"/> apart; a line that waits longer than
+    ///     <see cref="NetStale"/> is dropped as old news.
+    ///
+    /// Every line has several wordings (<see cref="PhraseSet"/>), so the net does not say the same
+    /// sentence all match. Lines go through the squad chat box and voices of feature 7, so this
+    /// needs Long Live The Brotherhood.
     /// </summary>
     internal static class Platoon
     {
@@ -38,31 +49,133 @@ namespace MissionGunner
         internal static ConfigEntry<KeyboardShortcut> SupportKey;
         internal static ConfigEntry<bool> Diagnostic;
 
-        private const float NetGap = 3f;
-        private const float NetStale = 8f;
-        private const float ContactQuiet = 20f;     // no contact this long makes the next one news
-        private const float ContactCooldown = 45f;  // per squad
-        private const float OrderCooldown = 60f;    // per squad
+        private const float NetGap = 4f;
+        private const float NetStale = 6f;
+        private const int MaxPending = 3;
+        private const float ContactQuiet = 20f;      // no contact this long makes the next one news
+        private const float ContactCooldown = 45f;   // per squad
+        private const float SameFight = 60f;         // another squad's report this close is the same fight
+        private const float FightMemory = 25f;       // how long that report keeps the net quiet
+        private const float OrderCooldown = 60f;     // per squad
+        private const float ObjectiveCooldown = 30f; // per point
         private const float LandmarkRange = 250f;
         private const float AtLandmark = 40f;
-        private const float ObjectiveRange = 150f;  // a squad this close to a point reports it
+        private const float ObjectiveRange = 150f;   // a squad this close to a point reports it
         private const float SupportCooldown = 10f;
         private const float MarkRange = 1000f;
+
+        /// <summary>How much the net wants a line: contacts cut in, objectives and moves wait.</summary>
+        private enum Urgency
+        {
+            Movement,
+            Objective,
+            Contact
+        }
 
         private sealed class Transmission
         {
             internal Squad Squad;
             internal string Text;
+            internal Urgency Urgency;
             internal bool Stressed;
             internal float At;
         }
 
+        /// <summary>A contact a platoon squad has already called in.</summary>
+        private sealed class ContactNote
+        {
+            internal Vector3 Position;
+            internal float At;
+        }
+
+        // Several ways of saying each report, so a long fight does not repeat one sentence.
+        // Placeholders: the squad's number, then where it is.
+        private static readonly PhraseSet ContactLine = new PhraseSet(
+            "Squad {0}, contact, {1}!",
+            "Squad {0}, we have contact {1}!",
+            "Squad {0}, enemy {1}, engaging!",
+            "Squad {0}, targets {1}!",
+            "Squad {0} in contact {1}!");
+
+        private static readonly PhraseSet FireContactLine = new PhraseSet(
+            "Squad {0}, taking fire, {1}!",
+            "Squad {0}, we're taking fire {1}!",
+            "Squad {0}, receiving fire {1}!",
+            "Squad {0}, under fire {1}!");
+
+        private static readonly PhraseSet VehicleContactLine = new PhraseSet(
+            "Squad {0}, enemy vehicle {1}!",
+            "Squad {0}, armour {1}!",
+            "Squad {0}, vehicle contact {1}!",
+            "Squad {0}, we've got armour {1}!");
+
+        private static readonly PhraseSet SecureLine = new PhraseSet(
+            "Squad {0}, {1} is secure.",
+            "Squad {0}, we've taken {1}.",
+            "Squad {0}, {1} is ours.",
+            "Squad {0}, {1} secured, consolidating.");
+
+        private static readonly PhraseSet LostLine = new PhraseSet(
+            "Squad {0}, we've lost {1}!",
+            "Squad {0}, {1} is gone, enemy has it!",
+            "Squad {0}, falling back from {1}!",
+            "Squad {0}, {1} is lost!");
+
+        private static readonly PhraseSet AttackMove = new PhraseSet(
+            "Squad {0}, moving on {1}.",
+            "Squad {0}, pushing to {1}.",
+            "Squad {0}, advancing on {1}.",
+            "Squad {0}, we're on {1}.");
+
+        private static readonly PhraseSet DefendMove = new PhraseSet(
+            "Squad {0}, holding {1}.",
+            "Squad {0}, setting up at {1}.",
+            "Squad {0}, digging in at {1}.",
+            "Squad {0}, we've got {1}.");
+
+        private static readonly PhraseSet PinnedLine = new PhraseSet(
+            "Squad {0}, pinned down, enemy {1}, requesting support!",
+            "Squad {0}, we're pinned {1}, need support!",
+            "Squad {0}, taking fire {1}, request support!",
+            "Squad {0}, pinned {1}, can anyone flank?");
+
+        private static readonly PhraseSet FlankAnswer = new PhraseSet(
+            "Squad {0}, copy, flanking from the {1}.",
+            "Squad {0}, wilco, going round the {1}.",
+            "Squad {0}, roger, flanking {1}.",
+            "Squad {0}, on it, hitting them from the {1}.");
+
+        private static readonly PhraseSet SupportCall = new PhraseSet(
+            "Platoon, Squad {0}, requesting support at bearing {1}, {2} meters.",
+            "Platoon, Squad {0}, need support, bearing {1}, {2} meters.",
+            "Platoon, Squad {0}, we need help at bearing {1}, {2} meters.",
+            "All platoon elements, Squad {0}, support at bearing {1}, {2} meters.");
+
+        private static readonly PhraseSet SupportAnswer = new PhraseSet(
+            "Squad {0}, copy, moving to support, flanking from the {1}.",
+            "Squad {0}, wilco, moving to your support, coming from the {1}.",
+            "Squad {0}, roger, on the way, flanking {1}.",
+            "Squad {0}, copy that, moving to support from the {1}.");
+
+        private static readonly PhraseSet SupportRefused = new PhraseSet(
+            "Squad {0}, negative, we're committed.",
+            "Squad {0}, negative, we're already tasked.",
+            "Squad {0}, can't, we're committed here.",
+            "Squad {0}, negative, we're not free.");
+
+        private static readonly PhraseSet NoSupport = new PhraseSet(
+            "No platoon squads in range.",
+            "No answer on the platoon net.",
+            "Nobody free on the net.");
+
         private static readonly List<Transmission> Net = new List<Transmission>();
+        private static readonly List<ContactNote> RecentContacts = new List<ContactNote>();
         private static readonly Dictionary<Squad, float> InContact = new Dictionary<Squad, float>();
         private static readonly Dictionary<Squad, float> ContactReported = new Dictionary<Squad, float>();
         private static readonly Dictionary<Squad, float> OrderReported = new Dictionary<Squad, float>();
         private static readonly Dictionary<Squad, string> OrderKey = new Dictionary<Squad, string>();
         private static readonly Dictionary<SpawnPoint, int> Owner = new Dictionary<SpawnPoint, int>();
+        private static readonly Dictionary<SpawnPoint, float> OwnerReported = new Dictionary<SpawnPoint, float>();
         private static readonly string[] Directions =
         {
             "north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"
@@ -75,11 +188,13 @@ namespace MissionGunner
         internal static void Reset()
         {
             Net.Clear();
+            RecentContacts.Clear();
             InContact.Clear();
             ContactReported.Clear();
             OrderReported.Clear();
             OrderKey.Clear();
             Owner.Clear();
+            OwnerReported.Clear();
             _nextTick = 0f;
             _netFree = 0f;
             _supportReady = 0f;
@@ -184,11 +299,22 @@ namespace MissionGunner
                 }
 
                 ContactReported[squad] = now;
-                string what = enemy.IsSeated() ? "enemy vehicle" : "contact";
-                string text = squad.IsTakingFire()
-                    ? "Squad " + squad.number + ", taking fire, " + what + " " + Where(enemy.Position(), squad) + "!"
-                    : "Squad " + squad.number + ", " + what + " " + Where(enemy.Position(), squad) + "!";
-                Queue(squad, text, true, false);
+
+                // Another platoon squad called in this fight a moment ago: the net does not need it
+                // twice, and five squads in one firefight must not read as five separate fights.
+                if (RecentlyReported(enemy.Position(), now))
+                {
+                    continue;
+                }
+
+                RememberContact(enemy.Position(), now);
+                string where = Where(enemy.Position(), squad);
+                string text = enemy.IsSeated()
+                    ? VehicleContactLine.Format(squad.number, where)
+                    : squad.IsTakingFire()
+                        ? FireContactLine.Format(squad.number, where)
+                        : ContactLine.Format(squad.number, where);
+                Queue(squad, text, Urgency.Contact, true, false);
             }
         }
 
@@ -223,12 +349,21 @@ namespace MissionGunner
                     continue;
                 }
 
+                // A point that changes hands twice in a minute is not news twice.
+                float reported;
+                if (OwnerReported.TryGetValue(point, out reported) && Time.time - reported < ObjectiveCooldown)
+                {
+                    continue;
+                }
+
                 var squad = NearestPlatoonSquad(point.transform.position, ObjectiveRange);
                 if (squad != null)
                 {
-                    Queue(squad, taken
-                        ? "Squad " + squad.number + ", " + point.shortName + " is secure."
-                        : "Squad " + squad.number + ", we've lost " + point.shortName + "!", lost, false);
+                    OwnerReported[point] = Time.time;
+                    Queue(squad,
+                        taken ? SecureLine.Format(squad.number, point.shortName)
+                              : LostLine.Format(squad.number, point.shortName),
+                        Urgency.Objective, lost, false);
                 }
             }
         }
@@ -262,8 +397,8 @@ namespace MissionGunner
             OrderKey[squad] = key;
             OrderReported[squad] = Time.time;
             Queue(squad, order.type == Order.OrderType.Attack
-                ? "Squad " + squad.number + ", moving on " + target.shortName + "."
-                : "Squad " + squad.number + ", holding " + target.shortName + ".", false, false);
+                ? AttackMove.Format(squad.number, target.shortName)
+                : DefendMove.Format(squad.number, target.shortName), Urgency.Movement, false, false);
         }
 
         /// <summary>
@@ -277,10 +412,9 @@ namespace MissionGunner
                 return;
             }
 
-            Queue(pinned, "Squad " + pinned.number + ", pinned down, enemy " + Where(enemy, pinned) +
-                          ", requesting support!", true, false);
-            Queue(helper, "Squad " + helper.number + ", copy, flanking from the " + (fromLeft ? "left" : "right") +
-                          ".", false, false);
+            string side = fromLeft ? "left" : "right";
+            Queue(pinned, PinnedLine.Format(pinned.number, Where(enemy, pinned)), Urgency.Contact, true, false);
+            Queue(helper, FlankAnswer.Format(helper.number, side), Urgency.Contact, false, false);
         }
 
         // ------------------------------------------------------------------ the player asks for help
@@ -310,26 +444,26 @@ namespace MissionGunner
             Vector3 mark = hit.point;
             float distance = Vector3.Distance(player.Position(), mark);
             int bearing = Mathf.RoundToInt(Compass.BearingOf(player.Position(), mark)) % 360;
-            Lltb.PlayerChat("Platoon, Squad " + fps.playerSquad.number + ", requesting support at bearing " + bearing +
-                            ", " + Mathf.RoundToInt(distance / 10f) * 10 + " meters.");
+            Lltb.PlayerChat(SupportCall.Format(fps.playerSquad.number, bearing,
+                                               Mathf.RoundToInt(distance / 10f) * 10));
 
             bool fromLeft;
             var helper = Tactics.SendSupport(fps.playerSquad, mark, Range.Value, out fromLeft, InPlatoon);
             if (helper != null)
             {
-                Queue(helper, "Squad " + helper.number + ", copy, moving to support, flanking from the " +
-                              (fromLeft ? "left" : "right") + ".", false, true);
+                Queue(helper, SupportAnswer.Format(helper.number, fromLeft ? "left" : "right"),
+                      Urgency.Contact, false, true);
             }
             else
             {
                 var busy = NearestPlatoonSquad(player.Position(), Range.Value);
                 if (busy != null)
                 {
-                    Queue(busy, "Squad " + busy.number + ", negative, we're committed.", false, true);
+                    Queue(busy, SupportRefused.Format(busy.number), Urgency.Contact, false, true);
                 }
                 else
                 {
-                    Lltb.NetChat("No platoon squads in range.");
+                    Lltb.NetChat(NoSupport.Pick());
                 }
             }
 
@@ -344,9 +478,44 @@ namespace MissionGunner
 
         // ------------------------------------------------------------------ the net
 
-        private static void Queue(Squad squad, string text, bool stressed, bool first)
+        /// <summary>
+        /// Adds a line to the net. Contacts are the only traffic that cuts in: while one is waiting,
+        /// objectives and moves are not queued at all, and they are dropped first when the net is full.
+        /// </summary>
+        private static void Queue(Squad squad, string text, Urgency urgency, bool stressed, bool first)
         {
-            var transmission = new Transmission { Squad = squad, Text = text, Stressed = stressed, At = Time.time };
+            if (urgency != Urgency.Contact)
+            {
+                if (HasPending(Urgency.Contact))
+                {
+                    return; // a fight in progress is what the platoon is listening for
+                }
+
+                if (Net.Count >= MaxPending)
+                {
+                    return; // the net is already saying more than anyone can take in
+                }
+            }
+            else if (Net.Count >= MaxPending)
+            {
+                int drop = LeastUrgent();
+                if (drop < 0)
+                {
+                    return;
+                }
+
+                Net.RemoveAt(drop);
+            }
+
+            var transmission = new Transmission
+            {
+                Squad = squad,
+                Text = text,
+                Urgency = urgency,
+                Stressed = stressed,
+                At = Time.time
+            };
+
             if (first)
             {
                 Net.Insert(0, transmission);
@@ -355,6 +524,33 @@ namespace MissionGunner
             {
                 Net.Add(transmission);
             }
+        }
+
+        private static bool HasPending(Urgency urgency)
+        {
+            for (int i = 0; i < Net.Count; i++)
+            {
+                if (Net[i].Urgency == urgency)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>The last queued line that is not a contact, or -1 when the net is all contacts.</summary>
+        private static int LeastUrgent()
+        {
+            for (int i = Net.Count - 1; i >= 0; i--)
+            {
+                if (Net[i].Urgency != Urgency.Contact)
+                {
+                    return i;
+                }
+            }
+
+            return -1;
         }
 
         /// <summary>One transmission at a time; stale ones and those of squads gone quiet are dropped.</summary>
@@ -378,6 +574,33 @@ namespace MissionGunner
                     MissionGunnerPlugin.Log.LogInfo("platoon: " + leader.actor.name + ": " + next.Text);
                 }
             }
+        }
+
+        // ------------------------------------------------------------------ what the net already knows
+
+        /// <summary>Whether a platoon squad has called in a contact this close recently.</summary>
+        private static bool RecentlyReported(Vector3 position, float now)
+        {
+            for (int i = RecentContacts.Count - 1; i >= 0; i--)
+            {
+                if (now - RecentContacts[i].At > FightMemory)
+                {
+                    RecentContacts.RemoveAt(i);
+                    continue;
+                }
+
+                if (Vector3.Distance(RecentContacts[i].Position, position) <= SameFight)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static void RememberContact(Vector3 position, float now)
+        {
+            RecentContacts.Add(new ContactNote { Position = position, At = now });
         }
 
         // ------------------------------------------------------------------ words

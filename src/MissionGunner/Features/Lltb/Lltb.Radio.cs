@@ -5,6 +5,82 @@ namespace MissionGunner
 {
     internal static partial class Lltb
     {
+        // Orders and the answers to them, each in several wordings so the leader does not say the
+        // same sentence every time. Placeholders are filled in by PhraseSet.Format.
+        private static readonly PhraseSet AttackOrder = new PhraseSet(
+            "Move out! We're taking {0}",
+            "Let's go, we're on {0}",
+            "Push to {0}, on me",
+            "We're taking {0}, move out");
+
+        private static readonly PhraseSet AttackNoTarget = new PhraseSet(
+            "Move out! We're going in",
+            "Let's go, we're pushing in",
+            "On me, we're taking it to them");
+
+        private static readonly PhraseSet DefendOrder = new PhraseSet(
+            "Dig in, we're holding {0}",
+            "Set up on {0}, this is our line",
+            "Take cover, we're holding {0}",
+            "We hold {0}, dig in");
+
+        private static readonly PhraseSet DefendNoTarget = new PhraseSet(
+            "Dig in, we hold here",
+            "Set up here, this is our line",
+            "We hold this ground, dig in");
+
+        private static readonly PhraseSet MoveOrder = new PhraseSet(
+            "On me, moving to {0}",
+            "Follow me, we're going to {0}",
+            "We're moving out to {0}",
+            "On me, we push to {0}");
+
+        private static readonly PhraseSet MoveNoTarget = new PhraseSet(
+            "On me, we're moving",
+            "Follow me, we're moving out",
+            "Let's go, on me");
+
+        private static readonly PhraseSet PatrolBaseOrder = new PhraseSet(
+            "Patrolling around {0}",
+            "We'll walk a loop around {0}",
+            "Patrol pattern around {0}",
+            "Eyes open, patrolling {0}");
+
+        private static readonly PhraseSet PatrolBaseNoTarget = new PhraseSet(
+            "Patrolling the area",
+            "We'll walk a loop here",
+            "Patrol pattern, eyes open");
+
+        private static readonly PhraseSet RoamOrder = new PhraseSet(
+            "We're roaming. Eyes open",
+            "No fixed position, stay sharp",
+            "We're on patrol, watch your sectors",
+            "Free to roam, keep your eyes up");
+
+        private static readonly PhraseSet RepairOrder = new PhraseSet(
+            "Moving to patch up our vehicles",
+            "Let's get the vehicles fixed",
+            "Back to the vehicles, they need repairs",
+            "We're on vehicle repairs, cover us");
+
+        private static readonly PhraseSet PatrolRouteOrder = new PhraseSet(
+            "Patrolling the route. Stay tight",
+            "On the route, keep interval",
+            "Walking the patrol route, stay sharp",
+            "Patrol route, watch the flanks");
+
+        private static readonly PhraseSet FlankIncoming = new PhraseSet(
+            "Squad {0} here, flanking your contact from the {1}!",
+            "Squad {0}, we're coming round your {1}!",
+            "Squad {0}, flanking your contact, coming from the {1}!",
+            "Squad {0} on your {1}, pushing the flank!");
+
+        private static readonly PhraseSet FlankAway = new PhraseSet(
+            "Squad {0} is pinned, enemy bearing {1}. We flank {2}, on me!",
+            "Squad {0} needs help, enemy bearing {1}. Round the {2}, on me!",
+            "Squad {0} is pinned at bearing {1}. We take them from the {2}, move!",
+            "Squad {0} is in trouble, enemy bearing {1}. We go round the {2}, on me!");
+
         /// <summary>Polled from <see cref="HudRunner.Update"/>; callouts and chat expiry live here.</summary>
         internal static void Tick()
         {
@@ -293,25 +369,25 @@ namespace MissionGunner
             switch (order.type)
             {
                 case Order.OrderType.Attack:
-                    message = where != null ? "Move out! We're taking " + where : "Move out! We're going in";
+                    message = where != null ? AttackOrder.Format(where) : AttackNoTarget.Pick();
                     break;
                 case Order.OrderType.Defend:
-                    message = where != null ? "Dig in, we're holding " + where : "Dig in, we hold here";
+                    message = where != null ? DefendOrder.Format(where) : DefendNoTarget.Pick();
                     break;
                 case Order.OrderType.Roam:
-                    message = "We're roaming. Eyes open";
+                    message = RoamOrder.Pick();
                     break;
                 case Order.OrderType.Repair:
-                    message = "Moving to patch up our vehicles";
+                    message = RepairOrder.Pick();
                     break;
                 case Order.OrderType.Move:
-                    message = where != null ? "On me, moving to " + where : "On me, we're moving";
+                    message = where != null ? MoveOrder.Format(where) : MoveNoTarget.Pick();
                     break;
                 case Order.OrderType.PatrolBase:
-                    message = where != null ? "Patrolling around " + where : "Patrolling the area";
+                    message = where != null ? PatrolBaseOrder.Format(where) : PatrolBaseNoTarget.Pick();
                     break;
                 case Order.OrderType.PatrolWaypoints:
-                    message = "Patrolling the route. Stay tight";
+                    message = PatrolRouteOrder.Pick();
                     break;
                 default:
                     return;
@@ -333,7 +409,7 @@ namespace MissionGunner
                 }
             }
 
-            SayAsLeader(leader, message + "!");
+            SayAsLeader(leader, "order:" + key, message + "!");
         }
 
         /// <summary>Called from the <c>Squad.ExitVehicle</c> postfix.</summary>
@@ -347,7 +423,7 @@ namespace MissionGunner
 
             _mountVehicle = null;
             _playerWasAboard = false;
-            SayAsLeader(leader, "Dismount! Everybody out!");
+            SayAsLeader(leader, "exit:" + squad.number, ExitVehicle.Pick());
         }
 
         /// <summary>
@@ -376,16 +452,15 @@ namespace MissionGunner
                 }
 
                 // Another squad's leader on the radio, in their own team colour.
-                PushChat(other.actor, "Squad " + helper.number + " here, flanking your contact from the " +
-                                      side + "!", CalmVoice);
+                PushChat(other.actor, FlankIncoming.Format(helper.number, side), CalmVoice);
                 return;
             }
 
             var leader = SpeakingLeader(helper);
             if (leader != null)
             {
-                SayAsLeader(leader, "Squad " + pinned.number + " is pinned, enemy bearing " + bearing +
-                                    ". We flank " + side + ", on me!");
+                SayAsLeader(leader, "flank:" + pinned.number,
+                            FlankAway.Format(pinned.number, bearing, side));
             }
         }
 
@@ -417,11 +492,14 @@ namespace MissionGunner
             }
         }
 
-        private static void SayAsLeader(AiActorController leader, string message)
+        /// <summary>
+        /// Says one line as the squad leader. <paramref name="key"/> names the event, not the wording,
+        /// so a line with several possible wordings is still only said once.
+        /// </summary>
+        private static void SayAsLeader(AiActorController leader, string key, string message)
         {
             // The vehicle calls can fire again for the same vehicle as stragglers re-enter; one
             // line per command is enough.
-            string key = "order:" + message;
             float last;
             if (LastCallout.TryGetValue(key, out last) && Time.time - last < 10f)
             {

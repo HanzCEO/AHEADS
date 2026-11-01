@@ -74,6 +74,46 @@ namespace MissionGunner
         private static readonly List<Threat> Threats = new List<Threat>();
         private static float _lastReport = -999f;
 
+        // A callout is one of several wordings of the same report, so a long firefight does not say
+        // the same sentence over and over. Placeholders: the target, the bearing, the range.
+        private static readonly PhraseSet FireReport = new PhraseSet(
+            "Taking fire from bearing {0}!",
+            "Taking fire, bearing {0}!",
+            "Incoming from bearing {0}!",
+            "Under fire from bearing {0}!",
+            "Getting shot at from bearing {0}!",
+            "We're taking fire, bearing {0}!");
+
+        private static readonly PhraseSet CloseReport = new PhraseSet(
+            "{0} close, bearing {1}, {2}!",
+            "{0} right on top of us, bearing {1}, {2}!",
+            "Close contact, {0} at bearing {1}, {2}!",
+            "{0} at bearing {1}, {2}, danger close!",
+            "{0} closing in, bearing {1}, {2}!",
+            "They're on us, {0} at bearing {1}, {2}!");
+
+        private static readonly PhraseSet MovedReport = new PhraseSet(
+            "{0} moving, now bearing {1} about {2}!",
+            "{0} shifting, bearing {1} about {2}!",
+            "{0} on the move, bearing {1}, {2}!",
+            "{0} repositioning, now bearing {1}, {2}!",
+            "They're moving, {0} now bearing {1}, {2}!");
+
+        private static readonly PhraseSet ContactReport = new PhraseSet(
+            "{0} bearing {1} about {2}!",
+            "{0}, bearing {1}, {2}!",
+            "Contact, {0} bearing {1}, {2}!",
+            "I've got {0}, bearing {1}, {2}!",
+            "{0} at bearing {1}, {2}!",
+            "Eyes on {0}, bearing {1}, {2}!");
+
+        private static readonly PhraseSet VehicleReport = new PhraseSet(
+            "{0} bearing {1} about {2}!",
+            "{0}, bearing {1}, {2}!",
+            "{0} at bearing {1}, {2}!",
+            "{0} in the open, bearing {1}, {2}!",
+            "Watch that {0}, bearing {1}, {2}!");
+
         /// <summary>A squadmate sees <paramref name="target"/>, or was hit by it.</summary>
         private static void ObserveContact(AiActorController observer, Actor target)
         {
@@ -228,22 +268,26 @@ namespace MissionGunner
             string what = threat.Sample != null ? DescribeTarget(threat.Sample) : "Enemy";
             string range = FormatDistance(Flat(threat.Position - from).magnitude);
 
-            // Spoken like a soldier would say it: "Enemy squad of 4 bearing 280 about 100 meters!"
+            // Spoken like a soldier would say it, one of several wordings: "Enemy squad of 4,
+            // bearing 280, 100 meters!"
             string message;
             switch (threat.Pending)
             {
                 case News.TakingFire:
-                    message = "Taking fire from bearing " + bearing + "!";
+                    message = FireReport.Format(bearing);
                     break;
                 case News.Close:
-                    message = what + " close, bearing " + bearing + ", " + range + "!";
+                    message = CloseReport.Format(what, bearing, range);
                     threat.ReportedClose = true;
                     break;
                 case News.Moved:
-                    message = what + " moving, now bearing " + bearing + " about " + range + "!";
+                    message = MovedReport.Format(what, bearing, range);
+                    break;
+                case News.Vehicle:
+                    message = VehicleReport.Format(what, bearing, range);
                     break;
                 default:
-                    message = what + " bearing " + bearing + " about " + range + "!";
+                    message = ContactReport.Format(what, bearing, range);
                     break;
             }
 

@@ -368,7 +368,7 @@ When an AI leads the squad (the player is not the Team Leader), the leader also 
 >
 > Mount up, get in the Jeep, bearing 120, 30 meters!
 
-Re-assigning the order the squad already has stays quiet, and the same line is not repeated within
+Re-assigning the order the squad already has stays quiet, and the same command is not repeated within
 ten seconds.
 
 ### Squad vehicles
@@ -386,11 +386,17 @@ where it was. Now the fire team rides together or walks together:
 - If the player gets out of the team's vehicle, the team gets out too.
 - The fire team is never split by a vehicle. When the game would split it, the team dismounts instead.
 
-A callout is phrased the way a soldier would say it:
+A callout is phrased the way a soldier would say it, and each kind of callout has several wordings,
+picked at random with no immediate repeat, so a long firefight does not say one sentence over and
+over:
 
-> Enemy squad of 6 bearing 280 about 100 meters!
+> Enemy squad of 6, bearing 280, 100 meters!
 >
-> Taking fire from bearing 280!
+> Contact, Enemy squad of 6 bearing 280, 100 meters!
+>
+> Taking fire, bearing 280!
+>
+> Under fire from bearing 280!
 
 - **What** - enemy infantry, the size of the enemy squad, or the enemy vehicle's name.
 - **Where** - the compass bearing from the reporting bot, using the same world axes as feature 6.
@@ -565,28 +571,44 @@ On the `AHEADS: Ear Pro` mutator's settings button, saved with the match setup:
 The friendly squads near you are your platoon: every AI-led squad of your team whose leader is
 within `Platoon range` (400 m). Their leaders talk on the platoon net, which is shown in the squad
 chat box and voiced in the `Platoon comms` ear (by default the right one; your own squad is in the
-left). One leader talks at a time, 3 s apart, and a line that waits more than 8 s is dropped.
+left).
+
+A net that says everything is a net nobody listens to, so it only carries what the platoon does not
+already know:
+
+- **One fight, one report.** A contact another platoon squad has already called in, within 60 m of
+  it and less than 25 s ago, is not said again. Five squads in the same firefight report it once.
+- **Contacts cut in; everything else waits.** While a contact is waiting to be said, objectives and
+  moves are not queued at all, and they are the first to be dropped when three lines are already
+  waiting.
+- **One at a time.** One leader talks at a time, 4 s apart, and a line that waits more than 6 s is
+  dropped as old news.
+
+Every line has several wordings, picked at random with no immediate repeat, so the net does not
+repeat itself word for word.
 
 On the net:
 - **Contact.** A platoon squad that comes into contact after 20 s without one reports it once
   (at most every 45 s). It names the place against the nearest objective, as a platoon uses known
-  reference points: "Squad 3, contact, east of Harbor!", "taking fire" when it is being shot at,
-  "enemy vehicle" for a vehicle. With no objective within 250 m it gives bearing and range from
-  itself.
+  reference points: "Squad 3, contact, east of Harbor!", "Squad 3, taking fire, east of Harbor!",
+  "Squad 3, enemy vehicle east of Harbor!". With no objective within 250 m it gives bearing and
+  range from itself instead.
 - **Support.** When squad tactics (feature 8) sends one platoon squad round the flank of
   another's contact, the pinned squad asks for support and the helper answers with its side.
 - **Objectives.** A platoon squad within 150 m of an objective says when your team takes it
-  ("Harbor is secure") or loses it.
+  ("Squad 2, Harbor is secure.") or loses it. A point that changes hands again within 30 s is not
+  announced again.
 - **Movement.** A platoon squad given a new attack or defend order says where it is going, at most
-  once a minute.
+  once a minute: "Squad 4, moving on Harbor.", "Squad 4, digging in at Harbor."
 
 **Calling for support.** `Call for support` (N) calls in the spot under your crosshair, up to 1 km
-away. Your call goes on the net with its bearing and range from you. The nearest free platoon
-squad answers and moves to a point beside it, on its own side, as in a flank: "Squad 2, copy,
-moving to support, flanking from the left." It then goes back to its own order once it arrives,
-meets the enemy, or after 60 s. A squad is free when it is on foot, on an attack or move order and
-not fighting. With none free, the nearest platoon squad says it is committed. Once every 10 s.
-This works whether or not the squad tactics mutator is on.
+away. Your call goes on the net with its bearing and range from you: "Platoon, Squad 1, requesting
+support at bearing 120, 300 meters." The nearest free platoon squad answers and moves to a point
+beside it, on its own side, as in a flank: "Squad 2, copy, moving to support, flanking from the
+left." It then goes back to its own order once it arrives, meets the enemy, or after 60 s. A squad
+is free when it is on foot, on an attack or move order and not fighting. With none free, the nearest
+platoon squad says it is committed. Once every 10 s. This works whether or not the squad tactics
+mutator is on.
 
 ### Settings
 
@@ -608,6 +630,7 @@ src\MissionGunner\
   Mutators.cs                       the AHEADS mutators: one per feature, and the voice device list
   HudRunner.cs                      per-frame driver for the overlays
   HudStyle.cs                       shared Ravenfield-style look: game font, outlines, team colours
+  Phrases.cs                        several wordings of one radio line, never the same twice in a row
   Features\
     Vegetation.cs                   feature 1 - terrain settings and the re-apply runner
     Concealment.cs                  feature 2
@@ -717,6 +740,14 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 - The squad is built from the normal `Squad` class. `Squad.members[0]` is treated as the leader in
   several places, so when the player is not the Team Leader the AI leader is moved to index 0 as
   well as installed with `Squad.MakeLeader`.
+- `SayAsLeader` de-duplicates on an event key (`"mount:1234"`, `"order:Attack:Harbor"`), not on the
+  text. The lines have several wordings now, so keying on the message would let the same command be
+  said twice in a row just because the wording differed.
+- The platoon net de-duplicates contacts by position, not by squad: five squads looking at the same
+  enemy are one report. Do not key that on the squad either - each squad has its own 45 s cooldown
+  already, and per-squad keys are what made the net unreadable.
+- `PhraseSet.Pick` draws from the variants other than the one it gave last. It is main-thread only
+  (`UnityEngine.Random`), which is where every callout is built.
 - Callout de-duplication is keyed by the enemy squad number (or vehicle instance ID), not by the
   reporting bot. That is what collapses six spotted enemies into one report. Do not change the key
   to the actor index without also adding group de-duplication.
