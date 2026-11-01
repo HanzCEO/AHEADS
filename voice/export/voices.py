@@ -21,6 +21,10 @@ Outputs (in --out, default voice/build/models):
                       source), the calm clip's (the target) and the stressed clip's (the stressed
                       target; the calm one again for a voice without a stressed clip).
   kokoro_voices/*.bin the Kokoro style packs of the base voices in use, [510, 1, 256] float32.
+  bases.json          the measured pitch and gender of every candidate base voice, with the list
+  bases.bin           and lines they were measured from; bases.bin is their float32 [N, 256]
+                      embeddings. Measuring them is most of a run and never changes, so they are
+                      measured once and reused (--rebuild-bases to measure them again).
 and sample lines per voice in voice/build/check/voice_<id>_{calm,stressed}.wav.
 
   python -I voice/export/voices.py --work ../_tools/voice-work --pair calm.wav stressed.wav ...
@@ -70,6 +74,11 @@ SPREAD = 0.06
 # kept in: a short clip gives a rough measurement, and stressed speech is never slower.
 DEFAULT_STRESS = {"speed": 1.25, "pitch_range": 1.5, "pitch_raise": 5.0}
 STRESS_BOUNDS = {"speed": (1.15, 1.4), "pitch_range": (1.0, 1.8), "pitch_raise": (-6.0, 10.0)}
+
+# The measured base voices, reused across runs: see measure_bases.
+BASES_CACHE = "bases.json"
+BASES_CACHE_BIN = "bases.bin"
+STYLE_SIZE = 256
 
 ATTRIBUTION = ("Reference voices: clips chosen by the mod author. Base voices: Kokoro-82M "
                "(hexgrad, Apache-2.0). Tone colour conversion: OpenVoice V2 (MyShell, MIT).")
@@ -131,8 +140,20 @@ def embedding(converter, convert, segments):
     return torch.stack(gs).mean(0).view(256).numpy()
 
 
-def measure_bases(hf, tts, converter, convert):
-    """Pitch and source embedding of every candidate base voice, from its own renders."""
+def measure_bases(hf, tts, converter, convert, out, rebuild=False):
+    """
+    Pitch and source embedding of every candidate base voice, from its own renders.
+
+    This is 27 voices times six lines through the whole chain, most of a run, and the answer never
+    changes: the base voices are the model's own and the lines are fixed here. So it is measured
+    once and kept in bases.json/bases.bin next to the models, and only measured again when the list
+    of bases or the lines change, or when --rebuild-bases asks for it.
+    """
+    cached = load_bases(out)
+    if cached is not None and not rebuild:
+        print(f"bases: {len(cached)} voices from {BASES_CACHE} (--rebuild-bases to measure again)")
+        return cached
+
     bases = {}
     for name in BASES:
         pack = kokoro.voice_pack(hf, name)
@@ -147,7 +168,40 @@ def measure_bases(hf, tts, converter, convert):
             "gender": "Female" if name[1] == "f" else "Male",
         }
         print(f"base {name:11} {bases[name]['f0']:5.0f} Hz")
+    save_bases(out, bases)
     return bases
+
+
+def load_bases(out):
+    """The bases measured by a previous run, or None when there are none or they are out of date."""
+    try:
+        with open(os.path.join(out, BASES_CACHE), encoding="utf-8") as f:
+            cached = json.load(f)
+        if cached.get("bases") != BASES or cached.get("lines") != BASE_LINES:
+            return None
+        voices = cached["voices"]
+        packed = np.fromfile(os.path.join(out, BASES_CACHE_BIN), dtype="<f4")
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if packed.size != len(BASES) * STYLE_SIZE:
+        return None
+
+    bases = {}
+    for i, name in enumerate(BASES):
+        bases[name] = {"f0": float(voices[name]["f0"]),
+                       "se": packed[i * STYLE_SIZE:(i + 1) * STYLE_SIZE],
+                       "gender": voices[name]["gender"]}
+    return bases
+
+
+def save_bases(out, bases):
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, BASES_CACHE), "w", encoding="utf-8", newline="\n") as f:
+        json.dump({"bases": BASES, "lines": BASE_LINES,
+                   "voices": {name: {"f0": bases[name]["f0"], "gender": bases[name]["gender"]}
+                              for name in BASES}}, f, indent=1)
+    np.asarray([bases[name]["se"] for name in BASES], dtype="<f4").tofile(
+        os.path.join(out, BASES_CACHE_BIN))
 
 
 def pick_base(bases, gender, pitch, used):
@@ -226,6 +280,8 @@ def main():
     p.add_argument("--gender", action="append", default=[], help='"clip.wav=Male" or "=Female" to set a gender by hand')
     p.add_argument("--pair", nargs=2, action="append", default=[], metavar=("CALM", "STRESSED"),
                    help="a calm and a stressed recording of the same actor")
+    p.add_argument("--rebuild-bases", action="store_true",
+                   help="measure every base voice again instead of using bases.json")
     p.add_argument("--attribution", default=ATTRIBUTION)
     p.add_argument("clips", nargs="*")
     args = p.parse_args()
@@ -242,7 +298,7 @@ def main():
     convert = export.Convert(converter, conv_hps).eval()
     sr = conv_hps.data.sampling_rate
     tts = kokoro.Kokoro(args.out)
-    bases = measure_bases(hf, tts, converter, convert)
+    bases = measure_bases(hf, tts, converter, convert, args.out, args.rebuild_bases)
     chosen_by_hand = dict(b.split("=", 1) for b in args.base)
     gender_by_hand = dict(g.split("=", 1) for g in args.gender)
 
