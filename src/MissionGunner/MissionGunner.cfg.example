@@ -342,15 +342,8 @@ Volume = 1
 # Default value: true
 Stressed reports = true
 
-## A squadmate closer than this is heard in person, from where they stand; further away their
-## lines come over the radio.
-# Setting type: Single
-# Default value: 30
-# Acceptable value range: From 0 to 200
-Radio distance (metres) = 30
-
-## How many squadmates may talk at once, in person or on the radio. A firefight is loud; 1 plays
-## one line at a time.
+## How many squadmates may talk on the radio at once. A firefight is loud; 1 plays one line at a
+## time.
 # Setting type: Int32
 # Default value: 3
 # Acceptable value range: From 1 to 6
@@ -359,41 +352,7 @@ Overlapping voices = 3
 
 ## Master switch for electronic hearing protection modelled on the US Army's TCAPS: the world is
 ## heard through the earpieces' microphones, quiet sounds raised and loud ones clamped, squad radio
-## in the ear, and a short deafness after a blast.
+## in the ear, and a short deafness after a blast. Its settings are on the AHEADS: Ear Pro mutator.
 # Setting type: Boolean
 # Default value: true
 Enabled = true
-
-## How much quiet sounds - footsteps, movement, distant voices - are raised. The volume knob on the
-## earpieces. 0 hears the world at its own level, only clamped when loud.
-# Setting type: Single
-# Default value: 9
-# Acceptable value range: From 0 to 18
-Hear-through gain (dB) = 9
-
-## The loudest the earpieces play, in dB below the game's full scale. Real ear pro holds its
-## hear-through to about 82 dB, conversation loud, whatever comes in. Lower clamps gunfire harder;
-## 0 only catches what would clip.
-# Setting type: Single
-# Default value: -18
-# Acceptable value range: From -40 to 0
-Output limit (dB) = -18
-
-## How long quiet sounds take to come back after a shot or blast clamps them.
-# Setting type: Single
-# Default value: 150
-# Acceptable value range: From 20 to 1000
-Recovery (ms) = 150
-
-## Squad radio plays in the earpiece, past the hear-through processing, so it stays clear over
-## gunfire. Squadmates talking in person are still heard through the microphones.
-# Setting type: Boolean
-# Default value: true
-Squad radio in the ear = true
-
-## How long the game's deafened mix holds after a blast or heavy vehicle hit while the ear pro is
-## in. Vanilla holds it 5 seconds and fades back over 8; with ear pro it fades back over 2.
-# Setting type: Single
-# Default value: 1
-# Acceptable value range: From 0 to 5
-Deafness after a blast (seconds) = 1

@@ -21,10 +21,10 @@ off until you tick them, and the game saves them with the rest of the setup, lik
 | `AHEADS: Squad Tactics` | 8 - squad and team tactics |
 | `AHEADS: Ear Pro` | 9 - electronic hearing protection |
 
-The mutators are switches and nothing more; each feature's settings stay in
-`BepInEx\config\local.missiongunner.cfg`. The one exception is Squad Voices, whose settings button
-picks where the voice server runs: every GPU this machine has, as GPU A, GPU B, GPU C... with its
-name, in the order Windows lists them, then the CPU. It starts on the GPU with the most dedicated
+Most mutators are switches and nothing more; those features' settings stay in
+`BepInEx\config\local.missiongunner.cfg`. Two have a settings button. Ear Pro's holds all of its
+settings (feature 9). Squad Voices' picks where the voice server runs: every GPU this machine has,
+as GPU A, GPU B, GPU C... with its name, in the order Windows lists them, then the CPU. It starts on the GPU with the most dedicated
 memory. The list is made afresh each time the game starts. A feature's `Enabled` (or `Full
 vegetation render`) entry in the config is still a master switch: off, its mutator does nothing.
 
@@ -457,11 +457,10 @@ own copy of Kokoro, about 300 MB more GPU memory), so a burst of reports comes o
 faster: 12 lines in 4.0 s instead of 5.4 s on an RTX 3050 laptop GPU. A third lane adds nothing; the
 GPU is then the limit. `MissionGunner.Voice.exe --bench 12` measures it.
 
-Each bot keeps one voice for the whole level, and no two members of the fire team share one. A
-squadmate closer than the radio distance is heard in person, from where they stand. Further away the
-line comes over the radio: band-limited, a little distorted, with a squelch at each end.
-Squadmates talk over each other, as in a real firefight: up to 3 lines play at once (`Overlapping
-voices`), in person and on the radio alike, each as soon as it is ready. Nobody talks over
+Each bot keeps one voice for the whole level, and no two members of the fire team share one. Every
+line comes over the squad radio, however close the squadmate is: band-limited, a little distorted,
+with a squelch at each end. Squadmates talk over each other, as in a real firefight: up to 3 lines
+play at once (`Overlapping voices`), each as soon as it is ready. Nobody talks over
 themselves; a squadmate's next line waits until their last one ends. A line that has waited more
 than 8 seconds is dropped, and everything still waiting is dropped when the player dies.
 
@@ -472,7 +471,6 @@ Settings, under `[Squad voices]`:
 | `Enabled` | `true` | Speak squad chat lines. The device is picked in the mutator's settings. |
 | `Volume` | `1` | Volume of squad voices. |
 | `Stressed reports` | `true` | Contact and incoming-fire reports in the stressed voice, orders in the calm one. Off: everything calm. |
-| `Radio distance (metres)` | `30` | Closer is heard in person, further over the radio. |
 | `Overlapping voices` | `3` | How many squadmates may talk at once. 1 plays one line at a time. |
 
 ## Feature 8 - squad and team tactics
@@ -528,8 +526,7 @@ In game:
   of a wall. The quiet sounds return over `Recovery` (150 ms) after each shot, the "pumping" of
   real level-dependent ear pro.
 - **Radio in the ear.** Squad radio (feature 7) plays in the earpiece, past the hear-through, and
-  stays clear over gunfire. Squadmates talking in person are heard through the microphones, raised
-  like any quiet sound.
+  stays clear over gunfire.
 - **No ringing ears.** A blast or a heavy hit on your vehicle still knocks you about. But the
   game's deafened mix holds for 1 s instead of 5, then fades back over 2 s instead of 8.
 
@@ -539,16 +536,17 @@ spectating are heard as vanilla. Putting the earpieces in or taking them out cro
 
 ### Settings
 
-Under `[Ear pro]`:
+On the `AHEADS: Ear Pro` mutator's settings button, saved with the match setup:
 
-| Key | Default | Meaning |
+| Setting | Default | Meaning |
 | --- | --- | --- |
-| `Enabled` | `true` | Master switch. |
 | `Hear-through gain (dB)` | `9` | How much quiet sounds are raised; the earpieces' volume knob. 0 to 18. |
-| `Output limit (dB)` | `-18` | The loudest the earpieces play, below full scale. Lower clamps gunfire harder. |
-| `Recovery (ms)` | `150` | How long quiet sounds take to come back after a shot. |
-| `Squad radio in the ear` | `true` | Squad radio plays in the earpiece, past the hear-through. |
-| `Deafness after a blast (seconds)` | `1` | How long the deafened mix holds; vanilla is 5. |
+| `Output limit (dB below full)` | `-18` | The loudest the earpieces play. Lower clamps gunfire harder. -40 to 0. |
+| `Recovery after a shot (ms)` | `150` | How long quiet sounds take to come back after a shot. 20 to 1000. |
+| `Squad radio in the ear` | on | Squad radio plays in the earpiece, past the hear-through. |
+| `Deafness after a blast (s)` | `1` | How long the deafened mix holds; vanilla is 5. 0 to 5. |
+
+`[Ear pro] Enabled` in the config is the master switch.
 
 ## Layout
 
@@ -575,7 +573,7 @@ src\MissionGunner\
       Lltb.Threats.cs                 the squad's picture of the enemy, and what is worth reporting
       Lltb.Vehicles.cs                the fire team rides together or walks together
       Lltb.Hud.cs                     deploy status, squad bar, chat box
-      Lltb.Voice.cs                   squad voices: voice per bot, in person or radio playback
+      Lltb.Voice.cs                   squad voices: voice per bot, radio playback
       VoiceClient.cs                  starts the voice server and talks to it
     Tactics.cs                      feature 8
     EarPro.cs                       feature 9 - the hear-through filter on the audio listener

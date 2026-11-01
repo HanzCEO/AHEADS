@@ -21,6 +21,9 @@ namespace MissionGunner
     ///     sounds come back a moment after each shot, the way real level-dependent ear pro "pumps".
     ///   * Radio straight to the ear. Squad radio (feature 7) plays in the earpiece, not through the
     ///     microphones, so it stays clear over gunfire.
+    ///
+    /// The five settings are on the "AHEADS: Ear Pro" mutator's settings button, saved with the
+    /// match setup; only the Enabled master switch is in the BepInEx config.
     ///   * No ringing ears. A blast still knocks the player about, but the game's deafened mix after
     ///     it lasts <see cref="DeafSeconds"/> instead of 5 s and fades back in 2 s instead of 8.
     ///
@@ -38,11 +41,48 @@ namespace MissionGunner
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.EarPro); }
         }
 
-        internal static ConfigEntry<float> AmbientGain;
-        internal static ConfigEntry<float> OutputLimit;
-        internal static ConfigEntry<float> Recovery;
-        internal static ConfigEntry<bool> RadioInEar;
-        internal static ConfigEntry<float> DeafSeconds;
+        // The settings live on the mutator (its settings button); these are their ids and defaults.
+        internal const string GainId = "gain";
+        internal const string LimitId = "limit";
+        internal const string RecoveryId = "recovery";
+        internal const string RadioId = "radioInEar";
+        internal const string DeafId = "deafness";
+
+        internal const float DefaultGain = 9f;
+        internal const float DefaultLimit = -18f;
+        internal const float DefaultRecovery = 150f;
+        internal const bool DefaultRadioInEar = true;
+        internal const float DefaultDeafSeconds = 1f;
+
+        /// <summary>How much quiet sounds are raised, dB: the earpieces' volume knob.</summary>
+        internal static float AmbientGain
+        {
+            get { return Mutators.Range(Mutators.Feature.EarPro, GainId, DefaultGain); }
+        }
+
+        /// <summary>The loudest the earpieces play, dB below full scale.</summary>
+        internal static float OutputLimit
+        {
+            get { return Mutators.Range(Mutators.Feature.EarPro, LimitId, DefaultLimit); }
+        }
+
+        /// <summary>How long quiet sounds take to come back after a shot, ms.</summary>
+        internal static float Recovery
+        {
+            get { return Mutators.Range(Mutators.Feature.EarPro, RecoveryId, DefaultRecovery); }
+        }
+
+        /// <summary>Squad radio plays in the earpiece, past the hear-through.</summary>
+        internal static bool RadioInEar
+        {
+            get { return Mutators.Bool(Mutators.Feature.EarPro, RadioId, DefaultRadioInEar); }
+        }
+
+        /// <summary>How long the deafened mix holds after a blast, seconds.</summary>
+        internal static float DeafSeconds
+        {
+            get { return Mutators.Range(Mutators.Feature.EarPro, DeafId, DefaultDeafSeconds); }
+        }
 
         // Earpiece microphone and speaker bandwidth.
         internal const float LowCut = 150f;
@@ -98,13 +138,13 @@ namespace MissionGunner
                 filter = _listener.gameObject.AddComponent<EarProFilter>();
             }
 
-            filter.Configure(worn, AudioSettings.outputSampleRate, AmbientGain.Value, OutputLimit.Value, Recovery.Value);
+            filter.Configure(worn, AudioSettings.outputSampleRate, AmbientGain, OutputLimit, Recovery);
         }
 
         /// <summary>Squad radio goes to the earpiece speaker, past the hear-through processing.</summary>
         internal static bool RadioBypasses
         {
-            get { return Worn && RadioInEar.Value; }
+            get { return Worn && RadioInEar; }
         }
 
         /// <summary>FpsActorController.Deafen postfix: the deafened mix lifts sooner.</summary>
@@ -116,7 +156,7 @@ namespace MissionGunner
             }
 
             fps.CancelInvoke("Undeafen");
-            fps.Invoke("Undeafen", DeafSeconds.Value);
+            fps.Invoke("Undeafen", DeafSeconds);
         }
 
         /// <summary>FpsActorController.Undeafen prefix: fades back in 2 s instead of 8; false skips vanilla.</summary>

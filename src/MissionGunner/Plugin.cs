@@ -376,17 +376,10 @@ namespace MissionGunner
                 "Contact and incoming-fire reports are spoken in each actor's stressed voice, orders in " +
                 "their calm one. Off: every line in the calm voice.");
 
-            Lltb.VoiceRadioDistance = Config.Bind(
-                "Squad voices", "Radio distance (metres)", 30f,
-                new ConfigDescription(
-                    "A squadmate closer than this is heard in person, from where they stand; further " +
-                    "away their lines come over the radio.",
-                    new AcceptableValueRange<float>(0f, 200f)));
-
             Lltb.VoiceOverlap = Config.Bind(
                 "Squad voices", "Overlapping voices", 3,
                 new ConfigDescription(
-                    "How many squadmates may talk at once, in person or on the radio. A firefight is " +
+                    "How many squadmates may talk on the radio at once. A firefight is " +
                     "loud; 1 plays one line at a time.",
                     new AcceptableValueRange<int>(1, 6)));
 
@@ -394,40 +387,8 @@ namespace MissionGunner
                 "Ear pro", "Enabled", true,
                 "Master switch for electronic hearing protection modelled on the US Army's TCAPS: the " +
                 "world is heard through the earpieces' microphones, quiet sounds raised and loud ones " +
-                "clamped, squad radio in the ear, and a short deafness after a blast.");
-
-            EarPro.AmbientGain = Config.Bind(
-                "Ear pro", "Hear-through gain (dB)", 9f,
-                new ConfigDescription(
-                    "How much quiet sounds - footsteps, movement, distant voices - are raised. The volume " +
-                    "knob on the earpieces. 0 hears the world at its own level, only clamped when loud.",
-                    new AcceptableValueRange<float>(0f, 18f)));
-
-            EarPro.OutputLimit = Config.Bind(
-                "Ear pro", "Output limit (dB)", -18f,
-                new ConfigDescription(
-                    "The loudest the earpieces play, in dB below the game's full scale. Real ear pro holds " +
-                    "its hear-through to about 82 dB, conversation loud, whatever comes in. Lower clamps " +
-                    "gunfire harder; 0 only catches what would clip.",
-                    new AcceptableValueRange<float>(-40f, 0f)));
-
-            EarPro.Recovery = Config.Bind(
-                "Ear pro", "Recovery (ms)", 150f,
-                new ConfigDescription(
-                    "How long quiet sounds take to come back after a shot or blast clamps them.",
-                    new AcceptableValueRange<float>(20f, 1000f)));
-
-            EarPro.RadioInEar = Config.Bind(
-                "Ear pro", "Squad radio in the ear", true,
-                "Squad radio plays in the earpiece, past the hear-through processing, so it stays clear " +
-                "over gunfire. Squadmates talking in person are still heard through the microphones.");
-
-            EarPro.DeafSeconds = Config.Bind(
-                "Ear pro", "Deafness after a blast (seconds)", 1f,
-                new ConfigDescription(
-                    "How long the game's deafened mix holds after a blast or heavy vehicle hit while the ear " +
-                    "pro is in. Vanilla holds it 5 seconds and fades back over 8; with ear pro it fades back over 2.",
-                    new AcceptableValueRange<float>(0f, 5f)));
+                "clamped, squad radio in the ear, and a short deafness after a blast. Its settings are " +
+                "on the AHEADS: Ear Pro mutator.");
 
             Logger.LogInfo("Mission Gunner loaded.");
 

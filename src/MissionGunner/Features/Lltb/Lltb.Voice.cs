@@ -11,10 +11,9 @@ namespace MissionGunner
     /// server (<see cref="VoiceClient"/>). Each bot keeps one voice for the whole level, and no two
     /// members of the fire team share one while there are voices to spare.
     ///
-    /// A squadmate within <see cref="VoiceRadioDistance"/> is heard directly, as a 3D sound at
-    /// their head; further away the line comes over the radio, band-limited and clipped with a
-    /// squelch at each end. Squadmates talk over each other the way they would in a firefight: up to
-    /// <see cref="VoiceOverlap"/> lines play at once, in person and on the radio alike. Nobody talks
+    /// Every line comes over the squad radio, however close the squadmate is: band-limited and
+    /// clipped with a squelch at each end. Squadmates talk over each other the way they would in a
+    /// firefight: up to <see cref="VoiceOverlap"/> lines play at once. Nobody talks
     /// over themselves - a squadmate's next line waits until their last one is finished - and a line
     /// that waited too long to be spoken is dropped as stale. The server makes several lines at once
     /// too, so a burst of reports is not spoken one slow line after another.
@@ -32,7 +31,6 @@ namespace MissionGunner
     {
         internal static ConfigEntry<bool> VoiceEnabled;
         internal static ConfigEntry<float> VoiceVolume;
-        internal static ConfigEntry<float> VoiceRadioDistance;
         internal static ConfigEntry<bool> VoiceStressed;
         internal static ConfigEntry<int> VoiceOverlap;
 
@@ -328,12 +326,10 @@ namespace MissionGunner
             return false;
         }
 
-        /// <summary>Plays one line, directly or over the radio; returns how long it lasts.</summary>
+        /// <summary>Plays one line over the radio; returns how long it lasts.</summary>
         private static float Play(ReadyLine line, out AudioSource source)
         {
-            float distance = Vector3.Distance(line.Speaker.Position(), LocalPlayer.actor.Position());
-            bool radio = distance > VoiceRadioDistance.Value;
-            float[] samples = radio ? RadioFilter(line.Samples, line.SampleRate) : line.Samples;
+            float[] samples = RadioFilter(line.Samples, line.SampleRate);
 
             var clip = AudioClip.Create("MissionGunner voice", samples.Length, 1, line.SampleRate, false);
             clip.SetData(samples, 0);
@@ -344,23 +340,8 @@ namespace MissionGunner
             source.volume = VoiceVolume.Value;
             source.playOnAwake = false;
             source.dopplerLevel = 0f;
-
-            if (radio)
-            {
-                source.spatialBlend = 0f;
-                source.bypassListenerEffects = EarPro.RadioBypasses;
-            }
-            else
-            {
-                // At the speaker's mouth, following them while they talk.
-                go.transform.SetParent(line.Speaker.transform, false);
-                go.transform.localPosition = new Vector3(0f, 1.6f, 0f);
-                source.spatialBlend = 1f;
-                source.rolloffMode = AudioRolloffMode.Linear;
-                source.minDistance = 4f;
-                source.maxDistance = VoiceRadioDistance.Value * 1.5f;
-            }
-
+            source.spatialBlend = 0f;
+            source.bypassListenerEffects = EarPro.RadioBypasses;
             source.Play();
 
             float seconds = samples.Length / (float)line.SampleRate;
@@ -369,8 +350,7 @@ namespace MissionGunner
 
             if (Diagnostic.Value)
             {
-                MissionGunnerPlugin.Log.LogInfo("voice: " + line.Speaker.name + " " + (radio ? "over the radio" : "in person") +
-                                                " at " + Mathf.RoundToInt(distance) + " m, " + seconds.ToString("0.0") + " s");
+                MissionGunnerPlugin.Log.LogInfo("voice: " + line.Speaker.name + " over the radio, " + seconds.ToString("0.0") + " s");
             }
 
             return seconds;

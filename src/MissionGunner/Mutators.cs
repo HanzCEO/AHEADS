@@ -24,7 +24,8 @@ namespace MissionGunner
     /// mutator. The prefab the game spawns for an active mutator is an empty, inactive object; the
     /// features read <see cref="Active"/> instead.
     ///
-    /// Squad voices is the only one with a setting: where the voice server runs. The dropdown lists
+    /// Ear Pro carries its own settings (<see cref="EarPro"/>). Squad voices has one: where the voice
+    /// server runs. The dropdown lists
     /// every GPU this machine has, as GPU A, GPU B, GPU C... in the order Windows (DXGI) lists them,
     /// each with its name, then the CPU. The list is made afresh at each game start, so a GPU added
     /// or removed shows up the next time.
@@ -239,6 +240,32 @@ namespace MissionGunner
             return On[(int)feature];
         }
 
+        /// <summary>A slider on the feature's mutator; <paramref name="fallback"/> before the mutators exist.</summary>
+        internal static float Range(Feature feature, string id, float fallback)
+        {
+            try
+            {
+                return _registered ? ModManager.GetMutatorConfiguration(_entries[(int)feature]).GetRange(id) : fallback;
+            }
+            catch (Exception)
+            {
+                return fallback;
+            }
+        }
+
+        /// <summary>A tick box on the feature's mutator; <paramref name="fallback"/> before the mutators exist.</summary>
+        internal static bool Bool(Feature feature, string id, bool fallback)
+        {
+            try
+            {
+                return _registered ? ModManager.GetMutatorConfiguration(_entries[(int)feature]).GetBool(id) : fallback;
+            }
+            catch (Exception)
+            {
+                return fallback;
+            }
+        }
+
         /// <summary>The voice server's --device argument from the Squad voices mutator: an adapter index or "cpu".</summary>
         internal static string VoiceDevice()
         {
@@ -302,6 +329,36 @@ namespace MissionGunner
                     displayName = "Voice device",
                     value = new DropdownConfigurationField.FieldData { index = DefaultDevice(), labels = DeviceLabels() }
                 }
+            };
+
+            var earPro = _entries[(int)Feature.EarPro].configuration;
+            earPro.ranges = new[]
+            {
+                Slider(EarPro.GainId, "Hear-through gain (dB)", 0, EarPro.DefaultGain, 0f, 18f, true),
+                Slider(EarPro.LimitId, "Output limit (dB below full)", 1, EarPro.DefaultLimit, -40f, 0f, true),
+                Slider(EarPro.RecoveryId, "Recovery after a shot (ms)", 2, EarPro.DefaultRecovery, 20f, 1000f, true),
+                Slider(EarPro.DeafId, "Deafness after a blast (s)", 4, EarPro.DefaultDeafSeconds, 0f, 5f, false)
+            };
+            earPro.bools = new[]
+            {
+                new BoolConfigurationField
+                {
+                    id = EarPro.RadioId,
+                    displayName = "Squad radio in the ear",
+                    orderPriority = 3,
+                    value = EarPro.DefaultRadioInEar
+                }
+            };
+        }
+
+        private static RangeConfigurationField Slider(string id, string label, int order, float value, float min, float max, bool whole)
+        {
+            return new RangeConfigurationField
+            {
+                id = id,
+                displayName = label,
+                orderPriority = order,
+                value = new RangeConfigurationField.FieldData { value = value, min = min, max = max, wholeNumbers = whole }
             };
         }
 
