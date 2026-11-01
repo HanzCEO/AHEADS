@@ -49,6 +49,14 @@ namespace MissionGunner
 
         private const float Never = -9999f;
 
+        /// <summary>A heading change bigger than this is a corner, not a wobble, and is not blended.</summary>
+        private const float SharpTurn = 50f;
+
+        // A bot that has a path, wants to move, and has not moved for this long is stuck on
+        // something. Its path is dropped so the AI asks for a fresh one.
+        private const float StuckSeconds = 2f;
+        private const float StuckDistance = 0.6f;
+
         private sealed class State
         {
             internal Vector3 LastDestination;
@@ -80,6 +88,10 @@ namespace MissionGunner
             internal bool LoggedStuck;
 
             internal float AllowImmediateUntil;
+
+            internal float StuckSince;
+            internal Vector3 StuckFrom;
+            internal float LastUnstick = Never;
         }
 
         private static readonly Dictionary<int, State> States = new Dictionary<int, State>();
@@ -92,6 +104,7 @@ namespace MissionGunner
         private static int _loggedFailures;
         private static int _loggedReversals;
         private static int _loggedStuck;
+        private static int _loggedStuckRecovery;
 
         internal static void Reset()
         {
@@ -100,6 +113,7 @@ namespace MissionGunner
             _loggedFailures = 0;
             _loggedReversals = 0;
             _loggedStuck = 0;
+            _loggedStuckRecovery = 0;
         }
 
         internal static void OnSpawn(AiActorController bot)
@@ -507,8 +521,17 @@ namespace MissionGunner
             {
                 float dt = Mathf.Min(Time.deltaTime, 0.1f);
                 float maxRadians = TurnRate.Value * Mathf.Deg2Rad * dt;
-                state.SmoothedDirection =
-                    Vector3.RotateTowards(state.SmoothedDirection, desired, maxRadians, 0f);
+                Vector3 turned = Vector3.RotateTowards(state.SmoothedDirection, desired, maxRadians, 0f);
+
+                // Smoothing rounds a corner, and rounding a corner walks into it: the leg the bot is
+                // about to walk is clear, the diagonal between the two is not. A heading change too
+                // big to be a wobble is a corner, so it is taken exactly, not blended through.
+                if (Vector3.Angle(turned, desired) > SharpTurn)
+                {
+                    turned = desired;
+                }
+
+                state.SmoothedDirection = turned;
             }
 
             state.LastVelocityTime = now;
@@ -520,7 +543,60 @@ namespace MissionGunner
                 TrackDiagnostics(bot, state, desired, now);
             }
 
+            RecoverIfStuck(bot, state, desired, now);
+
             return state.SmoothedVelocity;
+        }
+
+        /// <summary>
+        /// A bot that wants to walk and has not moved for a couple of seconds is on something - a
+        /// wall it walked into, a ledge, a corner its route cut. Rather than leaving it there for the
+        /// rest of the match, its path is dropped so the AI asks for a new one; the cancellation also
+        /// lets that request through the cooldown immediately.
+        /// </summary>
+        private static void RecoverIfStuck(AiActorController bot, State state, Vector3 desired,
+                                           float now)
+        {
+            if (desired.sqrMagnitude < 0.1f || bot.actor.dead || !bot.HasPath() ||
+                bot.IsGroupedUp())
+            {
+                state.StuckSince = 0f;
+                return;
+            }
+
+            Vector3 position = bot.actor.Position();
+
+            if (state.StuckSince <= 0f)
+            {
+                state.StuckSince = now;
+                state.StuckFrom = position;
+                return;
+            }
+
+            if (now - state.StuckSince < StuckSeconds)
+            {
+                return;
+            }
+
+            Vector3 moved = position - state.StuckFrom;
+            moved.y = 0f;
+
+            state.StuckSince = now;
+            state.StuckFrom = position;
+
+            if (moved.magnitude >= StuckDistance || now < state.LastUnstick + 1f)
+            {
+                return;
+            }
+
+            state.LastUnstick = now;
+            bot.CancelPath(false);
+
+            if (_loggedStuckRecovery++ < 20)
+            {
+                MissionGunnerPlugin.Log.LogInfo(
+                    "bot nav: actor " + ActorKey(bot) + " was stuck; dropped its path so it re-routes");
+            }
         }
 
         private static void TrackDiagnostics(AiActorController bot, State state, Vector3 desired,

@@ -50,7 +50,8 @@ namespace MissionGunner
             EarPro,
             Platoon,
             Suppression,
-            HarpVisor
+            HarpVisor,
+            Milsim
         }
 
         private static readonly string[] Names =
@@ -67,7 +68,8 @@ namespace MissionGunner
             "AHEADS: Ear Pro",
             "AHEADS: Platoon Coordination",
             "AHEADS: Suppression",
-            "AHEADS: Harp Visor"
+            "AHEADS: Harp Visor",
+            "AHEADS: Milsim Movement"
         };
 
         private static readonly string[] Descriptions =
@@ -91,7 +93,9 @@ namespace MissionGunner
                 "leaves a smeared afterimage of the moment it landed, and bots are reluctant to advance " +
                 "into ground that is under fire.",
             "A combat visor you always wear: enemies you can see are bracketed with their range, your fire " +
-                "team is marked, and a key switches the view to thermal."
+                "team is marked, and a key switches the view to thermal.",
+            "Bots move like a trained section: squads advance by bounds under fire, walk instead of " +
+                "sprinting into a fight, check their corners and keep their spacing."
         };
 
         private static readonly Color32[] Accents =
@@ -108,7 +112,8 @@ namespace MissionGunner
             new Color32(64, 120, 120, 255),
             new Color32(110, 120, 60, 255),
             new Color32(104, 100, 92, 255),
-            new Color32(52, 92, 120, 255)
+            new Color32(52, 92, 120, 255),
+            new Color32(96, 84, 64, 255)
         };
 
         private const string DeviceField = "device";
@@ -414,6 +419,22 @@ namespace MissionGunner
                 Slider(Visor.MarkerSizeId, "Marker size", 0, Visor.DefaultMarkerSize, 0.4f, 2.5f, false),
                 Slider(Visor.SpottingRangeId, "Spotting range (m)", 1, Visor.DefaultSpottingRange, 50f, 1200f, true),
                 Slider(Visor.ThermalGainId, "Thermal gain", 2, Visor.DefaultThermalGain, 0.4f, 2.5f, false)
+            };
+
+            var milsim = _entries[(int)Feature.Milsim].configuration;
+            milsim.ranges = new[]
+            {
+                Slider(Milsim.BoundSecondsId, "Bound length (s)", 0, Milsim.DefaultBoundSeconds, 1f, 10f, false),
+                Slider(Milsim.CornerPauseId, "Corner check (s)", 1, Milsim.DefaultCornerPause, 0f, 2f, false),
+                Slider(Milsim.SpacingId, "Squad spacing (m)", 2, Milsim.DefaultSpacing, 0f, 10f, false)
+            };
+
+            // The fire team size is the one Brotherhood setting worth changing from the match setup
+            // rather than the config file, so it is on both.
+            var brotherhood = _entries[(int)Feature.Brotherhood].configuration;
+            brotherhood.ranges = new[]
+            {
+                Slider(Lltb.SquadSizeId, "Fire team size", 0, Lltb.DefaultSquadSize, 2f, 8f, true)
             };
         }
 

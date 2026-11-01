@@ -72,7 +72,7 @@ namespace MissionGunner
             var rect = new Rect(16f * scale, chatTop - SquadBarGap * scale - height, ChatWidth * scale, height);
 
             // Upper case with dashes, in the game's own "SQUAD - FOLLOW" style.
-            string text = "FIRE TEAM " + squad.members.Count + "/" + Mathf.Clamp(SquadSize.Value, 2, 8) +
+            string text = "FIRE TEAM " + squad.members.Count + "/" + SquadSizeValue +
                           " - " + RoleName(_playerRole).ToUpperInvariant() +
                           " - LEADER: " + LeaderName(squad).ToUpperInvariant();
 

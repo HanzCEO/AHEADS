@@ -457,7 +457,15 @@ namespace MissionGunner
 
             Suppression.Diagnostic = Config.Bind(
                 "Suppression", "Log diagnostics", false,
-                "Logs concussions and every advance a bot holds off.");
+                "Logs concussions, bots going to ground, and every advance a bot holds off.");
+
+            Suppression.BotDownSeconds = Config.Bind(
+                "Suppression", "Bot time down (seconds)", 1.6f,
+                new ConfigDescription(
+                    "A bot with enemy rounds passing within the fire-zone radius stops where it is, " +
+                    "gets low, and stays down this long after the last round. This is what makes " +
+                    "suppressive fire work on a bot that is already walking. 0 turns it off.",
+                    new AcceptableValueRange<float>(0f, 10f)));
 
             Visor.Enabled = Config.Bind(
                 "Harp visor", "Enabled", true,
@@ -496,6 +504,29 @@ namespace MissionGunner
             Visor.Diagnostic = Config.Bind(
                 "Harp visor", "Log diagnostics", false,
                 "Logs thermal vision being switched and any problem reading the frame back.");
+
+            Milsim.Enabled = Config.Bind(
+                "Milsim movement", "Enabled", true,
+                "Master switch. Bots move like a trained section: squads advance by bounds under " +
+                "fire, walk instead of sprinting into a fight, check their corners and keep their " +
+                "spacing. Its feel settings are on the AHEADS: Milsim Movement mutator.");
+
+            Milsim.Bound = Config.Bind(
+                "Milsim movement", "Bound by fire teams", true,
+                "Under contact a squad splits in two: one half moves while the other holds and " +
+                "covers, then they swap. Off makes squads advance as one group.");
+
+            Milsim.NoSprintRange = Config.Bind(
+                "Milsim movement", "Walk inside (metres)", 120f,
+                new ConfigDescription(
+                    "A bot stops sprinting once a target it has seen is closer than this, and while " +
+                    "it is taking fire. Sprinting is for crossing ground nobody is shooting at. 0 " +
+                    "turns the limit off.",
+                    new AcceptableValueRange<float>(0f, 600f)));
+
+            Milsim.Diagnostic = Config.Bind(
+                "Milsim movement", "Log diagnostics", false,
+                "Logs bots bounding and bots checking corners.");
 
             Logger.LogInfo("Mission Gunner loaded.");
 
@@ -557,6 +588,10 @@ namespace MissionGunner
             Platoon.Reset();
             Suppression.Reset();
             Visor.Reset();
+            Milsim.Reset();
+
+            // Squad callsigns are handed out per squad object; the squads belong to the old level.
+            Callsigns.Reset();
 
             // Terrain/MapMagic sets its own values while the level builds, so re-apply once it settles.
             TerrainApplier.RequestReapply();

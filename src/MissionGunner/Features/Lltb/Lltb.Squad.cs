@@ -29,7 +29,7 @@ namespace MissionGunner
                 return true;
             }
 
-            int max = Mathf.Clamp(SquadSize.Value, 2, 8);
+            int max = SquadSizeValue;
             if (squad.members.Count >= max)
             {
                 if (Diagnostic.Value)
@@ -61,7 +61,7 @@ namespace MissionGunner
                 return false;
             }
 
-            int need = Mathf.Clamp(SquadSize.Value, 2, 8) - 1;
+            int need = SquadSizeValue - 1;
             return fps.playerSquad.aiMembers.Count >= need;
         }
 
@@ -93,7 +93,7 @@ namespace MissionGunner
                 return false;
             }
 
-            int max = Mathf.Clamp(SquadSize.Value, 2, 8);
+            int max = SquadSizeValue;
             int need = max - 1;
 
             // A game mode or a script may already have put bots in the player's squad. Drop any
@@ -273,7 +273,7 @@ namespace MissionGunner
         /// </summary>
         private static void RememberRoster(Squad squad)
         {
-            int need = Mathf.Clamp(SquadSize.Value, 2, 8) - 1;
+            int need = SquadSizeValue - 1;
             var kept = new List<int>();
 
             // Squad members first, so a full team always keeps the bots that are actually in it.

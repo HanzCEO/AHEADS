@@ -76,6 +76,7 @@ namespace MissionGunner
         internal static ConfigEntry<float> ConcussionRadius;
         internal static ConfigEntry<float> BotRadius;
         internal static ConfigEntry<float> BotHold;
+        internal static ConfigEntry<float> BotDownSeconds;
         internal static ConfigEntry<bool> Diagnostic;
 
         // One near miss adds this much at point blank, none at the edge of the radius, and the whole
@@ -147,6 +148,9 @@ namespace MissionGunner
             _traceCount = 0;
             LastTrace.Clear();
             Bots.Clear();
+            BotFire.Clear();
+            _nextBotScan = 0f;
+            _loggedDown = 0;
             _nextPrune = 0f;
 
             _suppression = 0f;
@@ -179,6 +183,7 @@ namespace MissionGunner
                 _suppression = 0f;
                 _concussion = 0f;
                 _flash = 0f;
+                BotFire.Clear();
                 return;
             }
 
@@ -186,6 +191,7 @@ namespace MissionGunner
             _flash = Mathf.Max(0f, _flash - dt / FlashSeconds);
 
             UpdateConcussion(now);
+            UpdateBots(now, dt);
 
             // The still has faded out: release it, so the next blast takes a fresh one.
             if (_imprint != null && now >= _imprintStarted + _imprintSeconds)
@@ -561,6 +567,155 @@ namespace MissionGunner
 
         private static readonly Dictionary<int, BotState> Bots = new Dictionary<int, BotState>();
 
+        /// <summary>
+        /// How suppressed each bot is, 0 to 1. A bot with rounds cracking past it goes to ground:
+        /// it stops where it is, gets low, and stays there until the fire lifts. This is the half of
+        /// suppression that happens to a bot already on the move - <see cref="HoldsAdvance"/> only
+        /// ever stopped a bot that had not started walking yet.
+        /// </summary>
+        private static readonly Dictionary<int, float> BotFire = new Dictionary<int, float>();
+
+        private const float BotScanInterval = 0.15f;
+        private const float BotFireSeconds = 1.6f;
+        private const float BotDownThreshold = 0.3f;
+        private static float _nextBotScan;
+
+        /// <summary>Whether rounds are still cracking past this bot. Used by the movement governor.</summary>
+        internal static bool BotSuppressed(AiActorController bot)
+        {
+            if (!On || bot == null || bot.actor == null)
+            {
+                return false;
+            }
+
+            float level;
+            return BotFire.TryGetValue(Key(bot.actor.actorIndex, bot), out level) &&
+                   level >= BotDownThreshold;
+        }
+
+        /// <summary>Whether a suppressed bot should be made to get low.</summary>
+        internal static bool ForceCrouch(AiActorController bot)
+        {
+            return BotSuppressed(bot) && bot.actor != null && !bot.actor.dead;
+        }
+
+        private static int Key(int actorIndex, AiActorController bot)
+        {
+            return actorIndex >= 0 ? actorIndex : bot.GetInstanceID();
+        }
+
+        /// <summary>
+        /// Decays every bot's suppression and, a few times a second, looks for bots that enemy rounds
+        /// are currently passing. A bot that has just gone to ground has its advance cancelled once,
+        /// so it stops where it is instead of walking on into the fire.
+        /// </summary>
+        private static void UpdateBots(float now, float dt)
+        {
+            float decay = dt / Mathf.Max(0.1f, BotDownSeconds.Value);
+
+            if (BotFire.Count > 0)
+            {
+                var keys = new List<int>(BotFire.Keys);
+                for (int i = 0; i < keys.Count; i++)
+                {
+                    int key = keys[i];
+                    float level = BotFire[key] - decay;
+                    if (level <= 0f)
+                    {
+                        BotFire.Remove(key);
+                    }
+                    else
+                    {
+                        BotFire[key] = level;
+                    }
+                }
+            }
+
+            if (now < _nextBotScan)
+            {
+                return;
+            }
+
+            _nextBotScan = now + BotScanInterval;
+
+            float radius = BotRadius.Value;
+            if (radius <= 0f || ActorManager.instance == null || ActorManager.instance.actors == null)
+            {
+                return;
+            }
+
+            var actors = ActorManager.instance.actors;
+            for (int i = 0; i < actors.Count; i++)
+            {
+                var actor = actors[i];
+                if (actor == null || actor.dead || !actor.aiControlled)
+                {
+                    continue;
+                }
+
+                if (actor.IsSeated() || actor.IsSwimming() || actor.IsOnLadder() ||
+                    actor.parachuteDeployed || actor.fallenOver)
+                {
+                    continue;
+                }
+
+                if (!InBeatenZone(actor.CenterPosition(), actor.team, radius))
+                {
+                    continue;
+                }
+
+                var bot = actor.controller as AiActorController;
+                if (bot == null)
+                {
+                    continue;
+                }
+
+                int key = Key(actor.actorIndex, bot);
+                float before;
+                BotFire.TryGetValue(key, out before);
+                BotFire[key] = 1f;
+
+                // Going to ground is the moment the advance stops. Only on the crossing, or a bot
+                // under sustained fire would cancel its path four times a second.
+                if (before < BotDownThreshold)
+                {
+                    GoToGround(bot);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Stops a bot that has walked into fire: the path is cancelled where it stands. Everything
+        /// one-shot - cover moves, player orders, scripted paths, vehicle entry, repairs - is left
+        /// alone, because cancelling those would strand the squad.
+        /// </summary>
+        private static void GoToGround(AiActorController bot)
+        {
+            if (bot.actor == null || !bot.HasPath() || bot.IsMovingToCover() ||
+                bot.isCompletingPlayerMoveOrder || bot.IsFollowingScriptedPath() ||
+                bot.IsEnteringVehicle() || bot.IsRepairing())
+            {
+                return;
+            }
+
+            var squad = bot.GetSquad();
+            if (squad != null && squad.pickingUpPassengers)
+            {
+                return;
+            }
+
+            bot.CancelPath(false);
+
+            if (Diagnostic.Value && _loggedDown < 20)
+            {
+                _loggedDown++;
+                MissionGunnerPlugin.Log.LogInfo(
+                    "suppression: actor " + ActorKey(bot) + " went to ground under fire");
+            }
+        }
+
+        private static int _loggedDown;
+
         private static BotState GetBot(int key)
         {
             BotState state;
@@ -930,6 +1085,11 @@ namespace MissionGunner
             _vignette.filterMode = FilterMode.Bilinear;
             _vignette.hideFlags = HideFlags.DontUnloadUnusedAsset;
             return _vignette;
+        }
+
+        private static int ActorKey(AiActorController bot)
+        {
+            return bot.actor != null ? bot.actor.actorIndex : -1;
         }
 
         private static string Format(Vector3 position)

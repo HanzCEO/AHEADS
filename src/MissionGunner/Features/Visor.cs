@@ -306,6 +306,10 @@ namespace MissionGunner
 
             _markerSize = Mathf.Max(MarkerSize, 0.1f);
 
+            // The weapon first: thermal has to cover it too, and it is composited as an image rather
+            // than blitted, so it lands here rather than in the camera pass.
+            DrawGun();
+
             DrawChrome(scale);
             DrawSpotted(camera, scale);
             DrawTeam(camera, player, scale);

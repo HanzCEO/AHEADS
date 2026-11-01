@@ -427,10 +427,18 @@ Bot fire-zone radius (metres) = 8
 # Acceptable value range: From 0 to 15
 Bot reluctance (seconds) = 2.5
 
-## Logs concussions and every advance a bot holds off.
+## Logs concussions, bots going to ground, and every advance a bot holds off.
 # Setting type: Boolean
 # Default value: false
 Log diagnostics = false
+
+## A bot with enemy rounds passing within the fire-zone radius stops where it is, gets low, and
+## stays down this long after the last round. This is what makes suppressive fire work on a bot that
+## is already walking. 0 turns it off.
+# Setting type: Single
+# Default value: 1.6
+# Acceptable value range: From 0 to 10
+Bot time down (seconds) = 1.6
 [Harp visor]
 
 ## Master switch. A combat visor you always wear: enemies you can see are bracketed with their
@@ -440,8 +448,8 @@ Log diagnostics = false
 # Default value: true
 Enabled = true
 
-## Toggles thermal vision. The whole view is replaced with a heat picture of it, on a palette from
-## cold black through ironbow to white-hot, with bodies glowing. The game's HUD and the visor's own
+## Toggles thermal vision. The whole view, weapon included, is replaced with a black and white heat
+## picture of it: cold is black, warm is grey, bodies are white. The game's HUD and the visor's own
 ## markers still draw over it.
 # Setting type: KeyboardShortcut
 # Default value: T
@@ -469,6 +477,32 @@ Spotting range (metres) = 350
 Squad range (metres) = 400
 
 ## Logs thermal vision being switched and any problem reading the frame back.
+# Setting type: Boolean
+# Default value: false
+Log diagnostics = false
+[Milsim movement]
+
+## Master switch. Bots move like a trained section: squads advance by bounds under fire, walk instead
+## of sprinting into a fight, check their corners and keep their spacing. Its feel settings are on the
+## AHEADS: Milsim Movement mutator.
+# Setting type: Boolean
+# Default value: true
+Enabled = true
+
+## Under contact a squad splits in two: one half moves while the other holds and covers, then they
+## swap. Off makes squads advance as one group.
+# Setting type: Boolean
+# Default value: true
+Bound by fire teams = true
+
+## A bot stops sprinting once a target it has seen is closer than this, and while it is taking fire.
+## Sprinting is for crossing ground nobody is shooting at. 0 turns the limit off.
+# Setting type: Single
+# Default value: 120
+# Acceptable value range: From 0 to 600
+Walk inside (metres) = 120
+
+## Logs bots bounding and bots checking corners.
 # Setting type: Boolean
 # Default value: false
 Log diagnostics = false

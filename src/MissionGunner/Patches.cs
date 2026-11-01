@@ -239,23 +239,27 @@ namespace MissionGunner
             }
         }
 
-        // AiActorController.Velocity(): turn-rate limit the movement direction for infantry.
+        // AiActorController.Velocity(): the single place infantry movement is decided. The doctrine
+        // governor runs first - it may hold the bot still - and the turn-rate limiter after it.
         [HarmonyPatch(typeof(AiActorController), "Velocity")]
         private static class VelocityPatch
         {
             private static void Postfix(AiActorController __instance, ref Vector3 __result)
             {
+                __result = Milsim.Govern(__instance, __result);
                 __result = BotNav.SmoothVelocity(__instance, __result);
             }
         }
 
-        // AiActorController.UpdateSprintFlag(): the leader does not sprint away from its squad.
+        // AiActorController.UpdateSprintFlag(): the leader does not sprint away from its squad, and
+        // nobody sprints into a firefight.
         [HarmonyPatch(typeof(AiActorController), "UpdateSprintFlag")]
         private static class UpdateSprintFlagPatch
         {
             private static void Postfix(AiActorController __instance, ref bool __result)
             {
                 __result = Tactics.AllowLeaderSprint(__instance, __result);
+                __result = Milsim.AllowSprint(__instance, __result);
             }
         }
 
@@ -289,6 +293,7 @@ namespace MissionGunner
                 RouteVariety.OnSpawn(__instance);
                 RagdollStance.OnSpawn(__instance.actor);
                 Suppression.OnSpawn(__instance);
+                Milsim.OnSpawn(__instance);
             }
         }
 
@@ -315,6 +320,12 @@ namespace MissionGunner
                 if (RagdollStance.TryGetHeldStance(__instance, out held))
                 {
                     __result = held == Actor.Stance.Crouch;
+                }
+
+                // A bot with rounds cracking past it gets low, whatever its AI would rather do.
+                if (Suppression.ForceCrouch(__instance))
+                {
+                    __result = true;
                 }
             }
         }

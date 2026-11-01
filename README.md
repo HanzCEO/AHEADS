@@ -23,11 +23,14 @@ off until you tick them, and the game saves them with the rest of the setup, lik
 | `AHEADS: Platoon Coordination` | 10 - the platoon net (needs Long Live The Brotherhood) |
 | `AHEADS: Suppression` | 11 - near misses, concussion, bots that will not walk into fire |
 | `AHEADS: Harp Visor` | 12 - spotting markers, fire team markers, thermal vision |
+| `AHEADS: Milsim Movement` | 13 - bots that bound, walk, check corners and keep spacing |
 
 Most mutators are switches and nothing more; those features' settings stay in
-`BepInEx\config\local.missiongunner.cfg`. Four have a settings button. Ear Pro's holds all of its
+`BepInEx\config\local.missiongunner.cfg`. Five have a settings button. Ear Pro's holds all of its
 settings (feature 9). Suppression's holds its feel settings (feature 11). The Harp Visor's holds its
-marker size, spotting range and thermal gain (feature 12). Squad Voices' picks the ear
+marker size, spotting range and thermal gain (feature 12). Milsim Movement's holds its bound length,
+corner check and spacing (feature 13). Long Live The Brotherhood's holds the fire team size. Squad
+Voices' picks the ear
 for each comms net (see Squad voices) and where the voice server runs: every GPU this machine has, as
 GPU A, GPU B, GPU C... with its name, in the order Windows lists them, then the CPU. It starts on the
 GPU with the most dedicated memory. The list is made afresh each time the game starts. A feature's
@@ -585,9 +588,13 @@ Membership is sticky: a squad already in the platoon keeps its place while it is
 
 Their leaders talk on the platoon net, which is shown in the squad chat box and voiced in the
 `Platoon comms` ear (by default the right one; your own squad is in the left). Squads are called by
-their phonetic callsign, from the game's squad number: squad 1 is "Squad Alpha", squad 2 "Squad
-Bravo", and so on to "Squad Zulu" (squad 26). The squad net uses the same callsigns when it names
-another squad, as in a flank.
+a callsign made of the NATO phonetic alphabet and their platoon number: "Alpha-One", "Bravo-One",
+"Charlie-Two". The letter is the squad's place within its platoon, the number is the platoon. Squads
+on a team are grouped four to a platoon in the order they are given a callsign, so the first four are
+Alpha-One to Delta-One and the next four are Alpha-Two to Delta-Two - a team never runs past Delta
+before its platoon number goes up. A callsign is fixed for the life of the squad, so a squad does not
+change its name mid-firefight because another squad spawned or died. The squad net uses the same
+callsigns when it names another squad, as in a flank.
 
 A net that says everything is a net nobody listens to, so it only carries what the platoon does not
 already know:
@@ -606,21 +613,21 @@ repeat itself word for word.
 On the net:
 - **Contact.** A platoon squad that comes into contact after 20 s without one reports it once
   (at most every 45 s). It names the place against the nearest objective, as a platoon uses known
-  reference points: "Squad Charlie, contact, east of Harbor!", "Squad Charlie, taking fire, east of
-  Harbor!", "Squad Charlie, enemy vehicle east of Harbor!". With no objective within 250 m it gives
+  reference points: "Charlie-One, contact, east of Harbor!", "Charlie-One, taking fire, east of
+  Harbor!", "Charlie-One, enemy vehicle east of Harbor!". With no objective within 250 m it gives
   bearing and range from itself instead.
 - **Support.** When squad tactics (feature 8) sends one platoon squad round the flank of
   another's contact, the pinned squad asks for support and the helper answers with its side.
 - **Objectives.** A platoon squad within 150 m of an objective says when your team takes it
-  ("Squad Bravo, Harbor is secure.") or loses it. A point that changes hands again within 30 s is
+  ("Bravo-One, Harbor is secure.") or loses it. A point that changes hands again within 30 s is
   not announced again.
 - **Movement.** A platoon squad given a new attack or defend order says where it is going, at most
-  once a minute: "Squad Delta, moving on Harbor.", "Squad Delta, digging in at Harbor."
+  once a minute: "Delta-One, moving on Harbor.", "Delta-One, digging in at Harbor."
 
 **Calling for support.** `Call for support` (N) calls in the spot under your crosshair, up to 1 km
-away. Your call goes on the net with its bearing and range from you: "Platoon, Squad Alpha,
+away. Your call goes on the net with its bearing and range from you: "Platoon, Alpha-One,
 requesting support at bearing 120, 300 meters." The nearest free platoon squad answers and moves to
-a point beside it, on its own side, as in a flank: "Squad Bravo, copy, moving to support, flanking
+a point beside it, on its own side, as in a flank: "Bravo-One, copy, moving to support, flanking
 from the left." It then goes back to its own order once it arrives, meets the enemy, or after 60 s.
 A squad is free when it is on foot, on an attack or move order and not fighting. With none free, the
 nearest platoon squad says it is committed. Once every 10 s. This works whether or not the squad
@@ -728,19 +735,29 @@ where they were last seen with broken, dimmer ticks, and fade out over 20 s, so 
 "there is a man there" and "there was a man there" is the shape of the marker. A contact already
 covered by an enemy you can see is not drawn twice.
 
-**Thermal vision.** `Thermal vision` (T by default) replaces the view with a heat picture:
+**Thermal vision.** `Thermal vision` (T by default) replaces the view with a heat picture. It is
+black and white, like a real thermal sight: cold is black, warm is grey, hot is white.
 
 - **How.** The mod ships as a DLL, and Unity will not compile shader source at runtime, so the heat
   picture is made on the CPU instead. A component on the live camera copies its finished frame into a
-  small render target, reads it back asynchronously, maps every pixel through a heat palette, and
-  blits the result back in the frame's place. The game's own HUD and this visor's markers still draw
-  over it, because they are drawn after the camera.
-- **The palette.** Cold is near-black, then ironbow - purple, red, orange - and white-hot at the top.
-- **What is hot.** The frame's brightness only ever sets the cold wash; a body's heat is added on top
-  of it. A thermal sight shows a cool world and hot bodies, and mapping brightness straight through
-  the whole palette would make a sunlit sky white and a man in front of it vanish. Enemies the visor
-  can see glow hottest, the fire team less, and each is drawn as an upright ellipse the size of the
-  body rather than a round blob, so a man reads as a man and not as a lamp.
+  small render target, reads it back asynchronously, maps every pixel to a grey level, and blits the
+  result back in the frame's place. The game's own HUD and this visor's markers still draw over it,
+  because they are drawn after the camera.
+- **Auto-levelling.** Every frame is measured and stretched: the darkest and brightest 2% are found,
+  and everything between them is spread across the range. Without that, a night map and a noon map
+  produce two completely different pictures and one of them is a black screen. The same window is
+  reused for the weapon, so the two agree about what dark and bright mean that frame.
+- **What is hot.** The frame's brightness only ever sets the cold end of the scale; a body's heat is
+  added on top of it. A thermal sight shows a cool world and hot bodies, and mapping brightness
+  straight through the whole range would make a sunlit sky white and a man in front of it vanish.
+  Enemies the visor can see glow hottest, the fire team less, and each is drawn as an upright ellipse
+  the size of the body rather than a round blob, so a man reads as a man and not as a lamp.
+- **The weapon.** The weapon is drawn by a second camera that renders after the world, so it gets its
+  own pass: that camera's image is copied out, mapped to grey with a little warmth added, and
+  composited over the screen in OnGUI - which is where alpha blending comes for free, so the weapon's
+  own pixels are drawn and its transparent background is not. Blitting a half-transparent image in
+  the camera pass instead would paint over the world the weapon sits on. If a weapon camera is ever
+  found rendering on a solid background, it is left in ordinary colours rather than guessed at.
 - **Resolution.** The picture is 384 pixels across by default (`Thermal resolution`), smoothed back
   up to the full screen. Real thermal sights are low resolution and grainy, and a small buffer is
   what keeps the per-frame work to about a millisecond. Grain and a vignette are added on the way
@@ -774,6 +791,54 @@ Under `[Harp visor]`:
 | `Squad range (metres)` | `400` | How far away a squadmate is still marked. 0 turns the markers off. |
 | `Log diagnostics` | `false` | Logs thermal being switched, and any problem reading the frame back. |
 
+## Feature 13 - milsim movement
+
+Vanilla infantry move as individuals: each one runs at its own waypoint at its own speed. A squad
+therefore arrives as a scattered crowd, sprints straight through a firefight, and takes every corner
+at full tilt. This feature puts a small set of trained-section habits on top of that.
+
+All of it is expressed at the one place infantry movement is decided, `AiActorController.Velocity()`,
+so it applies to every bot without touching the game's own order, cover or vehicle logic. Everything
+one-shot is exempt - cover moves, player orders, scripted paths, vehicle entry and repair trips all
+have to be allowed to finish.
+
+**Bounding.** Under contact a squad is split in two: one half moves while the other holds and covers,
+then they swap, every `Bound length` seconds. Nothing is teleported or re-ordered - the covering half
+simply does not walk while it is covering. On a quiet approach there is nothing to cover against and
+the whole squad walks. Turn it off with `Bound by fire teams` and squads advance as one group.
+
+**Walk, do not run.** A bot stops sprinting once a target it has seen is closer than `Walk inside`
+(120 m), and while it is taking fire. Sprinting is for crossing ground nobody is shooting at.
+
+**Corners.** A sharp turn in a route is taken as a stop rather than as a swing: the bot pauses for
+`Corner check` seconds at the corner before it rounds it.
+
+**Spacing.** A bot about to walk into the back of a squadmate eases off instead of crowding through
+it, so a squad moves as a spaced line. Only squadmates ahead count; one behind is following, not
+blocking.
+
+**Going to ground.** That is feature 11's job and this defers to it: a bot with rounds cracking past
+it stops where it is and gets low.
+
+### Settings
+
+On the `AHEADS: Milsim Movement` mutator:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `Bound length (s)` | `3.5` | How long each half of a squad moves before they swap. 1 to 10. |
+| `Corner check (s)` | `0.35` | How long a bot pauses at a sharp turn. 0 turns the pause off. |
+| `Squad spacing (m)` | `3` | How close a bot may get to a squadmate ahead before it eases off. 0 turns it off. |
+
+Under `[Milsim movement]`:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | `true` | Master switch. |
+| `Bound by fire teams` | `true` | Off makes squads advance as one group. |
+| `Walk inside (metres)` | `120` | A bot stops sprinting inside this range of a seen target. 0 turns it off. |
+| `Log diagnostics` | `false` | Logs bots bounding and bots checking corners. |
+
 ## Layout
 
 ```
@@ -784,7 +849,7 @@ src\MissionGunner\
   HudRunner.cs                      per-frame driver for the overlays
   HudStyle.cs                       shared Ravenfield-style look: game font, outlines, team colours
   Phrases.cs                        several wordings of one radio line, never the same twice in a row
-  Callsigns.cs                      squad callsigns in the NATO phonetic alphabet
+  Callsigns.cs                      squad callsigns: NATO letter and platoon number
   Features\
     Vegetation.cs                   feature 1 - terrain settings and the re-apply runner
     Concealment.cs                  feature 2
@@ -808,7 +873,8 @@ src\MissionGunner\
     Platoon.cs                      feature 10 - the platoon net and calls for support
     Suppression.cs                  feature 11 - near misses, concussion, and bots that avoid fire
     Visor.cs                        feature 12 - spotting and fire team markers
-    Visor.Thermal.cs                feature 12 - the thermal vision render hook and its palette pass
+    Visor.Thermal.cs                feature 12 - the thermal render hooks, the grey pass and the weapon overlay
+    Milsim.cs                       feature 13 - bounding, walk-not-sprint, corners and spacing
   MissionGunner.cfg.example         default config template
 build.ps1                           builds every .cs under src\MissionGunner and deploys
 ```
@@ -907,9 +973,12 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   the membership test, and it is what `Tactics.SendSupport` is given, so a squad outside the roster
   can neither talk nor be tasked. Membership is sticky and rebuilt once a second; do not make it a
   bare distance test again - that put the whole team on one net.
-- Squad callsigns come from `Squad.number` through `Callsigns`, so a squad keeps the same name for
-  the whole match. The phrase templates take the callsign as `{0}` and must not repeat the word
-  "Squad" in front of it.
+- Squad callsigns are handed out by `Callsigns`, which keeps a squad's name for the life of the
+  squad: the letter is its slot within its platoon, the number is the platoon, and four squads make
+  a platoon. It is deliberately not `Squad.number`, which is a session-wide counter that never
+  resets - after a few matches squad numbers are in the dozens and the letters would be nonsense.
+  The phrase templates take the callsign as `{0}` and must not repeat the word "Squad" in front of
+  it, because the callsign is now the whole name.
 - `PhraseSet.Pick` draws from the variants other than the one it gave last. It is main-thread only
   (`UnityEngine.Random`), which is where every callout is built.
 - Callout de-duplication is keyed by the enemy squad number (or vehicle instance ID), not by the
@@ -992,20 +1061,32 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   does not change inside a tenth of a second.
 - Thermal is a CPU pass because a BepInEx plugin is a DLL. Unity cannot compile shader source at
   runtime and a `.shader` file has to be in an asset bundle, which this mod does not ship, so the
-  palette is applied over the pixels instead of in a fragment shader. Do not "fix" this by trying
+  mapping is applied over the pixels instead of in a fragment shader. Do not "fix" this by trying
   `Shader.Find` on a shader that is not in the game.
 - The thermal readback is asynchronous and never waited on. A blocking `ReadPixels` in
   `OnRenderImage` costs a full GPU/CPU sync every frame; the asynchronous request only ever shows a
   picture that has already arrived, so the cost is a frame or two of lag rather than a stall. The
   blocking path exists as a fallback for a driver that refuses the request, and it logs once.
-- Thermal's luminance only sets the cold end of the palette (`ColdCeiling`). Mapping brightness
-  straight through the whole palette makes a bright sky white, and a man in front of it disappears -
+- Every thermal frame is auto-levelled before it is mapped. A night map and a noon map have wildly
+  different luminance ranges, and a fixed mapping makes one of them a black screen. The window is
+  widened when the frame is nearly flat, or the grain would be amplified into static.
+- Thermal's luminance only sets the cold end of the scale (`ColdCeiling`). Mapping brightness
+  straight through the whole range makes a bright sky white, and a man in front of it disappears -
   which is the opposite of what a thermal sight is for.
 - A body's heat is an upright ellipse with a flat hot core, not a radial gradient. A round gradient
   reads as a glowing lamp; a person is taller than they are wide and roughly even in temperature
   across the torso, so the core is at full strength and only the rim falls off.
-- The thermal pass replaces the world camera's output, so the game's HUD and this visor's markers
-  still draw over it. The first-person weapon is a separate camera that renders afterwards, so it
-  stays in ordinary colours - the weapon is outside the sight picture, which is also how a real
-  thermal optic looks. Do not try to heat-map it too: that camera's background is transparent, and a
-  blit over it would paint out the world behind it.
+- The world camera's thermal picture is blitted in the camera pass, but the weapon is not: the
+  weapon camera renders afterwards onto a transparent background, and blitting a half-transparent
+  image there paints over the world the weapon sits on. The weapon's image is copied out instead and
+  composited over the screen in `OnGUI`, where alpha blending does the right thing by itself.
+- Bots clipping through walls was feature 4, not the navigation patches. A bent route was checked
+  waypoint by waypoint, but a bot walks the *lines between* waypoints, and two points can both be on
+  the navmesh with a wall between them. Every rebuilt leg is now sampled before the route is
+  adopted, and a route that fails is dropped entirely in favour of the A* one, which is guaranteed
+  clear. The turn-rate limiter had the same bug from the other side - it rounded corners, and the
+  rounded diagonal cuts through the corner - so a heading change past `SharpTurn` is now taken
+  exactly instead of blended.
+- A bot that is on a path and has not moved for two seconds is now unstuck: its path is dropped so
+  the AI asks for a fresh one. The cancellation also clears the path cooldown, so the new request is
+  not held back. Without this a bot that walked into a wall stood there for the rest of the match.

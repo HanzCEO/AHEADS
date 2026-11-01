@@ -34,6 +34,29 @@ namespace MissionGunner
         }
 
         internal static ConfigEntry<int> SquadSize;
+
+        // The same size, on the mutator, where it is worth changing from match to match. The config
+        // entry above is the master; the mutator setting wins when it has been set.
+        internal const string SquadSizeId = "fireTeamSize";
+        internal const float DefaultSquadSize = 4f;
+        internal const int MinSquadSize = 2;
+        internal const int MaxSquadSize = 8;
+
+        /// <summary>
+        /// How many actors the fire team holds, the player included. Read through here rather than
+        /// off the config entry so the mutator's slider is honoured too.
+        /// </summary>
+        internal static int SquadSizeValue
+        {
+            get
+            {
+                int fromMutator = Mathf.RoundToInt(
+                    Mutators.Range(Mutators.Feature.Brotherhood, SquadSizeId, DefaultSquadSize));
+
+                int size = fromMutator >= MinSquadSize ? fromMutator : SquadSize.Value;
+                return Mathf.Clamp(size, MinSquadSize, MaxSquadSize);
+            }
+        }
         internal static ConfigEntry<float> MaxWait;
         internal static ConfigEntry<float> RadioGap;
         internal static ConfigEntry<float> CalloutRange;

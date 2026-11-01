@@ -10,17 +10,26 @@ namespace MissionGunner
     /// The mod cannot ship a shader - a BepInEx plugin is a DLL, and Unity will not compile shader
     /// source at runtime - so the heat picture is made on the CPU instead. A component on the live
     /// camera copies its finished frame into a small render target in <see cref="OnRenderImage"/>,
-    /// reads it back asynchronously, and maps every pixel through a heat palette; the result is
-    /// blitted back in place of the frame. Everything drawn after the camera - the game's own HUD and
-    /// this visor - is untouched, so the overlay still sits on top of the thermal picture.
+    /// reads it back asynchronously, maps every pixel to a grey level, and blits the result back in
+    /// place of the frame. Everything drawn after the camera - the game's own HUD and this visor -
+    /// is untouched, so the overlay still sits on top of the thermal picture.
+    ///
+    /// It is black and white, like a thermal sight: cold is black, warm is grey, hot is white.
     ///
     /// The picture is deliberately small (<see cref="ThermalWidth"/> pixels across, 384 by default).
     /// Real thermal sights are low resolution and grainy, and a small buffer is what keeps the CPU
     /// pass to about a millisecond. It is blitted back up with bilinear filtering.
     ///
+    /// Every frame is auto-levelled: the darkest and brightest few percent of the frame are found
+    /// and the rest is stretched between them before the heat is added. Without that, a night map
+    /// and a noon map map to two completely different pictures and one of them is a black screen.
+    ///
     /// Reading the frame back is the expensive part, so it is done with <see cref="AsyncGPUReadback"/>
     /// and never waited on: the picture shown is the one that finished, so thermal lags the world by a
     /// frame or two. If the readback is unavailable or errors, it falls back to a blocking read.
+    ///
+    /// The weapon is drawn by a second camera that renders after the world, so it needs its own pass;
+    /// see <see cref="CaptureGun"/> and <see cref="DrawGun"/>.
     /// </summary>
     internal static partial class Visor
     {
@@ -28,18 +37,22 @@ namespace MissionGunner
         private const int MaxThermalWidth = 960;
         private const int MaxHotSpots = 96;
 
-        // Where the luminance half of the picture tops out: the palette's cold end. A body's heat is
-        // added on top of it, so only something hot reaches the warm half. The visible brightness of
-        // the world is not its temperature - a sunlit sky is not hot and a shadowed engine is - so
-        // the frame only ever sets the cold wash, never the heat.
-        private const int ColdCeiling = 95;
+        // Where the luminance half of the picture tops out. A body's heat is added on top of it, so
+        // only something hot reaches white. The visible brightness of the world is not its
+        // temperature - a sunlit sky is not hot and a shadowed engine is - so the frame only ever
+        // sets the cold wash, never the heat.
+        private const int ColdCeiling = 120;
+
+        // A weapon in the hands is warm, not hot: this much is added to every pixel of the weapon
+        // pass so it reads as carried rather than as part of the cold world.
+        private const int GunWarmth = 55;
 
         // Vignette: the corners of the picture are darkened by this much out of 1024, and never past
-        // MinShade, so the palette is never pushed below its darkest entry.
+        // MinShade, so the palette is never pushed below black.
         private const int VignetteFalloff = 150;
         private const int MinShade = 700;
 
-        /// <summary>A body's heat, in screen space, for the palette pass to add.</summary>
+        /// <summary>A body's heat, in screen space, for the grey pass to add.</summary>
         private struct HotSpot
         {
             internal float X;         // 0 to 1 across the screen, from the left
@@ -55,7 +68,10 @@ namespace MissionGunner
         private static bool _thermal;
         private static Camera _hookedCamera;
         private static VisorThermalCamera _hook;
+        private static Camera _hookedGun;
+        private static VisorThermalGunCamera _gunHook;
 
+        // The world pass.
         private static RenderTexture _small;
         private static Texture2D _picture;
         private static Texture2D _readback;
@@ -63,16 +79,33 @@ namespace MissionGunner
         private static byte[] _bytes;
         private static byte[] _heat;
         private static int[] _darkX;
-        private static Color32[] _palette;
-        private static byte[] _curve;
+        private static int[] _histogram;
         private static int _width;
         private static int _height;
+
+        // The weapon pass. It keeps its own buffers because it runs at a different moment and may be
+        // a different size, and its output is composited in OnGUI rather than blitted.
+        private static RenderTexture _gunSmall;
+        private static Texture2D _gunPicture;
+        private static Color32[] _gunPixels;
+        private static byte[] _gunBytes;
+        private static int _gunWidth;
+        private static int _gunHeight;
+        private static bool _gunReady;
+        private static bool _gunDraw;
+        private static bool _gunPending;
+        private static bool _gunFallback;
 
         private static bool _pending;
         private static bool _ready;
         private static bool _fallback;
         private static bool _warned;
         private static uint _noise = 22222u;
+
+        // The auto-level window found on the last world frame, reused by the weapon pass so the two
+        // agree about what "dark" and "bright" mean this frame.
+        private static int _low = 0;
+        private static int _high = 255;
 
         /// <summary>Thermal vision is switched on and the visor is actually running.</summary>
         internal static bool ThermalOn
@@ -86,9 +119,10 @@ namespace MissionGunner
 
             if (_thermal)
             {
-                // Whatever is in _picture is from the last time thermal was on, possibly a different
-                // level. Do not show it for a frame while the first capture of this one is in flight.
+                // Whatever is in the buffers is from the last time thermal was on, possibly a
+                // different level. Do not show it for a frame while the first capture is in flight.
                 _ready = false;
+                _gunReady = false;
             }
 
             if (Diagnostic.Value)
@@ -102,41 +136,68 @@ namespace MissionGunner
             _thermal = false;
             Detach();
             Release();
+            ReleaseGun();
             _hotSpotCount = 0;
         }
 
         /// <summary>
-        /// Keeps the render hook on whichever camera the player is looking through, and off when
+        /// Keeps the render hooks on whichever cameras the player is looking through, and off when
         /// thermal is off. Runs every frame: the player changes camera on death, in a vehicle and in
         /// photo mode, and a component left on a camera that is no longer rendering would do nothing.
         /// </summary>
         internal static void TickThermal()
         {
-            Camera camera = null;
+            Camera world = null;
+            Camera gun = null;
+
             if (ThermalOn && GameManager.instance != null && LocalPlayer.controller != null)
             {
-                camera = LocalPlayer.GetCurrentCameraIncludeSpectator();
+                world = LocalPlayer.GetCurrentCameraIncludeSpectator();
+
+                var viewmodel = LocalPlayer.controller.fpViewModelCamera;
+                if (viewmodel != null && viewmodel.isActiveAndEnabled && viewmodel != world)
+                {
+                    gun = viewmodel;
+                }
             }
 
-            if (camera == _hookedCamera && _hook != null)
+            if (world != _hookedCamera)
             {
-                return;
+                Detach();
+
+                if (world != null)
+                {
+                    _hook = world.GetComponent<VisorThermalCamera>();
+                    if (_hook == null)
+                    {
+                        _hook = world.gameObject.AddComponent<VisorThermalCamera>();
+                    }
+
+                    _hookedCamera = world;
+                }
             }
 
-            Detach();
-
-            if (camera == null)
+            if (gun != _hookedGun)
             {
-                return;
+                DetachGun();
+
+                if (gun != null)
+                {
+                    _gunHook = gun.GetComponent<VisorThermalGunCamera>();
+                    if (_gunHook == null)
+                    {
+                        _gunHook = gun.gameObject.AddComponent<VisorThermalGunCamera>();
+                    }
+
+                    _hookedGun = gun;
+                }
             }
 
-            _hook = camera.GetComponent<VisorThermalCamera>();
-            if (_hook == null)
+            // A weapon seen from outside the body, or no weapon at all: nothing to composite.
+            if (gun == null)
             {
-                _hook = camera.gameObject.AddComponent<VisorThermalCamera>();
+                _gunReady = false;
             }
-
-            _hookedCamera = camera;
         }
 
         private static void Detach()
@@ -148,6 +209,17 @@ namespace MissionGunner
 
             _hook = null;
             _hookedCamera = null;
+        }
+
+        private static void DetachGun()
+        {
+            if (_gunHook != null)
+            {
+                UnityEngine.Object.Destroy(_gunHook);
+            }
+
+            _gunHook = null;
+            _hookedGun = null;
         }
 
         /// <summary>
@@ -179,6 +251,31 @@ namespace MissionGunner
                 Graphics.Blit(source, destination);
             }
         }
+
+        /// <summary>
+        /// Called from the weapon camera's hook. The weapon camera is left exactly as it was; its
+        /// image is copied out only so the greyscale version of it can be composited over the top in
+        /// OnGUI, where alpha blending comes for free. Blitting a half-transparent image here instead
+        /// would paint over the world the weapon is drawn on top of.
+        /// </summary>
+        internal static void RenderThermalGun(RenderTexture source, RenderTexture destination)
+        {
+            if (source == null)
+            {
+                return;
+            }
+
+            Graphics.Blit(source, destination);
+
+            if (!ThermalOn)
+            {
+                return;
+            }
+
+            CaptureGun(source);
+        }
+
+        // ------------------------------------------------------------------ capture
 
         private static void Capture(RenderTexture source)
         {
@@ -270,40 +367,95 @@ namespace MissionGunner
 
         private static void Finish()
         {
-            Repaint();
+            RepaintWorld();
 
             _picture.SetPixels32(_pixels);
             _picture.Apply(false, false);
             _ready = true;
         }
 
-        // ------------------------------------------------------------------ the palette pass
+        private static void CaptureGun(RenderTexture source)
+        {
+            if (!EnsureGunBuffers(source))
+            {
+                return;
+            }
+
+            if (_gunFallback || _gunPending)
+            {
+                return;
+            }
+
+            Graphics.Blit(source, _gunSmall);
+
+            _gunPending = true;
+            try
+            {
+                AsyncGPUReadback.Request(_gunSmall, 0, TextureFormat.RGBA32, OnGunReadback);
+            }
+            catch (Exception e)
+            {
+                _gunPending = false;
+                _gunFallback = true;
+                Warn("weapon readback unavailable: " + e.Message);
+            }
+        }
+
+        private static void OnGunReadback(AsyncGPUReadbackRequest request)
+        {
+            _gunPending = false;
+
+            if (_gunBytes == null || _gunPicture == null)
+            {
+                return;
+            }
+
+            if (request.hasError)
+            {
+                _gunFallback = true;
+                Warn("the weapon readback failed; the weapon stays in ordinary colours");
+                return;
+            }
+
+            var data = request.GetData<byte>();
+            if (data.Length < _gunBytes.Length)
+            {
+                return;
+            }
+
+            data.CopyTo(_gunBytes);
+            FinishGun();
+        }
+
+        private static void FinishGun()
+        {
+            _gunDraw = RepaintGun();
+
+            _gunPicture.SetPixels32(_gunPixels);
+            _gunPicture.Apply(false, false);
+            _gunReady = _gunDraw;
+        }
+
+        // ------------------------------------------------------------------ the grey pass
 
         /// <summary>
-        /// Turns the captured frame into a heat picture. Luminance becomes the cold wash of the
-        /// picture, a body's heat is added where the visor knows one is, and the total is put through
-        /// a contrast curve and the palette. Everything is integer work over preallocated buffers, so
-        /// a pass costs no allocations and no square roots.
-        ///
-        /// The luminance half is kept inside the palette's cold end (<see cref="ColdCeiling"/>)
-        /// rather than spanning the whole palette. Without that, a bright sky or a sunlit wall maps
-        /// to white and a man in front of it disappears; a thermal sight shows a cool world and hot
-        /// bodies, and that is the contrast this reproduces.
+        /// Turns the captured frame into a black-and-white heat picture. The frame is auto-levelled
+        /// first, then its luminance sets the cold wash, a body's heat is added where the visor knows
+        /// one is, and the total is darkened at the edges and grained.
         /// </summary>
-        private static void Repaint()
+        private static void RepaintWorld()
         {
             byte[] source = _bytes;
             byte[] heat = _heat;
             Color32[] output = _pixels;
-            Color32[] palette = _palette;
-            byte[] curve = _curve;
             int[] darkX = _darkX;
 
-            BuildCurve();
+            Level(source, _width * _height);
             BuildHeat();
 
             int width = _width;
             int height = _height;
+            float gain = Mathf.Max(ThermalGain, 0.1f);
 
             for (int y = 0, i = 0; y < height; y++)
             {
@@ -313,16 +465,10 @@ namespace MissionGunner
                 for (int x = 0; x < width; x++, i++)
                 {
                     int o = i << 2;
-
-                    // 0.21, 0.72, 0.07: how bright the frame is, which is all a heat picture can
-                    // be made from without a shader.
                     int luminance = (source[o] * 54 + source[o + 1] * 183 + source[o + 2] * 19) >> 8;
 
-                    int level = (curve[luminance] * ColdCeiling >> 8) + heat[i];
-                    if (level > 255)
-                    {
-                        level = 255;
-                    }
+                    int level = Stretch(luminance) * ColdCeiling / 255;
+                    level = Mathf.RoundToInt(level * gain) + heat[i];
 
                     int shade = 1024 - darkX[x] - darkY;
                     if (shade < MinShade)
@@ -330,40 +476,163 @@ namespace MissionGunner
                         shade = MinShade;
                     }
 
-                    int index = (level * shade) >> 10;
-
-                    _noise = _noise * 1664525u + 1013904223u;
-                    index += (int)((_noise >> 26) & 15u) - 8;
-                    if (index < 0)
-                    {
-                        index = 0;
-                    }
-                    else if (index > 255)
-                    {
-                        index = 255;
-                    }
-
-                    output[i] = palette[index];
+                    int value = (level * shade) >> 10;
+                    value = Grain(value);
+                    output[i] = new Color32((byte)value, (byte)value, (byte)value, 255);
                 }
             }
         }
 
-        /// <summary>Heat to level, with the gain and contrast the mutator asks for.</summary>
-        private static void BuildCurve()
+        /// <summary>
+        /// The same mapping for the weapon, keeping the source alpha so the weapon can be composited
+        /// over the world rather than over the whole screen.
+        ///
+        /// Returns false when the image cannot be composited safely: a weapon camera that renders on
+        /// a solid background would paint over the world if it were drawn, so a frame that is both
+        /// nearly opaque and nearly black is treated as one and left alone.
+        /// </summary>
+        private static bool RepaintGun()
         {
-            float gain = Mathf.Max(ThermalGain, 0.1f);
-            const float contrast = 1.35f;
+            byte[] source = _gunBytes;
+            Color32[] output = _gunPixels;
 
-            for (int i = 0; i < 256; i++)
+            int width = _gunWidth;
+            int height = _gunHeight;
+            int count = width * height;
+            if (count <= 0)
             {
-                float value = Mathf.Clamp01(i / 255f * gain);
-                value = Mathf.Clamp01((value - 0.5f) * contrast + 0.5f);
-                _curve[i] = (byte)Mathf.RoundToInt(value * 255f);
+                return false;
             }
+
+            int opaque = 0;
+            long sum = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                int o = i << 2;
+                sum += (source[o] * 54 + source[o + 1] * 183 + source[o + 2] * 19) >> 8;
+                if (source[o + 3] >= 128)
+                {
+                    opaque++;
+                }
+            }
+
+            float coverage = opaque / (float)count;
+            int mean = (int)(sum / count);
+
+            // A weapon camera either renders the weapon on a transparent background (the usual
+            // case) or on top of the world it has already been composited into. Anything else is a
+            // camera we cannot read, and guessing would black the screen out.
+            bool transparent = coverage < 0.9f;
+            if (!transparent && mean < 8)
+            {
+                Warn("the weapon camera renders on a black background; leaving the weapon as it is");
+                return false;
+            }
+
+            float gain = Mathf.Max(ThermalGain, 0.1f);
+
+            for (int i = 0; i < count; i++)
+            {
+                int o = i << 2;
+                int luminance = (source[o] * 54 + source[o + 1] * 183 + source[o + 2] * 19) >> 8;
+
+                int level = Stretch(luminance) * ColdCeiling / 255;
+                level = Mathf.RoundToInt(level * gain) + GunWarmth;
+
+                int value = Grain(level);
+                byte alpha = transparent ? source[o + 3] : (byte)255;
+                output[i] = new Color32((byte)value, (byte)value, (byte)value, alpha);
+            }
+
+            return true;
         }
 
         /// <summary>
-        /// Rasterises each body's heat into the boost buffer once, so the palette pass only ever adds
+        /// Finds the darkest and brightest 2% of the frame and stretches the rest between them, so a
+        /// night map and a noon map both come out readable. The window is widened when the frame is
+        /// nearly flat, or the grain would be amplified into noise.
+        /// </summary>
+        private static void Level(byte[] source, int count)
+        {
+            if (count <= 0 || _histogram == null)
+            {
+                return;
+            }
+
+            Array.Clear(_histogram, 0, _histogram.Length);
+
+            for (int i = 0; i < count; i++)
+            {
+                int o = i << 2;
+                int luminance = (source[o] * 54 + source[o + 1] * 183 + source[o + 2] * 19) >> 8;
+                _histogram[luminance]++;
+            }
+
+            int lowTarget = count / 50;
+            int highTarget = count - count / 50;
+
+            int running = 0;
+            int low = 0;
+            int high = 255;
+
+            for (int i = 0; i < 256; i++)
+            {
+                running += _histogram[i];
+                if (running >= lowTarget)
+                {
+                    low = i;
+                    break;
+                }
+            }
+
+            running = 0;
+            for (int i = 0; i < 256; i++)
+            {
+                running += _histogram[i];
+                if (running >= highTarget)
+                {
+                    high = i;
+                    break;
+                }
+            }
+
+            // A flat frame (fog, a night sky) has almost no range; stretching it would turn grain
+            // into static. Keep a floor on the width instead.
+            if (high - low < 48)
+            {
+                int middle = (high + low) / 2;
+                low = Mathf.Clamp(middle - 24, 0, 255);
+                high = Mathf.Clamp(middle + 24, 1, 255);
+            }
+
+            _low = low;
+            _high = high;
+        }
+
+        /// <summary>Maps a luminance to 0-255 across the auto-level window.</summary>
+        private static int Stretch(int luminance)
+        {
+            int span = _high - _low;
+            if (span <= 0)
+            {
+                return luminance;
+            }
+
+            int value = (luminance - _low) * 255 / span;
+            return Mathf.Clamp(value, 0, 255);
+        }
+
+        /// <summary>A little sensor noise, so a flat wall does not look like a flat wall.</summary>
+        private static int Grain(int value)
+        {
+            _noise = _noise * 1664525u + 1013904223u;
+            value += (int)((_noise >> 26) & 15u) - 8;
+            return Mathf.Clamp(value, 0, 255);
+        }
+
+        /// <summary>
+        /// Rasterises each body's heat into the boost buffer once, so the grey pass only ever adds
         /// one number per pixel. The spots come from the same actors the markers draw.
         /// </summary>
         private static void BuildHeat()
@@ -432,8 +701,7 @@ namespace MissionGunner
 
                         // A body is not a point source: a real thermal sight shows a fairly even hot
                         // core with soft edges, not a gradient from a bright middle. Anything inside
-                        // the core is at full strength, and only the rim falls away. The core is the
-                        // inner 45% of the radius, so it is 45% squared of the way out by area.
+                        // the core is at full strength, and only the rim falls away.
                         int value = distanceSquared <= CoreLimit
                             ? peak
                             : peak - (int)((long)peak * (distanceSquared - CoreLimit) /
@@ -448,18 +716,14 @@ namespace MissionGunner
         }
 
         /// <summary>
-        /// Forgets where the bodies were. Called at the top of each refresh, so a frame where thermal
-        /// has just been switched off does not keep the last set of spots.
+        /// Collects where the bodies are, in screen space, for <see cref="BuildHeat"/>. Called from
+        /// the same refresh as the markers, so it costs nothing per frame.
         /// </summary>
         private static void ClearHotSpots()
         {
             _hotSpotCount = 0;
         }
 
-        /// <summary>
-        /// Collects where the bodies are, in screen space, for <see cref="BuildHeat"/>. Called from
-        /// the same refresh as the markers, so it costs nothing per frame.
-        /// </summary>
         private static void CollectHotSpots(Camera camera)
         {
             Vector3 eye = camera.transform.position;
@@ -511,35 +775,25 @@ namespace MissionGunner
             }
         }
 
-        /// <summary>The heat palette: cold is black, then ironbow, then white-hot.</summary>
-        private static readonly Color32[] Stops =
-        {
-            new Color32(3, 3, 7, 255),
-            new Color32(12, 9, 30, 255),
-            new Color32(44, 15, 60, 255),
-            new Color32(90, 19, 56, 255),
-            new Color32(144, 31, 30, 255),
-            new Color32(194, 67, 18, 255),
-            new Color32(231, 125, 24, 255),
-            new Color32(250, 185, 56, 255),
-            new Color32(255, 231, 139, 255),
-            new Color32(255, 255, 246, 255)
-        };
+        // ------------------------------------------------------------------ the weapon overlay
 
-        private static Color32[] BuildPalette()
+        /// <summary>
+        /// Draws the greyscale weapon over the screen. Called first in <see cref="Visor.Draw"/>, so
+        /// the visor's own markers still land on top of it. IMGUI blends by alpha, which is what
+        /// makes this work: the weapon's own pixels are opaque and its background is not.
+        /// </summary>
+        internal static void DrawGun()
         {
-            var palette = new Color32[256];
-            int last = Stops.Length - 1;
-
-            for (int i = 0; i < 256; i++)
+            if (!ThermalOn || !_gunReady || _gunPicture == null)
             {
-                float position = i / 255f * last;
-                int lower = Mathf.Clamp(Mathf.FloorToInt(position), 0, last - 1);
-                float t = position - lower;
-                palette[i] = Color32.Lerp(Stops[lower], Stops[lower + 1], t);
+                return;
             }
 
-            return palette;
+            var previous = GUI.color;
+            GUI.color = Color.white;
+            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), _gunPicture,
+                            ScaleMode.StretchToFill, true);
+            GUI.color = previous;
         }
 
         // ------------------------------------------------------------------ buffers
@@ -583,8 +837,7 @@ namespace MissionGunner
             _bytes = new byte[width * height * 4];
             _heat = new byte[width * height];
             _darkX = new int[width];
-            _curve = new byte[256];
-            _palette = BuildPalette();
+            _histogram = new int[256];
 
             for (int x = 0; x < width; x++)
             {
@@ -594,6 +847,41 @@ namespace MissionGunner
 
             _pending = false;
             _ready = false;
+            return true;
+        }
+
+        private static bool EnsureGunBuffers(RenderTexture source)
+        {
+            int width = Mathf.Clamp(ThermalWidth.Value, MinThermalWidth, MaxThermalWidth);
+            int height = Mathf.Clamp(Mathf.RoundToInt(width * (float)source.height / source.width),
+                                     64, MaxThermalWidth);
+
+            if (_gunPicture != null && _gunWidth == width && _gunHeight == height)
+            {
+                return true;
+            }
+
+            ReleaseGun();
+
+            _gunWidth = width;
+            _gunHeight = height;
+
+            _gunSmall = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32,
+                                          RenderTextureReadWrite.sRGB);
+            _gunSmall.filterMode = FilterMode.Bilinear;
+            _gunSmall.wrapMode = TextureWrapMode.Clamp;
+            _gunSmall.Create();
+
+            _gunPicture = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            _gunPicture.filterMode = FilterMode.Bilinear;
+            _gunPicture.wrapMode = TextureWrapMode.Clamp;
+            _gunPicture.hideFlags = HideFlags.DontUnloadUnusedAsset;
+
+            _gunPixels = new Color32[width * height];
+            _gunBytes = new byte[width * height * 4];
+
+            _gunPending = false;
+            _gunReady = false;
             return true;
         }
 
@@ -627,8 +915,31 @@ namespace MissionGunner
             _bytes = null;
             _heat = null;
             _darkX = null;
-            _curve = null;
-            _palette = null;
+            _histogram = null;
+        }
+
+        private static void ReleaseGun()
+        {
+            _gunReady = false;
+            _gunPending = false;
+            _gunWidth = 0;
+            _gunHeight = 0;
+
+            if (_gunSmall != null)
+            {
+                _gunSmall.Release();
+                UnityEngine.Object.Destroy(_gunSmall);
+                _gunSmall = null;
+            }
+
+            if (_gunPicture != null)
+            {
+                UnityEngine.Object.Destroy(_gunPicture);
+                _gunPicture = null;
+            }
+
+            _gunPixels = null;
+            _gunBytes = null;
         }
 
         private static void Warn(string message)
@@ -652,6 +963,18 @@ namespace MissionGunner
         private void OnRenderImage(RenderTexture source, RenderTexture destination)
         {
             Visor.RenderThermal(source, destination);
+        }
+    }
+
+    /// <summary>
+    /// The weapon camera's hook. It never changes what the weapon camera renders; it only copies the
+    /// image out, so the greyscale version can be laid over the screen afterwards.
+    /// </summary>
+    internal sealed class VisorThermalGunCamera : MonoBehaviour
+    {
+        private void OnRenderImage(RenderTexture source, RenderTexture destination)
+        {
+            Visor.RenderThermalGun(source, destination);
         }
     }
 }

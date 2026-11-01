@@ -92,7 +92,7 @@ namespace MissionGunner
         /// </summary>
         private static int SquadTarget(Actor player)
         {
-            int need = Mathf.Clamp(SquadSize.Value, 2, 8) - 1;
+            int need = SquadSizeValue - 1;
             int eligible = 0;
 
             var manager = ActorManager.instance;
@@ -125,7 +125,7 @@ namespace MissionGunner
         /// </summary>
         private static void ReserveWaveSquad(Actor player, List<Actor> actorsToSpawn, int team)
         {
-            int need = Mathf.Clamp(SquadSize.Value, 2, 8) - 1;
+            int need = SquadSizeValue - 1;
 
             for (int i = 0; i < actorsToSpawn.Count && Roster.Count < need; i++)
             {

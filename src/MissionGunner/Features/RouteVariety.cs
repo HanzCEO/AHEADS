@@ -45,7 +45,12 @@ namespace MissionGunner
         private const float MinimumLength = 10f;
 
         /// <summary>A displaced point further than this from the navmesh is rejected.</summary>
-        private const float NavmeshTolerance = 0.6f;
+        private const float NavmeshTolerance = 0.4f;
+
+        // How finely a rebuilt leg is checked before the route is adopted, and the cap on how many
+        // samples one leg may cost. Paths are rebuilt once per completed path, not per frame.
+        private const float LegSampleSpacing = 1.5f;
+        private const int MaxLegSamples = 12;
 
         private const int MaxInsertedPoints = 32;
 
@@ -261,6 +266,25 @@ namespace MissionGunner
                 return;
             }
 
+            // The bends were each checked on their own, but a path is walked as straight lines
+            // between waypoints. Two points can both sit on the navmesh and still have a wall
+            // between them, which is how a bot walks through one. The rebuilt line is checked
+            // segment by segment before it is adopted; if any part of it is not walkable the whole
+            // path is left exactly as A* returned it, which is guaranteed clear.
+            if (!IsRouteWalkable(Rebuilt))
+            {
+                _rejected++;
+
+                if (Diagnostic.Value && _rejected <= 20)
+                {
+                    MissionGunnerPlugin.Log.LogInfo(
+                        "route variety: actor " + ActorKey(bot) +
+                        " bend rejected - the bent route crossed ground the bot cannot walk");
+                }
+
+                return;
+            }
+
             list.Clear();
             list.AddRange(Rebuilt);
 
@@ -407,8 +431,7 @@ namespace MissionGunner
         /// this a bend could place a waypoint over a cliff edge, and Actor's ground projection
         /// would then drop the bot.
         /// </summary>
-        private static bool IsOnNavmesh(Vector3 point)
-        {
+        private static bool IsOnNavmesh(Vector3 point)        {
             var astar = AstarPath.active;
             if (astar == null)
             {
@@ -435,6 +458,52 @@ namespace MissionGunner
             }
 
             return (info.position - point).sqrMagnitude <= NavmeshTolerance * NavmeshTolerance;
+        }
+
+        /// <summary>
+        /// Whether every straight leg of a rebuilt route stays on walkable ground. A bot walks the
+        /// line between two waypoints, not the waypoints themselves, so checking the corners is not
+        /// enough: a bend that rounds a corner can put a wall between two perfectly good points, and
+        /// the bot then walks through the wall and stands there.
+        /// </summary>
+        private static bool IsRouteWalkable(List<Vector3> route)
+        {
+            for (int i = 1; i < route.Count; i++)
+            {
+                if (!IsLegWalkable(route[i - 1], route[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool IsLegWalkable(Vector3 from, Vector3 to)
+        {
+            Vector3 delta = to - from;
+            delta.y = 0f;
+            float length = delta.magnitude;
+
+            // Short legs are the spacing between inserted points; the endpoints are already checked.
+            if (length < 0.5f)
+            {
+                return true;
+            }
+
+            int steps = Mathf.Clamp(Mathf.CeilToInt(length / LegSampleSpacing), 1, MaxLegSamples);
+            Vector3 direction = delta / length;
+
+            for (int i = 1; i < steps; i++)
+            {
+                Vector3 sample = from + direction * (length * i / steps);
+                if (!IsOnNavmesh(sample))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         /// <summary>
