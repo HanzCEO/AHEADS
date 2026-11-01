@@ -17,6 +17,11 @@ namespace MissionGunner
     /// are feature flags and nothing else: a feature runs only in a match its mutator is ticked for
     /// (and while its own Enabled config entry is on).
     ///
+    /// One mutator covers one decision, not one source file. Bot Navigation carries both the
+    /// navigation stabiliser and the milsim movement doctrine, because <see cref="BotDirector"/>
+    /// resolves them in a single pass: giving them separate switches let either be ticked without the
+    /// other and made two mutators control one behaviour.
+    ///
     /// Ravenfield only knows mutators from content mods, so these are added to
     /// <see cref="ModManager.loadedMutators"/> by hand each time the game finishes loading content,
     /// under a mod of their own (<see cref="ModInformation"/> with directory "MissionGunner") that the
@@ -26,7 +31,9 @@ namespace MissionGunner
     ///
     /// Ear Pro carries its own settings (<see cref="EarPro"/>), and so does Suppression
     /// (<see cref="Suppression"/>): the vignette, the concussion and how long it lasts. The Harp Visor
-    /// carries two (<see cref="Visor"/>): marker size and spotting range. Squad voices has three:
+    /// carries two (<see cref="Visor"/>): marker size and spotting range. Bot Navigation carries
+    /// three (<see cref="Milsim"/>): bound length, corner check and squad spacing. Squad voices has
+    /// three:
     /// which ear the
     /// squad net and the platoon net each play in (<see cref="CommsEar"/>), and where the voice
     /// server runs. The device dropdown lists
@@ -50,8 +57,7 @@ namespace MissionGunner
             EarPro,
             Platoon,
             Suppression,
-            HarpVisor,
-            Milsim
+            HarpVisor
         }
 
         private static readonly string[] Names =
@@ -68,15 +74,16 @@ namespace MissionGunner
             "AHEADS: Ear Pro",
             "AHEADS: Platoon Coordination",
             "AHEADS: Suppression",
-            "AHEADS: Harp Visor",
-            "AHEADS: Milsim Movement"
+            "AHEADS: Harp Visor"
         };
 
         private static readonly string[] Descriptions =
         {
             "Trees and ground cover keep full detail at any range: no billboards, LOD swaps or culled grass.",
             "Foliage and vehicle hulls hide you from bots, and bots keep hunting where they last saw you.",
-            "Bots stop re-pathing every frame, chasing a sliding last-seen spot and zig-zagging up close.",
+            "Bots move like a trained section: no re-pathing every frame or zig-zagging up close, squads " +
+                "bound under fire, walk instead of sprinting into a fight, check their corners and keep " +
+                "their spacing.",
             "Every bot walks its own slightly bent route instead of the same straight line.",
             "Knocked over while crouched or prone, you and the bots get up in that stance.",
             "A bearing strip at the top of the screen.",
@@ -93,9 +100,7 @@ namespace MissionGunner
                 "leaves a smeared afterimage of the moment it landed, and bots are reluctant to advance " +
                 "into ground that is under fire.",
             "A combat visor you always wear: enemies you can see are bracketed with their range, your fire " +
-                "team is marked, and the squad's known contacts are shown where they were last seen.",
-            "Bots move like a trained section: squads advance by bounds under fire, walk instead of " +
-                "sprinting into a fight, check their corners and keep their spacing."
+                "team is marked, and the squad's known contacts are shown where they were last seen."
         };
 
         private static readonly Color32[] Accents =
@@ -112,8 +117,7 @@ namespace MissionGunner
             new Color32(64, 120, 120, 255),
             new Color32(110, 120, 60, 255),
             new Color32(104, 100, 92, 255),
-            new Color32(52, 92, 120, 255),
-            new Color32(96, 84, 64, 255)
+            new Color32(52, 92, 120, 255)
         };
 
         private const string DeviceField = "device";
@@ -420,8 +424,11 @@ namespace MissionGunner
                 Slider(Visor.SpottingRangeId, "Spotting range (m)", 1, Visor.DefaultSpottingRange, 50f, 1200f, true)
             };
 
-            var milsim = _entries[(int)Feature.Milsim].configuration;
-            milsim.ranges = new[]
+            // Movement doctrine now lives on the Bot Navigation mutator: BotDirector resolves both
+            // the navigation smoothing and the milsim policies in one place, so they are one feature
+            // with one switch.
+            var navigation = _entries[(int)Feature.BotNavigation].configuration;
+            navigation.ranges = new[]
             {
                 Slider(Milsim.BoundSecondsId, "Bound length (s)", 0, Milsim.DefaultBoundSeconds, 1f, 10f, false),
                 Slider(Milsim.CornerPauseId, "Corner check (s)", 1, Milsim.DefaultCornerPause, 0f, 2f, false),

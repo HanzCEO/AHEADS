@@ -366,14 +366,17 @@ namespace MissionGunner
                 return;
             }
 
+            // Anything still held from an earlier rally is released first. Clearing the list without
+            // releasing would strand those bots with their movement overridden for good.
+            ReleaseHeld();
+
+            _rallyDeadline = Time.time + RallySeconds.Value + 1f;
             _rallyRoutine = MissionGunnerPlugin.Instance.StartCoroutine(RallyRoutine(squad));
         }
 
         private static IEnumerator RallyRoutine(Squad squad)
         {
             const float radius = 4.5f;
-
-            RallyHeld.Clear();
 
             for (int i = 0; i < squad.aiMembers.Count; i++)
             {
@@ -419,8 +422,11 @@ namespace MissionGunner
             }
         }
 
-        /// <summary>Releases the held bots. Safe to call whether or not a rally is running.</summary>
-        private static void FinishRally()
+        /// <summary>
+        /// Releases every bot the rally is holding and forgets them. Does not touch the coroutine:
+        /// <see cref="FinishRally"/> is this plus the bookkeeping.
+        /// </summary>
+        private static void ReleaseHeld()
         {
             for (int i = 0; i < RallyHeld.Count; i++)
             {
@@ -431,7 +437,14 @@ namespace MissionGunner
             }
 
             RallyHeld.Clear();
+        }
+
+        /// <summary>Releases the held bots. Safe to call whether or not a rally is running.</summary>
+        private static void FinishRally()
+        {
+            ReleaseHeld();
             _rallyRoutine = null;
+            _rallyDeadline = 0f;
         }
 
         private static void ReleaseRally()
@@ -442,6 +455,93 @@ namespace MissionGunner
             }
 
             FinishRally();
+        }
+
+        /// <summary>
+        /// Makes sure nothing is left frozen by a rally that did not finish.
+        ///
+        /// <c>AiActorController.isDefaultMovementOverridden</c> is a hard freeze: while it is set,
+        /// <c>Goto</c>, <c>GotoCheckCachedTargetNode</c>, <c>CancelPath</c>, <c>GotoDirect</c>,
+        /// <c>LeaveVehicle</c> and <c>GotoAndEnterVehicle</c> all return without doing anything. It is
+        /// only ever cleared by an explicit release, and <c>Actor.SpawnAt</c> does not clear it, so a
+        /// bot left holding it is frozen for the rest of the match - it will stand still through
+        /// every respawn and never move again. The release used to depend entirely on the rally
+        /// coroutine reaching its last line, which is not something to rely on: an exception in the
+        /// coroutine, or a second rally clearing the list before the first was released, strands
+        /// every bot on it.
+        ///
+        /// So the override is treated as a lease. It expires on its own, and any bot holding it
+        /// without a live rally behind it has it taken away.
+        /// </summary>
+        internal static void EnforceRally()
+        {
+            if (_rallyRoutine != null && _rallyDeadline > 0f && Time.time > _rallyDeadline)
+            {
+                if (Diagnostic.Value)
+                {
+                    MissionGunnerPlugin.Log.LogInfo("lltb: rally ran past its deadline; releasing the team");
+                }
+
+                ReleaseRally();
+            }
+
+            // A bot on the list that is gone, dead or no longer in the fire team does not need the
+            // hold, and leaving it there would keep it from ever being released.
+            for (int i = RallyHeld.Count - 1; i >= 0; i--)
+            {
+                var ai = RallyHeld[i];
+                if (ai == null || ai.actor == null || ai.actor.dead)
+                {
+                    if (ai != null)
+                    {
+                        ai.ReleaseDefaultMovementOverride();
+                    }
+
+                    RallyHeld.RemoveAt(i);
+                }
+            }
+
+            // Anything overridden that is not on the list has been stranded. This is the case that
+            // made the fire team stand still for the rest of a match.
+            var fps = LocalPlayer.controller;
+            var squad = fps != null ? fps.playerSquad : null;
+            if (squad == null || squad.aiMembers == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < squad.aiMembers.Count; i++)
+            {
+                var ai = squad.aiMembers[i];
+                if (ai == null || !ai.isDefaultMovementOverridden || RallyHeld.Contains(ai))
+                {
+                    continue;
+                }
+
+                ai.ReleaseDefaultMovementOverride();
+
+                if (Diagnostic.Value)
+                {
+                    MissionGunnerPlugin.Log.LogInfo(
+                        "lltb: released a squadmate that was left with its movement overridden");
+                }
+            }
+        }
+
+        /// <summary>
+        /// A respawned bot is never legitimately mid-rally. The game's own <c>SpawnAt</c> resets a
+        /// dozen fields and not this one, so without this a bot that was stranded once stays frozen
+        /// across every later respawn.
+        /// </summary>
+        internal static void OnBotSpawned(AiActorController bot)
+        {
+            if (bot == null)
+            {
+                return;
+            }
+
+            RallyHeld.Remove(bot);
+            bot.ReleaseDefaultMovementOverride();
         }
 
         /// <summary>

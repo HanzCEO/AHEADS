@@ -84,6 +84,11 @@ namespace MissionGunner
         /// <summary>Polled from <see cref="HudRunner.Update"/>; callouts and chat expiry live here.</summary>
         internal static void Tick()
         {
+            // Before anything else, and before the "is the mutator on" check: a bot left holding the
+            // movement override is frozen, and it must be released whether or not the feature is
+            // still running this frame.
+            EnforceRally();
+
             if (!On || GameManager.instance == null || Time.time < _nextTick)
             {
                 return;

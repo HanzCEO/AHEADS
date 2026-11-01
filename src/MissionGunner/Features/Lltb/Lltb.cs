@@ -115,6 +115,7 @@ namespace MissionGunner
         private static int _deployNeed;
         private static Coroutine _deployRoutine;
         private static Coroutine _rallyRoutine;
+        private static float _rallyDeadline;
         private static readonly List<AiActorController> RallyHeld = new List<AiActorController>();
         private static string _formationKey;
         private static string _lastOrderKey;
@@ -149,6 +150,7 @@ namespace MissionGunner
             }
 
             ReleaseRally();
+            _rallyDeadline = 0f;
 
             _deployRoutine = null;
             _deployPending = false;

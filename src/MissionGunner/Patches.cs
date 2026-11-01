@@ -239,27 +239,43 @@ namespace MissionGunner
             }
         }
 
-        // AiActorController.Velocity(): the single place infantry movement is decided. The doctrine
-        // governor runs first - it may hold the bot still - and the turn-rate limiter after it.
+        // AiActorController.Velocity(): every movement policy is resolved here, once, in a
+        // documented priority order. See BotDirector - this is the single seam the features no
+        // longer each patch on their own.
         [HarmonyPatch(typeof(AiActorController), "Velocity")]
         private static class VelocityPatch
         {
             private static void Postfix(AiActorController __instance, ref Vector3 __result)
             {
-                __result = Milsim.Govern(__instance, __result);
-                __result = BotNav.SmoothVelocity(__instance, __result);
+                __result = BotDirector.Decide(__instance, __result);
             }
         }
 
-        // AiActorController.UpdateSprintFlag(): the leader does not sprint away from its squad, and
-        // nobody sprints into a firefight.
+        // AiActorController.IsMoving(): hasPath && !IsHalted(), which never looks at the velocity.
+        // Actor.UpdateMovement drives the walk animation straight off this, so a bot held at zero
+        // velocity by the director kept its path and played a walk cycle on the spot. A held bot is
+        // not moving, and has to say so. The only other reader is ShouldCrouch, where "not moving"
+        // is exactly right for an element that has halted to cover.
+        [HarmonyPatch(typeof(AiActorController), "IsMoving")]
+        private static class IsMovingPatch
+        {
+            private static void Postfix(AiActorController __instance, ref bool __result)
+            {
+                if (__result && BotDirector.Holding(__instance))
+                {
+                    __result = false;
+                }
+            }
+        }
+
+        // AiActorController.UpdateSprintFlag(): sprint is a director decision too - the leader does
+        // not sprint away from its squad, and nobody sprints into a firefight.
         [HarmonyPatch(typeof(AiActorController), "UpdateSprintFlag")]
         private static class UpdateSprintFlagPatch
         {
             private static void Postfix(AiActorController __instance, ref bool __result)
             {
-                __result = Tactics.AllowLeaderSprint(__instance, __result);
-                __result = Milsim.AllowSprint(__instance, __result);
+                __result = BotDirector.AllowsSprint(__instance, __result);
             }
         }
 
@@ -294,6 +310,12 @@ namespace MissionGunner
                 RagdollStance.OnSpawn(__instance.actor);
                 Suppression.OnSpawn(__instance);
                 Milsim.OnSpawn(__instance);
+                BotDirector.OnSpawn(__instance);
+
+                // The game's SpawnAt resets a dozen fields and not isDefaultMovementOverridden, so a
+                // bot stranded by a rally that did not finish would stay frozen through every
+                // respawn. A fresh spawn is never mid-rally.
+                Lltb.OnBotSpawned(__instance);
             }
         }
 
@@ -323,7 +345,7 @@ namespace MissionGunner
                 }
 
                 // A bot with rounds cracking past it gets low, whatever its AI would rather do.
-                if (Suppression.ForceCrouch(__instance))
+                if (BotDirector.ForcesCrouch(__instance))
                 {
                     __result = true;
                 }

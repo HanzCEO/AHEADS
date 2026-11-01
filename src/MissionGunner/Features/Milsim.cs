@@ -34,10 +34,16 @@ namespace MissionGunner
     {
         internal static ConfigEntry<bool> Enabled;
 
-        /// <summary>Enabled, and the "AHEADS: Milsim Movement" mutator is ticked for this match.</summary>
+        /// <summary>
+        /// Enabled, and the "AHEADS: Bot Navigation" mutator is ticked for this match.
+        ///
+        /// The doctrine has no mutator of its own. It and the navigation smoothing are one
+        /// subsystem - <see cref="BotDirector"/> resolves both in a single decision - so they share
+        /// one switch rather than making the player tick two boxes for one behaviour.
+        /// </summary>
         internal static bool On
         {
-            get { return Enabled.Value && Mutators.Active(Mutators.Feature.Milsim); }
+            get { return Enabled.Value && Mutators.Active(Mutators.Feature.BotNavigation); }
         }
 
         internal static ConfigEntry<bool> Bound;
@@ -66,7 +72,7 @@ namespace MissionGunner
         private const float HoldRange = 20f;
 
         /// <summary>A follower this far behind its leader may run to catch up, even in contact.</summary>
-        private const float CatchUpRange = 12f;
+        private const float CatchUpRange = 8f;
 
         /// <summary>Bounding only applies to a squad this close to something it has actually seen.</summary>
         private const float BoundContactRange = 100f;
@@ -109,40 +115,28 @@ namespace MissionGunner
         }
 
         /// <summary>
-        /// Called from the <c>Velocity()</c> postfix, before the navigation smoothing. Returns the
-        /// velocity the bot should actually move at, which is zero when it is holding.
+        /// Whether this bot is the half of its squad that is covering rather than moving. A policy
+        /// for <see cref="BotDirector"/>, which decides what to do with the answer.
         /// </summary>
-        internal static Vector3 Govern(AiActorController bot, Vector3 velocity)
+        internal static bool HoldsForBounding(AiActorController bot)
         {
-            if (!On || bot == null || bot.actor == null || velocity.sqrMagnitude < 0.0001f)
+            if (!Bound.Value)
             {
-                return velocity;
-            }
-
-            if (Exempt(bot))
-            {
-                return velocity;
+                return false;
             }
 
             RefreshSettings();
+            return IsCovering(bot);
+        }
 
-            // Feature 11 first: a bot with rounds cracking past it goes to ground wherever it is.
-            if (Suppression.BotSuppressed(bot))
-            {
-                return Vector3.zero;
-            }
-
-            if (Bound.Value && IsCovering(bot))
-            {
-                return Vector3.zero;
-            }
-
-            if (CornerPauseHolds(bot))
-            {
-                return Vector3.zero;
-            }
-
-            return Spaced(bot, velocity);
+        /// <summary>
+        /// Whether the bot has just reached a bend in its path and should hold before it rounds it.
+        /// A policy for <see cref="BotDirector"/>.
+        /// </summary>
+        internal static bool HoldsForCorner(AiActorController bot)
+        {
+            RefreshSettings();
+            return CornerPauseHolds(bot);
         }
 
         /// <summary>
@@ -157,33 +151,9 @@ namespace MissionGunner
             }
 
             _settingsFrame = Time.frameCount;
-            _boundSeconds = Mutators.Range(Mutators.Feature.Milsim, BoundSecondsId, DefaultBoundSeconds);
-            _spacing = Mutators.Range(Mutators.Feature.Milsim, SpacingId, DefaultSpacing);
-            _cornerPause = Mutators.Range(Mutators.Feature.Milsim, CornerPauseId, DefaultCornerPause);
-        }
-
-        /// <summary>
-        /// Everything that must be allowed to run its course. A hold on any of these strands the
-        /// squad, the vehicle, or the player's order.
-        /// </summary>
-        private static bool Exempt(AiActorController bot)
-        {
-            var actor = bot.actor;
-            if (actor.dead || actor.fallenOver || actor.IsSeated() || actor.IsSwimming() ||
-                actor.IsOnLadder() || actor.parachuteDeployed)
-            {
-                return true;
-            }
-
-            if (bot.IsFollowingScriptedPath() || bot.IsMovingToCover() ||
-                bot.isCompletingPlayerMoveOrder || bot.IsEnteringVehicle() || bot.IsRepairing() ||
-                bot.IsDeployingSmoke())
-            {
-                return true;
-            }
-
-            var squad = bot.GetSquad();
-            return squad != null && squad.pickingUpPassengers;
+            _boundSeconds = Mutators.Range(Mutators.Feature.BotNavigation, BoundSecondsId, DefaultBoundSeconds);
+            _spacing = Mutators.Range(Mutators.Feature.BotNavigation, SpacingId, DefaultSpacing);
+            _cornerPause = Mutators.Range(Mutators.Feature.BotNavigation, CornerPauseId, DefaultCornerPause);
         }
 
         // ------------------------------------------------------------------ bounding
@@ -192,17 +162,15 @@ namespace MissionGunner
         /// Whether this bot belongs to the element of its squad that is holding while the other one
         /// bounds.
         ///
-        /// The squad is split into two contiguous halves by formation slot and the halves swap every
-        /// <see cref="DefaultBoundSeconds"/>, staggered per squad so the whole battlefield does not
-        /// move in lockstep.
-        ///
-        /// The leader has to hold with its own half, because the rest of the squad does not have
-        /// destinations of its own - it paths to formation slots around the leader
-        /// (<c>Squad.GetFollowerPosition</c>). Holding a follower while the leader keeps walking does
-        /// not make it cover anything: it is simply left behind, and since a follower walks at most
-        /// as fast as its leader it can never close the gap again. Holding the leader stops the
-        /// slots, which is what lets the bounding half close up. That is the second half of a bound,
-        /// and without it the squad just strings out and never re-forms.
+        /// The followers are split into two contiguous elements by formation slot and the elements
+        /// swap every <see cref="DefaultBoundSeconds"/>, staggered per squad so the whole battlefield
+        /// does not move in lockstep. The squad leader is never held, and that is deliberate: the
+        /// rest of the squad has no destination of its own, it paths to a formation slot around the
+        /// leader (<c>Squad.GetFollowerPosition</c>). Holding the leader therefore stops the slots
+        /// as well, the moving element walks to its slot and stops there, and the squad comes to a
+        /// complete standstill for half of every cycle. Keeping the leader walking means the squad
+        /// always advances: one element halts and covers while the other bounds forward with the
+        /// leader, and then they swap.
         ///
         /// The player's own fire team is left alone. The player sets the pace, and half of it
         /// stopping while the player walks reads as the squad being broken rather than as doctrine.
@@ -215,7 +183,7 @@ namespace MissionGunner
                 return false;
             }
 
-            if (squad.HasPlayerLeader())
+            if (squad.HasPlayerLeader() || bot.isSquadLeader)
             {
                 return false;
             }
@@ -225,14 +193,33 @@ namespace MissionGunner
                 return false;
             }
 
-            int slot = squad.aiMembers.IndexOf(bot);
-            if (slot < 0)
+            // Which follower this is, ignoring the leader, and how many there are.
+            int index = -1;
+            int followers = 0;
+
+            for (int i = 0; i < squad.aiMembers.Count; i++)
+            {
+                var member = squad.aiMembers[i];
+                if (member == null || member.isSquadLeader)
+                {
+                    continue;
+                }
+
+                if (member == bot)
+                {
+                    index = followers;
+                }
+
+                followers++;
+            }
+
+            if (index < 0 || followers < 2)
             {
                 return false;
             }
 
-            int half = (squad.aiMembers.Count + 1) / 2;
-            int element = slot < half ? 0 : 1;
+            int half = (followers + 1) / 2;
+            int element = index < half ? 0 : 1;
 
             float seconds = Mathf.Max(1f, _boundSeconds);
             float phase = Mathf.Repeat(Time.time / seconds + Offset(squad), 2f);
@@ -322,6 +309,14 @@ namespace MissionGunner
                 return false;
             }
 
+            // Corners are a navigation habit. A bot that is fighting is not checking corners, and
+            // in combat the path is re-cut every time it strafes - which is a sharp change of
+            // direction by definition, so without this every strafe would begin with a freeze.
+            if (bot.HasSpottedTarget())
+            {
+                return false;
+            }
+
             var state = GetState(bot);
             float now = Time.time;
 
@@ -382,10 +377,12 @@ namespace MissionGunner
         /// <summary>
         /// Slows a bot that is about to walk into the back of a squadmate, so a squad moves as a
         /// spaced line rather than as a crowd. Only squadmates ahead of it count; one behind is
-        /// following, not blocking.
+        /// following, not blocking. A policy for <see cref="BotDirector"/>.
         /// </summary>
-        private static Vector3 Spaced(AiActorController bot, Vector3 velocity)
+        internal static Vector3 Spaced(AiActorController bot, Vector3 velocity)
         {
+            RefreshSettings();
+
             float spacing = _spacing;
             if (spacing <= 0f)
             {

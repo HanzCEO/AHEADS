@@ -12,7 +12,7 @@ off until you tick them, and the game saves them with the rest of the setup, lik
 | --- | --- |
 | `AHEADS: Full Vegetation Render` | 1 - full vegetation render |
 | `AHEADS: Concealment` | 2 - foliage and vehicle concealment |
-| `AHEADS: Bot Navigation` | 3 - bot navigation stabiliser |
+| `AHEADS: Bot Navigation` | 3 - bot navigation stabiliser and milsim movement |
 | `AHEADS: Bot Route Variety` | 4 - varied bot routes |
 | `AHEADS: Ragdoll Stance` | 5 - crouch/prone survives a ragdoll |
 | `AHEADS: Compass` | 6 - compass |
@@ -23,14 +23,13 @@ off until you tick them, and the game saves them with the rest of the setup, lik
 | `AHEADS: Platoon Coordination` | 10 - the platoon net (needs Long Live The Brotherhood) |
 | `AHEADS: Suppression` | 11 - near misses, concussion, bots that will not walk into fire |
 | `AHEADS: Harp Visor` | 12 - spotting markers and fire team markers |
-| `AHEADS: Milsim Movement` | 13 - bots that bound, walk, check corners and keep spacing |
 
 Most mutators are switches and nothing more; those features' settings stay in
-`BepInEx\config\local.missiongunner.cfg`. Five have a settings button. Ear Pro's holds all of its
+`BepInEx\config\local.missiongunner.cfg`. Six have a settings button. Ear Pro's holds all of its
 settings (feature 9). Suppression's holds its feel settings (feature 11). The Harp Visor's holds its
-marker size and spotting range (feature 12). Milsim Movement's holds its bound length,
-corner check and spacing (feature 13). Long Live The Brotherhood's holds the fire team size. Squad
-Voices' picks the ear
+marker size and spotting range (feature 12). Bot Navigation's holds the movement doctrine's bound
+length, corner check and spacing (feature 13). Long Live The Brotherhood's holds the fire team size.
+Squad Voices' picks the ear
 for each comms net (see Squad voices) and where the voice server runs: every GPU this machine has, as
 GPU A, GPU B, GPU C... with its name, in the order Windows lists them, then the CPU. It starts on the
 GPU with the most dedicated memory. The list is made afresh each time the game starts. A feature's
@@ -659,7 +658,7 @@ coming keeps it up, so a near miss you never saw still tells you which way to mo
 vignette drawn by the mod, not the game's damage flash: it is screen-shaped, clear in the middle, and
 only ever at the edges, so you can still shoot through it.
 
-**Concussion.** A blast inside `Concussion radius` (20 m) concusses you:
+**Concussion.** A blast concusses you, if it is close enough and big enough to:
 
 - **Flash.** A white flash that fades in a third of a second.
 - **Burn-in.** The frame the blast landed on is captured, shrunk to a small still, then laid back over
@@ -672,8 +671,15 @@ only ever at the edges, so you can still shoot through it.
   `Afterimage` seconds.
 - **Dark edges.** A vignette that fades with the concussion, on top of the burn-in.
 - **Shake.** The camera is knocked about.
-- **Falling off.** The strength falls off with distance, and a wall between you and the blast takes most
-  of it - you still feel it, but through a wall it is a shove, not a concussion.
+- **What counts as close.** A blast's reach comes from its own size, not from one number for every
+  explosion: the game's damage radius decides it, and `Concussion radius` is only a ceiling on that. A
+  grenade reaches about 8 m, a rocket about 10 m, a shell about 12 m. Overpressure falls away faster
+  than linearly, so a blast at the edge of its reach is a fraction of one at your feet.
+- **What does not count.** A blast you are fully behind a wall from does nothing at all - the same test
+  the game uses to zero out blast damage, both to your feet and to your head. A blast with neither the
+  radius nor the damage to have a shock wave - a smoke canister, a flare, a fuel drum popping, a
+  scripted effect - does nothing either. And a blast no deeper than the one you are already concussed
+  by does not restart it, so a burning wreck cannot keep the screen washed out for as long as it burns.
 
 Hearing is left to the game: a blast still deafens through `FpsActorController.Deafen` and the game's
 own deafened mix, unchanged by this feature. `AHEADS: Ear Pro` (feature 9) still shortens that.
@@ -707,7 +713,7 @@ Under `[Suppression]`:
 | --- | --- | --- |
 | `Enabled` | `true` | Master switch. |
 | `Near-miss radius (metres)` | `5` | How close an enemy round must pass to darken the edges. |
-| `Concussion radius (metres)` | `20` | How close a blast must land to concuss you. |
+| `Concussion radius (metres)` | `20` | Ceiling on a blast's reach. Each explosion's own size decides the rest. |
 | `Bot fire-zone radius (metres)` | `8` | How close a bot's destination must be to ground under fire. |
 | `Bot reluctance (seconds)` | `2.5` | How long a bot waits for the fire to lift. 0 makes bots ignore fire. |
 | `Log diagnostics` | `false` | Logs concussions and every advance a bot holds off. |
@@ -758,25 +764,35 @@ Under `[Harp visor]`:
 
 ## Feature 13 - milsim movement
 
+This is part of feature 3, not a feature with a mutator of its own: it and the navigation stabiliser
+are resolved together by `BotDirector` (see *How a bot's movement is decided*), so they share the
+`AHEADS: Bot Navigation` switch. `[Milsim movement] Enabled` in the config turns the doctrine off
+without turning off the navigation work.
+
 Vanilla infantry move as individuals: each one runs at its own waypoint at its own speed. A squad
 therefore arrives as a scattered crowd, sprints straight through a firefight, and takes every corner
 at full tilt. This feature puts a small set of trained-section habits on top of that.
 
-All of it is expressed at the one place infantry movement is decided, `AiActorController.Velocity()`,
-so it applies to every bot without touching the game's own order, cover or vehicle logic. Everything
-one-shot is exempt - cover moves, player orders, scripted paths, vehicle entry and repair trips all
-have to be allowed to finish.
+All of it is a policy reported to `BotDirector` (see *How a bot's movement is decided*), so it applies
+to every bot without touching the game's own order, cover or vehicle logic. Everything one-shot is
+exempt - cover moves, player orders, scripted paths, vehicle entry and repair trips all have to be
+allowed to finish.
 
 **Bounding.** Under contact an advancing squad is split into two elements by formation slot: one
-bounds forward while the other holds, then they swap, every `Bound length` seconds. The squad leader
-halts with its own element while the other closes up. That part is not optional: the rest of the
-squad paths to formation slots around the leader rather than to destinations of its own, so holding a
-follower while the leader keeps walking does not make it cover anything - it is simply left behind,
-and a follower cannot walk faster than its leader, so it never closes the gap again. Nothing is
+bounds forward while the other halts and covers, then they swap, every `Bound length` seconds. The
+squad leader is never one of the held, and that is what makes it work: the rest of the squad has no
+destination of its own - it paths to a formation slot around the leader - so holding the leader stops
+the slots as well and the squad comes to a complete standstill for half of every cycle. With the
+leader walking, one element halts and covers while the other bounds forward with it. Nothing is
 teleported or re-ordered. Bounding only applies to a squad on an attack or move order that is
 actually in the fight, and each squad runs its own cycle, so the whole battlefield does not move in
 lockstep. Your own fire team is left alone: you set the pace. Turn it off with `Bound by fire teams`
 and squads advance as one group.
+
+A bot that is held has to *say* it is held, not just stop. The walk animation is driven by
+`IsMoving()`, which is `hasPath && !IsHalted()` and never looks at the velocity, so a bot held at zero
+velocity still plays its walk cycle on the spot. A held bot therefore reports itself as not moving, and
+stands still the way a soldier covering does.
 
 **Walk, do not run.** A bot stops sprinting once a target it has seen is closer than `Walk inside`
 (120 m), while it is taking fire, and while its squad is in a fight. A follower that has fallen behind
@@ -785,7 +801,8 @@ its leader may still run to catch up. Sprinting is for crossing ground nobody is
 **Corners.** A bend in a route is taken as a stop rather than as a swing: when a bot reaches a
 waypoint and the next leg leaves at an angle, it pauses for `Corner check` seconds before it rounds
 it. The corner is read from the path, not from the direction the bot happens to be moving, so a
-strafe or a re-route is not mistaken for one.
+re-route is not mistaken for one, and a bot that has a target in sight skips it altogether - in combat
+the path is re-cut every time it strafes, and a strafe is a sharp change of direction by definition.
 
 **Spacing.** A bot about to walk into the back of a squadmate eases off instead of crowding through
 it, so a squad moves as a spaced line. Only squadmates ahead count; one behind is following, not
@@ -797,7 +814,7 @@ it stops where it is and gets low.
 
 ### Settings
 
-On the `AHEADS: Milsim Movement` mutator:
+On the `AHEADS: Bot Navigation` mutator:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -850,12 +867,48 @@ src\MissionGunner\
     Visor.cs                        feature 12 - spotting and fire team markers
     PlayerView.cs                   the local player's camera, and whether he is spectating
     Milsim.cs                       feature 13 - bounding, walk-not-sprint, corners and spacing
+    BotDirector.cs                  the arbiter: one decision per bot, for every movement seam
   MissionGunner.cfg.example         default config template
 build.ps1                           builds every .cs under src\MissionGunner and deploys
 ```
 
 A new feature goes in its own file under `Features\`, with its Harmony hooks added to `Patches.cs`.
 `build.ps1` picks up new files on its own.
+
+## How a bot's movement is decided
+
+Everything a bot does with its legs goes through one authority, `BotDirector`. It is not a feature
+and it has no mutator: it is the arbiter the features report to.
+
+The reason is that the same four seams used to be patched independently by four different features,
+and they arbitrated by luck:
+
+| Seam | Used to be written by |
+| --- | --- |
+| `AiActorController.Velocity()` | `Milsim` (holds, spacing), `BotNav` (direction smoothing) |
+| `AiActorController.IsMoving()` | `Milsim` (held bots) |
+| `AiActorController.UpdateSprintFlag()` | `Tactics`, `Milsim` |
+| `AiActorController.Crouch()` | `RagdollStance`, `Suppression` |
+
+Three bugs came out of that, all of the same shape - one feature stopped a bot, another feature did
+not know, and they disagreed about whether it was moving. Now each feature is a **policy** that
+answers a question, and `BotDirector` resolves the answers once per bot per frame, in a fixed order:
+
+1. **Exempt** - a scripted path, cover move, player order, vehicle entry, repair trip or smoke
+   deployment is one-shot and runs to its end untouched.
+2. **Suppressed** - rounds are cracking past; the bot goes to ground. (feature 11)
+3. **Bounding** - this element is covering while the other bounds. (feature 13)
+4. **Corner** - a bend in the route, checked before it is rounded. (feature 13)
+5. **Spacing** - ease off behind a squadmate. Scales the speed, never stops the bot. (feature 13)
+6. **Default** - the game's own velocity, direction-smoothed. (feature 3)
+
+The decision is recorded, so `IsMoving()`, `UpdateSprintFlag()` and `Crouch()` all read back the
+*same* answer instead of computing their own. A held bot therefore reports not moving, and the walk
+animation - which the game drives from `IsMoving()` alone - stops with it.
+
+**To add a behaviour, add a policy, not a patch.** Return what you want from a method, call it from
+`BotDirector.Decide` at the priority you need, and let the director apply it. Do not add a second
+postfix to any of those four methods; that is exactly how the conflicts above were created.
 
 ## Building
 
@@ -1012,6 +1065,21 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 - A second blast while a burn-in is showing deepens the one that is there; it does not take a fresh
   still. A fresh one would be a photograph of the burn-in. The still is released when it has faded,
   so the next blast captures again.
+- A blast's reach comes from `ExplosionInfo.configuration`, not from `Concussion radius` alone. Every
+  explosion used to be measured against the same flat radius, so a smoke canister and a shell
+  concussed you from the same distance and a grenade twenty metres away still flashed the screen. The
+  reach is now `max(damageRange, balanceRange) * BlastReach`, with the configured radius as a
+  ceiling. If you are changing how sensitive the concussion is, change `BlastReach` and
+  `FalloffPower`, not the radius - the radius is a safety cap.
+- Cover is the game's own rule, copied from `ActorManager.Explode`: a blast blocked both to your feet
+  and to your head gives no health damage at all, so it gives no concussion either. It used to take
+  a third and still flash the screen, which was the largest single source of concussions that were
+  not one.
+- A blast with neither the radius nor the damage to have a shock wave does nothing (`MinBlastRange`,
+  `MinBlastDamage`). Smoke, flares, popping fuel drums and scripted effects are not blasts.
+- A blast no deeper than the one already burning in does not restart it. A burning wreck pops every
+  few frames, and each pop used to restart the whole flash, so a wreck kept the screen washed out for
+  as long as it burned.
 - The burn-in is accumulated motion blur, not a ghost: many heavily overlapping copies of the still,
   offset along one line and scaled about the centre. Few copies read as distinct ghosts, which is
   what "not enough motion blur" looks like. Every copy is scaled up by `1 + 2 * smear / min(width,
@@ -1069,12 +1137,33 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 - A bot that is on a path and has not moved for two seconds is now unstuck: its path is dropped so
   the AI asks for a fresh one. The cancellation also clears the path cooldown, so the new request is
   not held back. Without this a bot that walked into a wall stood there for the rest of the match.
-- Milsim bounding has to hold the squad **leader**, not just the followers. An AI squad does not
-  give its members destinations of their own: they path to formation slots around the leader
-  (`Squad.GetFollowerPosition`), and a follower moves at most as fast as the leader. A held follower
-  therefore cannot close the gap again while the leader walks, and the squad strings out for good.
-  Holding the leader stops the slots, which lets the held element close up. That second half is the
-  bound; without it the feature only made squads slower and left half of every squad behind.
+- Milsim bounding must **never** hold the squad leader. An AI squad does not give its members
+  destinations of their own: they path to formation slots around the leader
+  (`Squad.GetFollowerPosition`). Holding the leader therefore stops the slots too, the moving element
+  walks to its slot and stops there, and the squad stands still for half of every cycle. The leader
+  stays in the moving set; the followers are split into the two alternating elements. Do not "fix" a
+  straggling element by holding the leader - it stops the whole squad.
+- A held bot must report `IsMoving() == false`, or it animates a walk it is not doing. The walk
+  animation is driven straight off `IsMoving()`, which is `hasPath && !IsHalted()` and never looks at
+  the velocity, so zeroing `Velocity()` alone leaves the bot with a path, playing its walk cycle on
+  the spot. That is what "they walk but they do not go anywhere" was. `BotDirector.Holding` is checked
+  from a postfix on `AiActorController.IsMoving`; its only other reader is `ShouldCrouch`, where "not
+  moving" is exactly right for an element that has halted to cover.
+- The hold decision is stamped with `Time.frameCount` and ignored if it is more than two frames old.
+  A bot whose velocity stops being evaluated is not being held by anything, and a stale `true` would
+  freeze its animation.
+- `Velocity`, `IsMoving`, `UpdateSprintFlag` and `Crouch` must stay single-patch. `BotDirector` is the
+  only writer, and the features are policies it calls. Adding a second postfix to any of them is how
+  the walking-in-place, frozen-squad and stranded-squad bugs all happened: two features each decided
+  the same thing and disagreed. Add a policy and give it a priority instead.
+- A feature that wants a mutator of its own must own a decision `BotDirector` does not make. Milsim
+  movement had one, and it was wrong: it is a set of policies the director resolves in the same pass
+  as the navigation smoothing, so two mutators controlled one behaviour and either could be ticked
+  without the other. It is on `AHEADS: Bot Navigation` now.
+- Removing a mutator renames a saved setup's entry. The game matches a saved mutator by **name**
+  (`SerializedMutatorInfo.GetMatchingMutator`), so a setup saved with `AHEADS: Milsim Movement` ticked
+  logs "Could not deserialize Mutator Info with name ..." and drops it. The doctrine is on Bot
+  Navigation, so tick that instead.
 - The bound cycle is staggered per squad (`Squad.number` spread by the golden ratio). A phase taken
   straight from `Time.time` is the same for every squad in the match, so every squad halted and
   advanced in lockstep - the whole battlefield pulsed, which is what "ridiculously broken" looked
@@ -1082,7 +1171,8 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 - A corner is read from the path (`currentWaypoint` / `futureWaypoint`), never from the movement
   direction. Reading the velocity meant every strafe, chase and re-route was a "corner", so bots
   froze for a third of a second in the middle of firefights. The leg also has to have been walked for
-  `LegSeconds` so a repath is not mistaken for a bend.
+  `LegSeconds` so a repath is not mistaken for a bend, and a bot with a target in sight skips the
+  pause entirely - in combat its path is re-cut on every strafe.
 - Spacing has a floor (`Lerp(0.4, 1, t)`). The first version reached 15% speed at contact distance,
   which turned every squad in the match into a shuffle.
 - Sprint gating must leave fleeing and melee-charging bots alone, and must let a follower that has

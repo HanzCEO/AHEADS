@@ -436,9 +436,10 @@ namespace MissionGunner
             Suppression.ConcussionRadius = Config.Bind(
                 "Suppression", "Concussion radius (metres)", 20f,
                 new ConfigDescription(
-                    "A blast this close flashes the screen and leaves a smeared afterimage of the " +
-                    "moment it landed. It fades with distance, and a wall between you and the blast " +
-                    "takes most of it.",
+                    "Ceiling on how far a blast can flash the screen. Each explosion's own damage " +
+                    "radius decides its reach - a grenade is not treated as being the size of a " +
+                    "shell - and this only caps it. Nothing flashes through a wall you are fully " +
+                    "behind, and a blast too small to have a shock wave does nothing.",
                     new AcceptableValueRange<float>(1f, 100f)));
 
             Suppression.BotRadius = Config.Bind(
@@ -496,13 +497,14 @@ namespace MissionGunner
                 "Milsim movement", "Enabled", true,
                 "Master switch. Bots move like a trained section: squads advance by bounds under " +
                 "fire, walk instead of sprinting into a fight, check their corners and keep their " +
-                "spacing. Its feel settings are on the AHEADS: Milsim Movement mutator.");
+                "spacing. Its feel settings are on the AHEADS: Bot Navigation mutator, which also " +
+                "switches it on for a match.");
 
             Milsim.Bound = Config.Bind(
                 "Milsim movement", "Bound by fire teams", true,
                 "Under contact an advancing squad splits into two elements: one bounds forward " +
-                "while the other holds, then the leader halts and the other closes up. Off makes " +
-                "squads advance as one group.");
+                "while the other holds and covers, then they swap. The squad leader always keeps " +
+                "walking. Off makes squads advance as one group.");
 
             Milsim.NoSprintRange = Config.Bind(
                 "Milsim movement", "Walk inside (metres)", 120f,
@@ -577,6 +579,7 @@ namespace MissionGunner
             Suppression.Reset();
             Visor.Reset();
             Milsim.Reset();
+            BotDirector.Reset();
 
             // Squad callsigns are handed out per squad object; the squads belong to the old level.
             Callsigns.Reset();

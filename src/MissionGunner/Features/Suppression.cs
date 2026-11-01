@@ -85,6 +85,24 @@ namespace MissionGunner
         private const float SuppressionSeconds = 1.1f;
         private const float FlashSeconds = 0.30f;
 
+        // The game's own blast-blocking layer mask (ActorManager.EXPLOSION_BLOCKING_MASK).
+        private const int ExplosionBlockingMask = 1;
+
+        // A blast is as concussive as it is big. Its reach is this multiple of the game's own damage
+        // radius, and ConcussionRadius is only a ceiling on that.
+        private const float BlastReach = 1.5f;
+
+        // Below this a blast has no shock wave worth feeling: it is a pop, a smoke canister, a flare
+        // or a scripted effect.
+        private const float MinBlastRange = 2f;
+        private const float MinBlastDamage = 20f;
+
+        // Overpressure falls away far faster than linearly.
+        private const float FalloffPower = 1.8f;
+
+        // Below this a blast is not worth a flash at all.
+        private const float MinConcussion = 0.15f;
+
         // Bullet rays: how many are kept, how long one counts as live fire, how often one projectile
         // leaves one, and how far ahead of the round a ray reaches.
         private const int TraceCount = 1024;
@@ -320,28 +338,8 @@ namespace MissionGunner
                 return;
             }
 
-            float range = ConcussionRadius.Value;
-            if (range <= 0f)
-            {
-                return;
-            }
-
-            Vector3 body = player.CenterPosition();
-            float distance = Vector3.Distance(body, info.point);
-            if (distance > range)
-            {
-                return;
-            }
-
-            float strength = (1f - distance / range) * ConcussionStrength;
-
-            // A wall between you and it takes most of the blast wave, but not all of it.
-            if (Physics.Linecast(info.point, body, 1))
-            {
-                strength *= 0.35f;
-            }
-
-            if (strength < 0.05f)
+            float strength = BlastStrength(player, info);
+            if (strength <= 0f)
             {
                 return;
             }
@@ -349,18 +347,92 @@ namespace MissionGunner
             StartConcussion(strength);
         }
 
+        /// <summary>
+        /// How hard a blast hits the player, 0 when it does not hit at all.
+        ///
+        /// The reach comes from the explosion's own size, not from a flat radius. Every blast used to
+        /// be judged against the same <see cref="ConcussionRadius"/>, so a smoke canister and an
+        /// artillery shell concussed you from the same distance, and a grenade twenty metres away
+        /// still flashed the screen. A blast is now as concussive as it is big: the game's own damage
+        /// radius decides the reach, and the configured radius is only a ceiling on it.
+        /// </summary>
+        private static float BlastStrength(Actor player, ExplosionInfo info)
+        {
+            var configuration = info.configuration;
+            if (configuration == null)
+            {
+                return 0f;
+            }
+
+            // The game's own measure of a blast's size - the radius inside which it damages anyone.
+            float blast = Mathf.Max(configuration.damageRange, configuration.balanceRange);
+
+            // A smoke canister, a flare, a fuel drum or a scripted effect has neither the radius nor
+            // the damage to have a shock wave. Those are not blasts and do not flash the screen.
+            if (blast < MinBlastRange ||
+                Mathf.Max(configuration.damage, configuration.balanceDamage) < MinBlastDamage)
+            {
+                return 0f;
+            }
+
+            float ceiling = ConcussionRadius.Value;
+            if (ceiling <= 0f)
+            {
+                return 0f;
+            }
+
+            float radius = Mathf.Min(blast * BlastReach, ceiling);
+            Vector3 body = player.CenterPosition();
+            float distance = Vector3.Distance(body, info.point);
+            if (distance >= radius)
+            {
+                return 0f;
+            }
+
+            // The game's own cover rule, from ActorManager.Explode: a blast that is blocked both to
+            // your feet and to your head is on the other side of a wall, and the game gives that no
+            // health damage at all. It must not flash the screen either - this was the biggest
+            // source of concussions that were not one, because it used to take only a third of it.
+            var camera = PlayerView.Current();
+            Vector3 feet = player.Position() + Vector3.up * 0.05f;
+            Vector3 head = camera != null
+                ? camera.transform.position
+                : body + Vector3.up * 0.5f;
+
+            if (Physics.Linecast(info.point, feet, ExplosionBlockingMask) &&
+                Physics.Linecast(info.point, head, ExplosionBlockingMask))
+            {
+                return 0f;
+            }
+
+            // Overpressure falls away far faster than linearly. A linear ramp made a blast at the far
+            // edge of its reach feel like one at your feet.
+            float closeness = 1f - distance / radius;
+            float strength = ConcussionStrength * Mathf.Pow(closeness, FalloffPower);
+
+            return strength < MinConcussion ? 0f : strength;
+        }
+
         private static void StartConcussion(float strength)
         {
             float now = Time.time;
             float seconds = Mathf.Max(0.5f, ConcussionSeconds);
 
-            // Still burning in from the last one: take the deeper of the two and start the clock
-            // over, rather than letting a second, weaker blast cut the first one short.
+            // Still burning in: only a deeper blast is worth starting it over for. A burning vehicle
+            // pops every few frames, and each pop used to restart the whole flash, so a wreck kept
+            // the screen washed out for as long as it burned.
+            if (now < _concussionStarted + _concussionSeconds && strength <= _concussionPeak)
+            {
+                return;
+            }
+
+            // Take the deeper of the two and start the clock over, rather than letting a second,
+            // weaker blast cut the first one short.
             _concussionPeak = Mathf.Max(_concussion, strength);
             _concussionStarted = now;
             _concussionSeconds = seconds;
 
-            _flash = Mathf.Max(_flash, 0.5f + 0.5f * strength);
+            _flash = Mathf.Max(_flash, 0.15f + 0.85f * strength);
 
             UpdateConcussion(now);
 
@@ -388,7 +460,7 @@ namespace MissionGunner
             var fps = LocalPlayer.controller;
             if (fps != null && fps.fpParent != null)
             {
-                fps.fpParent.ApplyScreenshake(4f + 10f * strength, 2 + Mathf.CeilToInt(3f * strength));
+                fps.fpParent.ApplyScreenshake(2f + 12f * strength, 1 + Mathf.CeilToInt(3f * strength));
             }
 
             if (Diagnostic.Value)
@@ -580,7 +652,10 @@ namespace MissionGunner
         private const float BotDownThreshold = 0.3f;
         private static float _nextBotScan;
 
-        /// <summary>Whether rounds are still cracking past this bot. Used by the movement governor.</summary>
+        /// <summary>
+        /// Whether rounds are still cracking past this bot. A policy for <see cref="BotDirector"/>,
+        /// which decides what to do with the answer.
+        /// </summary>
         internal static bool BotSuppressed(AiActorController bot)
         {
             if (!On || bot == null || bot.actor == null)
@@ -591,12 +666,6 @@ namespace MissionGunner
             float level;
             return BotFire.TryGetValue(Key(bot.actor.actorIndex, bot), out level) &&
                    level >= BotDownThreshold;
-        }
-
-        /// <summary>Whether a suppressed bot should be made to get low.</summary>
-        internal static bool ForceCrouch(AiActorController bot)
-        {
-            return BotSuppressed(bot) && bot.actor != null && !bot.actor.dead;
         }
 
         private static int Key(int actorIndex, AiActorController bot)

@@ -406,8 +406,10 @@ Enabled = true
 # Acceptable value range: From 0 to 20
 Near-miss radius (metres) = 5
 
-## A blast this close flashes the screen and leaves a smeared afterimage of the moment it landed. It
-## fades with distance, and a wall between you and the blast takes most of it.
+## Ceiling on how far a blast can flash the screen. Each explosion's own damage radius decides its
+## reach - a grenade is not treated as being the size of a shell - and this only caps it. Nothing
+## flashes through a wall you are fully behind, and a blast too small to have a shock wave does
+## nothing.
 # Setting type: Single
 # Default value: 20
 # Acceptable value range: From 1 to 100
@@ -469,7 +471,7 @@ Log diagnostics = false
 
 ## Master switch. Bots move like a trained section: squads advance by bounds under fire, walk instead
 ## of sprinting into a fight, check their corners and keep their spacing. Its feel settings are on the
-## AHEADS: Milsim Movement mutator.
+## AHEADS: Bot Navigation mutator, which also switches it on for a match.
 # Setting type: Boolean
 # Default value: true
 Enabled = true
