@@ -26,8 +26,8 @@ namespace MissionGunner
     ///
     /// Ear Pro carries its own settings (<see cref="EarPro"/>), and so does Suppression
     /// (<see cref="Suppression"/>): the vignette, the concussion and how long it lasts. The Harp Visor
-    /// carries three (<see cref="Visor"/>): marker size, spotting range and thermal gain. Squad voices
-    /// has three: which ear the
+    /// carries two (<see cref="Visor"/>): marker size and spotting range. Squad voices has three:
+    /// which ear the
     /// squad net and the platoon net each play in (<see cref="CommsEar"/>), and where the voice
     /// server runs. The device dropdown lists
     /// every GPU this machine has, as GPU A, GPU B, GPU C... in the order Windows (DXGI) lists them,
@@ -93,7 +93,7 @@ namespace MissionGunner
                 "leaves a smeared afterimage of the moment it landed, and bots are reluctant to advance " +
                 "into ground that is under fire.",
             "A combat visor you always wear: enemies you can see are bracketed with their range, your fire " +
-                "team is marked, and a key switches the view to thermal.",
+                "team is marked, and the squad's known contacts are shown where they were last seen.",
             "Bots move like a trained section: squads advance by bounds under fire, walk instead of " +
                 "sprinting into a fight, check their corners and keep their spacing."
         };
@@ -417,8 +417,7 @@ namespace MissionGunner
             visor.ranges = new[]
             {
                 Slider(Visor.MarkerSizeId, "Marker size", 0, Visor.DefaultMarkerSize, 0.4f, 2.5f, false),
-                Slider(Visor.SpottingRangeId, "Spotting range (m)", 1, Visor.DefaultSpottingRange, 50f, 1200f, true),
-                Slider(Visor.ThermalGainId, "Thermal gain", 2, Visor.DefaultThermalGain, 0.4f, 2.5f, false)
+                Slider(Visor.SpottingRangeId, "Spotting range (m)", 1, Visor.DefaultSpottingRange, 50f, 1200f, true)
             };
 
             var milsim = _entries[(int)Feature.Milsim].configuration;

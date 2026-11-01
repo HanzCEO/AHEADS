@@ -22,13 +22,13 @@ off until you tick them, and the game saves them with the rest of the setup, lik
 | `AHEADS: Ear Pro` | 9 - electronic hearing protection |
 | `AHEADS: Platoon Coordination` | 10 - the platoon net (needs Long Live The Brotherhood) |
 | `AHEADS: Suppression` | 11 - near misses, concussion, bots that will not walk into fire |
-| `AHEADS: Harp Visor` | 12 - spotting markers, fire team markers, thermal vision |
+| `AHEADS: Harp Visor` | 12 - spotting markers and fire team markers |
 | `AHEADS: Milsim Movement` | 13 - bots that bound, walk, check corners and keep spacing |
 
 Most mutators are switches and nothing more; those features' settings stay in
 `BepInEx\config\local.missiongunner.cfg`. Five have a settings button. Ear Pro's holds all of its
 settings (feature 9). Suppression's holds its feel settings (feature 11). The Harp Visor's holds its
-marker size, spotting range and thermal gain (feature 12). Milsim Movement's holds its bound length,
+marker size and spotting range (feature 12). Milsim Movement's holds its bound length,
 corner check and spacing (feature 13). Long Live The Brotherhood's holds the fire team size. Squad
 Voices' picks the ear
 for each comms net (see Squad voices) and where the voice server runs: every GPU this machine has, as
@@ -735,40 +735,8 @@ where they were last seen with broken, dimmer ticks, and fade out over 20 s, so 
 "there is a man there" and "there was a man there" is the shape of the marker. A contact already
 covered by an enemy you can see is not drawn twice.
 
-**Thermal vision.** `Thermal vision` (T by default) replaces the view with a heat picture. It is
-black and white, like a real thermal sight: cold is black, warm is grey, hot is white.
-
-- **How.** The mod ships as a DLL, and Unity will not compile shader source at runtime, so the heat
-  picture is made on the CPU instead. A component on the live camera copies its finished frame into a
-  small render target, reads it back asynchronously, maps every pixel to a grey level, and blits the
-  result back in the frame's place. The game's own HUD and this visor's markers still draw over it,
-  because they are drawn after the camera.
-- **Auto-levelling.** Every frame is measured and stretched: the darkest and brightest 2% are found,
-  and everything between them is spread across the range. Without that, a night map and a noon map
-  produce two completely different pictures and one of them is a black screen. The same window is
-  reused for the weapon, so the two agree about what dark and bright mean that frame.
-- **What is hot.** The frame's brightness only ever sets the cold end of the scale; a body's heat is
-  added on top of it. A thermal sight shows a cool world and hot bodies, and mapping brightness
-  straight through the whole range would make a sunlit sky white and a man in front of it vanish.
-  Enemies the visor can see glow hottest, the fire team less, and each is drawn as an upright ellipse
-  the size of the body rather than a round blob, so a man reads as a man and not as a lamp.
-- **The weapon.** The weapon is drawn by a second camera that renders after the world, so it gets its
-  own pass: that camera's image is copied out, mapped to grey with a little warmth added, and
-  composited over the screen in OnGUI - which is where alpha blending comes for free, so the weapon's
-  own pixels are drawn and its transparent background is not. Blitting a half-transparent image in
-  the camera pass instead would paint over the world the weapon sits on. If a weapon camera is ever
-  found rendering on a solid background, it is left in ordinary colours rather than guessed at.
-- **Resolution.** The picture is 384 pixels across by default (`Thermal resolution`), smoothed back
-  up to the full screen. Real thermal sights are low resolution and grainy, and a small buffer is
-  what keeps the per-frame work to about a millisecond. Grain and a vignette are added on the way
-  through.
-- **Lag.** Reading the frame back is the expensive part, so it is never waited on: the picture shown
-  is the last one that finished, which puts thermal a frame or two behind the world. That is a
-  deliberate trade, and it is why turning the key does not stall the frame.
-
-The visor's own furniture - the corner brackets and the `HARP VISOR` label, which reads
-`HARP VISOR - THERMAL` while thermal is on - is drawn in a cold optic blue rather than a team colour,
-so it never reads as a contact.
+The visor's own furniture - the corner brackets and the `HARP VISOR` label - is drawn in a cold optic
+blue rather than a team colour, so it never reads as a contact.
 
 ### Settings
 
@@ -778,18 +746,15 @@ On the `AHEADS: Harp Visor` mutator:
 | --- | --- | --- |
 | `Marker size` | `1` | Scales the spotting brackets. 0.4 to 2.5. |
 | `Spotting range (m)` | `350` | Enemies further away than this are not bracketed. |
-| `Thermal gain` | `1` | How hot the heat picture runs. 0.4 to 2.5. |
 
 Under `[Harp visor]`:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `Enabled` | `true` | Master switch. |
-| `Thermal vision` | `T` | The key that toggles thermal. |
-| `Thermal resolution` | `384` | Pixels across the heat picture. 160 to 960. |
 | `Spotting range (metres)` | `350` | Enemies further away than this are not bracketed. |
 | `Squad range (metres)` | `400` | How far away a squadmate is still marked. 0 turns the markers off. |
-| `Log diagnostics` | `false` | Logs thermal being switched, and any problem reading the frame back. |
+| `Log diagnostics` | `false` | Logs the visor finding no camera, which happens while a level loads. |
 
 ## Feature 13 - milsim movement
 
@@ -802,20 +767,30 @@ so it applies to every bot without touching the game's own order, cover or vehic
 one-shot is exempt - cover moves, player orders, scripted paths, vehicle entry and repair trips all
 have to be allowed to finish.
 
-**Bounding.** Under contact a squad is split in two: one half moves while the other holds and covers,
-then they swap, every `Bound length` seconds. Nothing is teleported or re-ordered - the covering half
-simply does not walk while it is covering. On a quiet approach there is nothing to cover against and
-the whole squad walks. Turn it off with `Bound by fire teams` and squads advance as one group.
+**Bounding.** Under contact an advancing squad is split into two elements by formation slot: one
+bounds forward while the other holds, then they swap, every `Bound length` seconds. The squad leader
+halts with its own element while the other closes up. That part is not optional: the rest of the
+squad paths to formation slots around the leader rather than to destinations of its own, so holding a
+follower while the leader keeps walking does not make it cover anything - it is simply left behind,
+and a follower cannot walk faster than its leader, so it never closes the gap again. Nothing is
+teleported or re-ordered. Bounding only applies to a squad on an attack or move order that is
+actually in the fight, and each squad runs its own cycle, so the whole battlefield does not move in
+lockstep. Your own fire team is left alone: you set the pace. Turn it off with `Bound by fire teams`
+and squads advance as one group.
 
 **Walk, do not run.** A bot stops sprinting once a target it has seen is closer than `Walk inside`
-(120 m), and while it is taking fire. Sprinting is for crossing ground nobody is shooting at.
+(120 m), while it is taking fire, and while its squad is in a fight. A follower that has fallen behind
+its leader may still run to catch up. Sprinting is for crossing ground nobody is shooting at.
 
-**Corners.** A sharp turn in a route is taken as a stop rather than as a swing: the bot pauses for
-`Corner check` seconds at the corner before it rounds it.
+**Corners.** A bend in a route is taken as a stop rather than as a swing: when a bot reaches a
+waypoint and the next leg leaves at an angle, it pauses for `Corner check` seconds before it rounds
+it. The corner is read from the path, not from the direction the bot happens to be moving, so a
+strafe or a re-route is not mistaken for one.
 
 **Spacing.** A bot about to walk into the back of a squadmate eases off instead of crowding through
 it, so a squad moves as a spaced line. Only squadmates ahead count; one behind is following, not
-blocking.
+blocking. The slow-down bottoms out at 40% speed: enough to stop a crowd, not enough to turn a squad
+into a shuffle.
 
 **Going to ground.** That is feature 11's job and this defers to it: a bot with rounds cracking past
 it stops where it is and gets low.
@@ -826,7 +801,7 @@ On the `AHEADS: Milsim Movement` mutator:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `Bound length (s)` | `3.5` | How long each half of a squad moves before they swap. 1 to 10. |
+| `Bound length (s)` | `3.5` | How long each element bounds before they swap. 1 to 10. |
 | `Corner check (s)` | `0.35` | How long a bot pauses at a sharp turn. 0 turns the pause off. |
 | `Squad spacing (m)` | `3` | How close a bot may get to a squadmate ahead before it eases off. 0 turns it off. |
 
@@ -873,7 +848,7 @@ src\MissionGunner\
     Platoon.cs                      feature 10 - the platoon net and calls for support
     Suppression.cs                  feature 11 - near misses, concussion, and bots that avoid fire
     Visor.cs                        feature 12 - spotting and fire team markers
-    Visor.Thermal.cs                feature 12 - the thermal render hooks, the grey pass and the weapon overlay
+    PlayerView.cs                   the local player's camera, and whether he is spectating
     Milsim.cs                       feature 13 - bounding, walk-not-sprint, corners and spacing
   MissionGunner.cfg.example         default config template
 build.ps1                           builds every .cs under src\MissionGunner and deploys
@@ -1059,27 +1034,31 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 - The spotting ray tests run at 10 Hz, not per frame; only the projection and the drawing are
   per-frame. Projecting an actor is a matrix multiply, a ray test is a physics query, and the answer
   does not change inside a tenth of a second.
-- Thermal is a CPU pass because a BepInEx plugin is a DLL. Unity cannot compile shader source at
-  runtime and a `.shader` file has to be in an asset bundle, which this mod does not ship, so the
-  mapping is applied over the pixels instead of in a fragment shader. Do not "fix" this by trying
-  `Shader.Find` on a shader that is not in the game.
-- The thermal readback is asynchronous and never waited on. A blocking `ReadPixels` in
-  `OnRenderImage` costs a full GPU/CPU sync every frame; the asynchronous request only ever shows a
-  picture that has already arrived, so the cost is a frame or two of lag rather than a stall. The
-  blocking path exists as a fallback for a driver that refuses the request, and it logs once.
-- Every thermal frame is auto-levelled before it is mapped. A night map and a noon map have wildly
-  different luminance ranges, and a fixed mapping makes one of them a black screen. The window is
-  widened when the frame is nearly flat, or the grain would be amplified into static.
-- Thermal's luminance only sets the cold end of the scale (`ColdCeiling`). Mapping brightness
-  straight through the whole range makes a bright sky white, and a man in front of it disappears -
-  which is the opposite of what a thermal sight is for.
-- A body's heat is an upright ellipse with a flat hot core, not a radial gradient. A round gradient
-  reads as a glowing lamp; a person is taller than they are wide and roughly even in temperature
-  across the torso, so the core is at full strength and only the rim falls off.
-- The world camera's thermal picture is blitted in the camera pass, but the weapon is not: the
-  weapon camera renders afterwards onto a transparent background, and blitting a half-transparent
-  image there paints over the world the weapon sits on. The weapon's image is copied out instead and
-  composited over the screen in `OnGUI`, where alpha blending does the right thing by itself.
+- `LocalPlayer.GetCurrentCameraIncludeSpectator()` must never be called bare. It ends at
+  `FpsActorController.GetActiveCamera`, which does `if (this.tpCamera.enabled)` with no null check.
+  During a level transition the controller is still alive while its camera children have already been
+  destroyed, so that line throws a `NullReferenceException` - 602 times in one session here. Every
+  caller goes through `PlayerView.Current()` instead, which catches it and returns null. This was the
+  bug that made the visor look like it switched itself off: the throw was inside `Visor.Refresh`, so
+  the markers were never collected, and it aborted the rest of `HudRunner.Update` and `OnGUI` with
+  it, taking the compass and the squad overlay down too.
+- `HudRunner` runs each overlay step through `Guard`. One feature throwing must not cost the rest of
+  the HUD; the first failure of each kind is logged with its stack trace and the others are silent.
+- The visor does not check `IngameUI.IsVisible()`. That is the game's own HUD canvas, which is
+  switched off while dead, during the victory animation and when the HUD is hidden with `End`. The
+  visor is worn, not part of the HUD, so it follows the player instead of the canvas.
+- `FirstSeenCleanup` runs before the marker lists are cleared, not after. Pruning against a list that
+  had just been emptied dropped every marker's timestamp every two seconds, so every bracket blinked
+  out and faded back in on a two-second cycle.
+- The line-of-sight test falls back to the player's own centre when the camera's ray is blocked. In
+  first person the two are the same point, but in third person and in a vehicle the camera sits
+  behind the player and the ray is stopped by the player's own body, which left a seated player with
+  no markers at all.
+- Thermal vision was removed. It was a CPU pass over an asynchronously read-back frame, plus a second
+  camera hook for the weapon, and it was the most fragile part of the feature: the weapon camera is
+  only registered for HDR (`PostProcessingManager.RegisterFirstPersonViewModelCamera`), so giving it
+  an image effect changed how it composited onto the world. Do not re-add it without answering that,
+  and without checking `PlayerView.Current()` first.
 - Bots clipping through walls was feature 4, not the navigation patches. A bent route was checked
   waypoint by waypoint, but a bot walks the *lines between* waypoints, and two points can both be on
   the navmesh with a wall between them. Every rebuilt leg is now sampled before the route is
@@ -1090,3 +1069,24 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 - A bot that is on a path and has not moved for two seconds is now unstuck: its path is dropped so
   the AI asks for a fresh one. The cancellation also clears the path cooldown, so the new request is
   not held back. Without this a bot that walked into a wall stood there for the rest of the match.
+- Milsim bounding has to hold the squad **leader**, not just the followers. An AI squad does not
+  give its members destinations of their own: they path to formation slots around the leader
+  (`Squad.GetFollowerPosition`), and a follower moves at most as fast as the leader. A held follower
+  therefore cannot close the gap again while the leader walks, and the squad strings out for good.
+  Holding the leader stops the slots, which lets the held element close up. That second half is the
+  bound; without it the feature only made squads slower and left half of every squad behind.
+- The bound cycle is staggered per squad (`Squad.number` spread by the golden ratio). A phase taken
+  straight from `Time.time` is the same for every squad in the match, so every squad halted and
+  advanced in lockstep - the whole battlefield pulsed, which is what "ridiculously broken" looked
+  like.
+- A corner is read from the path (`currentWaypoint` / `futureWaypoint`), never from the movement
+  direction. Reading the velocity meant every strafe, chase and re-route was a "corner", so bots
+  froze for a third of a second in the middle of firefights. The leg also has to have been walked for
+  `LegSeconds` so a repath is not mistaken for a bend.
+- Spacing has a floor (`Lerp(0.4, 1, t)`). The first version reached 15% speed at contact distance,
+  which turned every squad in the match into a shuffle.
+- Sprint gating must leave fleeing and melee-charging bots alone, and must let a follower that has
+  fallen behind its leader run to catch up. Vanilla returns `true` for a fleeing bot; overriding that
+  makes it walk away from a fight at 3 m/s.
+- The player's own fire team is deliberately not bounded. The player sets the pace, and half of the
+  squad stopping while the player walks reads as broken rather than as doctrine.

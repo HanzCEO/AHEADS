@@ -442,26 +442,11 @@ Bot time down (seconds) = 1.6
 [Harp visor]
 
 ## Master switch. A combat visor you always wear: enemies you can see are bracketed with their
-## range, your fire team is marked, the squad's known contacts are shown where they were last seen,
-## and a key switches the view to thermal. Its feel settings are on the AHEADS: Harp Visor mutator.
+## range, your fire team is marked, and the squad's known contacts are shown where they were last
+## seen. Its feel settings are on the AHEADS: Harp Visor mutator.
 # Setting type: Boolean
 # Default value: true
 Enabled = true
-
-## Toggles thermal vision. The whole view, weapon included, is replaced with a black and white heat
-## picture of it: cold is black, warm is grey, bodies are white. The game's HUD and the visor's own
-## markers still draw over it.
-# Setting type: KeyboardShortcut
-# Default value: T
-Thermal vision = T
-
-## How many pixels across the heat picture is; the height follows the screen's shape. Real thermal
-## sights are low resolution, and this is what keeps the per-frame work small. It is smoothed back up
-## to the full screen.
-# Setting type: Int32
-# Default value: 384
-# Acceptable value range: From 160 to 960
-Thermal resolution = 384
 
 ## Enemies further away than this are not bracketed, however plainly you can see them. Nothing is
 ## marked without line of sight.
@@ -476,7 +461,7 @@ Spotting range (metres) = 350
 # Acceptable value range: From 0 to 2000
 Squad range (metres) = 400
 
-## Logs thermal vision being switched and any problem reading the frame back.
+## Logs the visor finding no camera, which happens for a frame or two while a level is loading.
 # Setting type: Boolean
 # Default value: false
 Log diagnostics = false
@@ -489,14 +474,15 @@ Log diagnostics = false
 # Default value: true
 Enabled = true
 
-## Under contact a squad splits in two: one half moves while the other holds and covers, then they
-## swap. Off makes squads advance as one group.
+## Under contact an advancing squad splits into two elements: one bounds forward while the other
+## holds, then the leader halts and the other closes up. Off makes squads advance as one group.
 # Setting type: Boolean
 # Default value: true
 Bound by fire teams = true
 
-## A bot stops sprinting once a target it has seen is closer than this, and while it is taking fire.
-## Sprinting is for crossing ground nobody is shooting at. 0 turns the limit off.
+## A bot stops sprinting once a target it has seen is closer than this, while it is taking fire, and
+## while its squad is in a fight. A follower that has fallen behind its leader may still run to catch
+## up. Sprinting is for crossing ground nobody is shooting at. 0 turns the limit off.
 # Setting type: Single
 # Default value: 120
 # Acceptable value range: From 0 to 600

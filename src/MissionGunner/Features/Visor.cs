@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Globalization;
 using BepInEx.Configuration;
@@ -12,7 +11,7 @@ namespace MissionGunner
     /// A combat visor, not a piece of equipment: while the mutator is ticked it is simply worn, with
     /// nothing to pick up and no slot to occupy. It does two things for the player.
     ///
-    ///   * Spotting. Every enemy the player can actually see, inside <see cref="SpottingRange"/>, is
+    ///   * Spotting. Every enemy the player can actually see, inside <see cref="SpotRange"/>, is
     ///     bracketed on screen with its range. The bracket is sized from the actor's projected
     ///     height, so it hugs a man at 10 m and is a small tick at 300 m, and it fades in rather than
     ///     popping. Line of sight is the game's own ray test, so nothing is marked through a wall.
@@ -20,13 +19,8 @@ namespace MissionGunner
     ///     squadmate off the edge of the screen gets a tick on the edge pointing its way. Contacts
     ///     the squad knows about but the player cannot see - feature 7's threat picture - are marked
     ///     where they were last seen, dimmed by how stale they are.
-    ///
-    /// Thermal vision (feature 12's second half, see Visor.Thermal.cs) replaces the view with a heat
-    /// picture on a key. It is a real thermal image of the frame, not a tint: the camera's output is
-    /// copied down to a small buffer, mapped through a heat palette on the CPU, and blitted back in
-    /// its place, so the game's own HUD and this visor still draw on top of it.
     /// </summary>
-    internal static partial class Visor
+    internal static class Visor
     {
         internal static ConfigEntry<bool> Enabled;
 
@@ -36,19 +30,15 @@ namespace MissionGunner
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.HarpVisor); }
         }
 
-        internal static ConfigEntry<KeyboardShortcut> ThermalKey;
-        internal static ConfigEntry<int> ThermalWidth;
         internal static ConfigEntry<float> SpottingRange;
         internal static ConfigEntry<float> SquadRange;
         internal static ConfigEntry<bool> Diagnostic;
 
         // Settings on the mutator itself, where they are worth changing match to match.
         internal const string MarkerSizeId = "markerSize";
-        internal const string ThermalGainId = "thermalGain";
         internal const string SpottingRangeId = "spottingRange";
 
         internal const float DefaultMarkerSize = 1f;
-        internal const float DefaultThermalGain = 1f;
         internal const float DefaultSpottingRange = 350f;
 
         private const float FadeSeconds = 0.22f;
@@ -70,6 +60,7 @@ namespace MissionGunner
 
         private static float _nextRefresh;
         private static float _markerSize = DefaultMarkerSize;
+        private static int _loggedNoCamera;
 
         private static GUIStyle _tagStyle;
         private static GUIStyle _nameStyle;
@@ -79,11 +70,6 @@ namespace MissionGunner
         internal static float MarkerSize
         {
             get { return Mutators.Range(Mutators.Feature.HarpVisor, MarkerSizeId, DefaultMarkerSize); }
-        }
-
-        internal static float ThermalGain
-        {
-            get { return Mutators.Range(Mutators.Feature.HarpVisor, ThermalGainId, DefaultThermalGain); }
         }
 
         private static float SpotRange
@@ -98,7 +84,7 @@ namespace MissionGunner
             Contacts.Clear();
             FirstSeen.Clear();
             _nextRefresh = 0f;
-            ResetThermal();
+            _loggedNoCamera = 0;
         }
 
         /// <summary>Every frame, from <see cref="HudRunner.Update"/>.</summary>
@@ -109,39 +95,16 @@ namespace MissionGunner
                 Spotted.Clear();
                 Team.Clear();
                 Contacts.Clear();
-                TickThermal();
                 return;
             }
 
-            ReadKey();
-
-            if (Time.time >= _nextRefresh)
-            {
-                _nextRefresh = Time.time + RefreshSeconds;
-                Refresh();
-            }
-
-            TickThermal();
-        }
-
-        private static void ReadKey()
-        {
-            if (GameManager.IsSpectating() || LocalPlayer.controller == null)
+            if (Time.time < _nextRefresh)
             {
                 return;
             }
 
-            // The loadout screen is the player picking weapons, not fighting; a key pressed there
-            // belongs to the game.
-            if (LoadoutUi.instance != null && LoadoutUi.IsOpen())
-            {
-                return;
-            }
-
-            if (ThermalKey.Value.IsDown())
-            {
-                ToggleThermal();
-            }
+            _nextRefresh = Time.time + RefreshSeconds;
+            Refresh();
         }
 
         /// <summary>
@@ -151,17 +114,21 @@ namespace MissionGunner
         /// </summary>
         private static void Refresh()
         {
+            // The fade timestamps belong to the list as it stands now, so they are pruned against it
+            // before it is thrown away. Doing it afterwards pruned against an empty list, which
+            // dropped every marker's timestamp every two seconds and made all of them blink.
+            FirstSeenCleanup();
+
             Spotted.Clear();
             Team.Clear();
             Contacts.Clear();
-            ClearHotSpots();
-            FirstSeenCleanup();
 
             var player = LocalPlayer.actor;
-            var camera = LocalPlayer.GetCurrentCameraIncludeSpectator();
+            var camera = PlayerView.Current();
             if (player == null || player.dead || camera == null || ActorManager.instance == null ||
                 ActorManager.instance.actors == null)
             {
+                NoteNoCamera(player);
                 return;
             }
 
@@ -171,7 +138,7 @@ namespace MissionGunner
             // The fire team, not every friendly on the map: this is the squad's picture, and marking
             // twenty friendlies would bury the two that matter.
             var squad = LocalPlayer.squad;
-            if (squad != null && squadRange > 0f)
+            if (squad != null && squadRange > 0f && squad.members != null)
             {
                 var members = squad.members;
                 for (int i = 0; i < members.Count; i++)
@@ -208,7 +175,7 @@ namespace MissionGunner
                 }
 
                 // The game's own line test, so a target in a building or behind a hill is not marked.
-                if (!ActorManager.CanSeeRayTest(player, actor, eye, at))
+                if (!CanSee(player, actor, eye, at))
                 {
                     continue;
                 }
@@ -235,12 +202,23 @@ namespace MissionGunner
             {
                 Lltb.CollectContacts(Contacts);
             }
+        }
 
-            // Thermal only needs to know where the bodies are while it is actually running.
-            if (ThermalOn)
+        /// <summary>
+        /// Whether the player can see <paramref name="actor"/> from the camera. The camera is the
+        /// eye in first person but sits behind the player in third person and in a vehicle, where
+        /// the ray can be stopped by the player's own body; the actor's own eye is tried as a second
+        /// chance so a man in a seat still gets his markers.
+        /// </summary>
+        private static bool CanSee(Actor player, Actor actor, Vector3 eye, Vector3 at)
+        {
+            if (ActorManager.CanSeeRayTest(player, actor, eye, at))
             {
-                CollectHotSpots(camera);
+                return true;
             }
+
+            Vector3 own = player.CenterPosition();
+            return (own - eye).sqrMagnitude > 0.25f && ActorManager.CanSeeRayTest(player, actor, own, at);
         }
 
         private static void FirstSeenCleanup()
@@ -250,7 +228,9 @@ namespace MissionGunner
                 return;
             }
 
-            var keep = new List<int>(Spotted.Count);
+            // Only the markers that are on screen right now keep their timestamp; one that has been
+            // out of sight for a couple of seconds fades in again when it comes back.
+            var keep = new HashSet<int>();
             for (int i = 0; i < Spotted.Count; i++)
             {
                 keep.Add(Spotted[i].actorIndex);
@@ -271,6 +251,18 @@ namespace MissionGunner
             }
         }
 
+        private static void NoteNoCamera(Actor player)
+        {
+            if (!Diagnostic.Value || _loggedNoCamera >= 5 || player == null || player.dead)
+            {
+                return;
+            }
+
+            _loggedNoCamera++;
+            MissionGunnerPlugin.Log.LogInfo(
+                "visor: no camera this frame (the level is still loading, or the player camera is gone)");
+        }
+
         // ------------------------------------------------------------------ drawing
 
         /// <summary>Draws the visor. Called from <see cref="HudRunner"/>'s OnGUI.</summary>
@@ -281,21 +273,22 @@ namespace MissionGunner
                 return;
             }
 
-            // GameManager.instance is null in the main menu, and gameModeParameters is null until a
-            // level starts; IsSpectating dereferences it, so guard both.
-            if (GameManager.instance == null || GameManager.GameParameters() == null ||
-                GameManager.IsSpectating())
+            if (GameManager.instance == null || PlayerView.Spectating())
             {
                 return;
             }
 
-            if (IngameUI.instance == null || !IngameUI.IsVisible())
+            // Deliberately not IngameUI.IsVisible(): that is the game's own HUD canvas, which is
+            // switched off while dead, during the victory animation and when the HUD is hidden with
+            // a keybind. The visor is worn, not part of the HUD, so it follows the player, not the
+            // canvas.
+            if (IngameUI.instance == null)
             {
                 return;
             }
 
             var player = LocalPlayer.actor;
-            var camera = LocalPlayer.GetCurrentCameraIncludeSpectator();
+            var camera = PlayerView.Current();
             if (player == null || player.dead || camera == null)
             {
                 return;
@@ -305,10 +298,6 @@ namespace MissionGunner
             EnsureStyles(scale);
 
             _markerSize = Mathf.Max(MarkerSize, 0.1f);
-
-            // The weapon first: thermal has to cover it too, and it is composited as an image rather
-            // than blitted, so it lands here rather than in the camera pass.
-            DrawGun();
 
             DrawChrome(scale);
             DrawSpotted(camera, scale);
@@ -353,10 +342,8 @@ namespace MissionGunner
             GUI.color = previous;
 
             // Top right, clear of the compass in the middle and the squad bar bottom left.
-            string status = ThermalOn ? "HARP VISOR - THERMAL" : "HARP VISOR";
             HudStyle.Text(new Rect(Screen.width - 300f * scale, 76f * scale, 276f * scale, 22f * scale),
-                          status, _chromeStyle,
-                          ThermalOn ? VisorColor : new Color(1f, 1f, 1f, 0.72f),
+                          "HARP VISOR", _chromeStyle, new Color(1f, 1f, 1f, 0.72f),
                           HudStyle.Outline(scale));
         }
 

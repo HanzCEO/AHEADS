@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace MissionGunner
@@ -48,24 +49,78 @@ namespace MissionGunner
             return true;
         }
 
+        // Cached once: a method group converted at the call site allocates a delegate on every
+        // frame, and Update runs sixty times a second.
+        private static readonly Action[] Steps =
+        {
+            Tactics.Tick,
+            Lltb.Tick,
+            Platoon.Tick,
+            EarPro.Tick,
+            Suppression.Tick,
+            Visor.Tick,
+            Lltb.SyncVoice,
+            Lltb.UpdateVoice
+        };
+
+        private static readonly Action[] Draws =
+        {
+            Visor.Draw,
+            Compass.Draw,
+            Lltb.Draw,
+            Suppression.Draw
+        };
+
+        private static readonly Dictionary<string, bool> Logged = new Dictionary<string, bool>();
+
         private void Update()
         {
-            Tactics.Tick();
-            Lltb.Tick();
-            Platoon.Tick();
-            EarPro.Tick();
-            Suppression.Tick();
-            Visor.Tick();
-            Lltb.SyncVoice();
-            Lltb.UpdateVoice();
+            // Each overlay is guarded on its own. One feature throwing used to take the rest of the
+            // frame down with it - a NullReferenceException in the visor stopped the compass and the
+            // squad overlay drawing as well, which reads as the whole HUD switching itself off.
+            for (int i = 0; i < Steps.Length; i++)
+            {
+                Guard(Steps[i]);
+            }
         }
 
         private void OnGUI()
         {
-            Visor.Draw();
-            Compass.Draw();
-            Lltb.Draw();
-            Suppression.Draw();
+            for (int i = 0; i < Draws.Length; i++)
+            {
+                Guard(Draws[i]);
+            }
+        }
+
+        /// <summary>
+        /// Runs one overlay step, reporting the first failure of each kind and carrying on. A mod
+        /// overlay is not worth losing the rest of the HUD over, and the first trace is what
+        /// identifies the fault.
+        /// </summary>
+        private static void Guard(Action step)
+        {
+            if (step == null)
+            {
+                return;
+            }
+
+            try
+            {
+                step();
+            }
+            catch (Exception e)
+            {
+                string key = step.Method.DeclaringType + "." + step.Method.Name;
+
+                bool logged;
+                if (Logged.TryGetValue(key, out logged) && logged)
+                {
+                    return;
+                }
+
+                Logged[key] = true;
+                MissionGunnerPlugin.Log.LogError("overlay " + key + " failed: " + e);
+            }
         }
     }
 }

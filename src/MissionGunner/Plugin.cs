@@ -470,23 +470,9 @@ namespace MissionGunner
             Visor.Enabled = Config.Bind(
                 "Harp visor", "Enabled", true,
                 "Master switch. A combat visor you always wear: enemies you can see are bracketed " +
-                "with their range, your fire team is marked, the squad's known contacts are shown " +
-                "where they were last seen, and a key switches the view to thermal. Its feel " +
-                "settings are on the AHEADS: Harp Visor mutator.");
-
-            Visor.ThermalKey = Config.Bind(
-                "Harp visor", "Thermal vision", new KeyboardShortcut(KeyCode.T),
-                "Toggles thermal vision. The whole view is replaced with a heat picture of it, on a " +
-                "palette from cold black through ironbow to white-hot, with bodies glowing. The " +
-                "game's HUD and the visor's own markers still draw over it.");
-
-            Visor.ThermalWidth = Config.Bind(
-                "Harp visor", "Thermal resolution", 384,
-                new ConfigDescription(
-                    "How many pixels across the heat picture is; the height follows the screen's " +
-                    "shape. Real thermal sights are low resolution, and this is what keeps the " +
-                    "per-frame work small. It is smoothed back up to the full screen.",
-                    new AcceptableValueRange<int>(160, 960)));
+                "with their range, your fire team is marked, and the squad's known contacts are " +
+                "shown where they were last seen. Its feel settings are on the AHEADS: Harp Visor " +
+                "mutator.");
 
             Visor.SpottingRange = Config.Bind(
                 "Harp visor", "Spotting range (metres)", 350f,
@@ -503,7 +489,8 @@ namespace MissionGunner
 
             Visor.Diagnostic = Config.Bind(
                 "Harp visor", "Log diagnostics", false,
-                "Logs thermal vision being switched and any problem reading the frame back.");
+                "Logs the visor finding no camera, which happens for a frame or two while a level " +
+                "is loading.");
 
             Milsim.Enabled = Config.Bind(
                 "Milsim movement", "Enabled", true,
@@ -513,8 +500,9 @@ namespace MissionGunner
 
             Milsim.Bound = Config.Bind(
                 "Milsim movement", "Bound by fire teams", true,
-                "Under contact a squad splits in two: one half moves while the other holds and " +
-                "covers, then they swap. Off makes squads advance as one group.");
+                "Under contact an advancing squad splits into two elements: one bounds forward " +
+                "while the other holds, then the leader halts and the other closes up. Off makes " +
+                "squads advance as one group.");
 
             Milsim.NoSprintRange = Config.Bind(
                 "Milsim movement", "Walk inside (metres)", 120f,

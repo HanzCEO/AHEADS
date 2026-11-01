@@ -543,7 +543,7 @@ namespace MissionGunner
                 return;
             }
 
-            var camera = fps.GetActiveCamera();
+            var camera = PlayerView.Current();
             RaycastHit hit;
             if (camera == null || !Physics.Raycast(camera.transform.position, camera.transform.forward, out hit, MarkRange,
                     Projectile.HIT_MASK_NO_FIRST_PERSON_MODEL_COLLISION, QueryTriggerInteraction.Ignore))
