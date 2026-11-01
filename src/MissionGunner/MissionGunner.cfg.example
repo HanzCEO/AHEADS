@@ -324,19 +324,11 @@ Log diagnostics = false
 [Squad voices]
 
 ## Squadmates speak their chat lines out loud. The voices are made on this machine by the voice
-## server next to the plugin (voice\MissionGunner.Voice.exe), which the mod starts with the game.
-## Takes effect on the next game start.
+## server next to the plugin (voice\MissionGunner.Voice.exe), which runs while the AHEADS: Squad
+## Voices mutator is ticked, on the device picked in its settings.
 # Setting type: Boolean
 # Default value: true
 Enabled = true
-
-## Where the voice server runs. auto: the dedicated GPU when there is one, otherwise the only
-## GPU; the same as discrete. integrated keeps the dedicated GPU to the game at about a third of
-## the speed; cpu is the slowest. Takes effect on the next game start.
-# Setting type: String
-# Default value: auto
-# Acceptable values: auto, integrated, discrete, cpu
-Device = auto
 
 ## Volume of squad voices.
 # Setting type: Single

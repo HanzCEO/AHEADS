@@ -47,7 +47,7 @@ namespace MissionGunner
         private static bool IsAiLedPlayerSquad(Squad squad)
         {
             var fps = LocalPlayer.controller;
-            return Enabled.Value && squad != null && fps != null && squad == fps.playerSquad &&
+            return On && squad != null && fps != null && squad == fps.playerSquad &&
                    LocalPlayer.actor != null && !LocalPlayer.actor.dead && !squad.HasPlayerLeader();
         }
 

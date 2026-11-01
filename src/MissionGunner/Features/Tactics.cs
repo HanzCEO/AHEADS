@@ -36,6 +36,12 @@ namespace MissionGunner
     internal static class Tactics
     {
         internal static ConfigEntry<bool> Enabled;
+
+        /// <summary>Enabled, and the "AHEADS: Squad Tactics" mutator is ticked for this match.</summary>
+        internal static bool On
+        {
+            get { return Enabled.Value && Mutators.Active(Mutators.Feature.Tactics); }
+        }
         internal static ConfigEntry<bool> CoverWhenEngaged;
         internal static ConfigEntry<bool> KeepSquadTogether;
         internal static ConfigEntry<bool> WatchContact;
@@ -118,7 +124,7 @@ namespace MissionGunner
         /// <summary>Polled from <see cref="HudRunner.Update"/>.</summary>
         internal static void Tick()
         {
-            if (!Enabled.Value || GameManager.instance == null || ActorManager.instance == null ||
+            if (!On || GameManager.instance == null || ActorManager.instance == null ||
                 Time.time < _nextTick)
             {
                 return;
@@ -382,7 +388,7 @@ namespace MissionGunner
         /// </summary>
         internal static bool AllowLeaderSprint(AiActorController ai, bool sprint)
         {
-            if (!sprint || !Enabled.Value || !KeepSquadTogether.Value || ai == null || !ai.isSquadLeader)
+            if (!sprint || !On || !KeepSquadTogether.Value || ai == null || !ai.isSquadLeader)
             {
                 return sprint;
             }
@@ -637,7 +643,7 @@ namespace MissionGunner
         /// </summary>
         internal static int PriorityBonus(Order order)
         {
-            if (!Enabled.Value || !CommanderAwareness.Value || order == null)
+            if (!On || !CommanderAwareness.Value || order == null)
             {
                 return 0;
             }

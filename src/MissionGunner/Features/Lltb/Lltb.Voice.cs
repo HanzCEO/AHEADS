@@ -23,11 +23,14 @@ namespace MissionGunner
     /// reports use the stressed one, orders the calm one; nothing in between. The stressed voice is
     /// the stressed clip's timbre at the pace and pitch measured from it; Kokoro generates it that
     /// way, nothing is shifted afterwards. <see cref="VoiceStressed"/> off keeps every line calm.
+    ///
+    /// The server runs while the "AHEADS: Squad Voices" mutator is ticked, on the device picked in
+    /// its settings (<see cref="SyncVoice"/>); ticking it in the menu starts loading the models
+    /// before the match does.
     /// </summary>
     internal static partial class Lltb
     {
         internal static ConfigEntry<bool> VoiceEnabled;
-        internal static ConfigEntry<string> VoiceDevice;
         internal static ConfigEntry<float> VoiceVolume;
         internal static ConfigEntry<float> VoiceRadioDistance;
         internal static ConfigEntry<bool> VoiceStressed;
@@ -53,6 +56,9 @@ namespace MissionGunner
         }
 
         private static VoiceClient _voice;
+        private static string _voiceDevice;
+        private static string _wantedDevice;
+        private static float _nextVoiceSync;
         private sealed class PlayingLine
         {
             internal Actor Speaker;
@@ -66,16 +72,57 @@ namespace MissionGunner
         private static readonly List<PlayingLine> VoicePlaying = new List<PlayingLine>();
         private static readonly System.Random Hiss = new System.Random();
 
-        /// <summary>Starts the voice server; it loads in the background while the menu is up.</summary>
-        internal static void StartVoice()
+        internal static string VoiceExe
         {
-            if (!VoiceEnabled.Value || _voice != null)
+            get
+            {
+                string dir = Path.GetDirectoryName(typeof(Lltb).Assembly.Location);
+                return Path.Combine(Path.Combine(dir, "voice"), "MissionGunner.Voice.exe");
+            }
+        }
+
+        private static bool VoiceOn
+        {
+            get { return VoiceEnabled.Value && Mutators.Active(Mutators.Feature.Voices); }
+        }
+
+        /// <summary>
+        /// Every second, from <see cref="HudRunner.Update"/>: starts, stops or moves the voice server
+        /// to match the Squad Voices mutator and its device. A change has to hold for two checks in a
+        /// row, so flicking through the dropdown does not restart the server each time.
+        /// </summary>
+        internal static void SyncVoice()
+        {
+            if (Time.realtimeSinceStartup < _nextVoiceSync)
             {
                 return;
             }
 
-            string dir = Path.GetDirectoryName(typeof(Lltb).Assembly.Location);
-            string exe = Path.Combine(Path.Combine(dir, "voice"), "MissionGunner.Voice.exe");
+            _nextVoiceSync = Time.realtimeSinceStartup + 1f;
+            string wanted = VoiceOn ? Mutators.VoiceDevice() : null;
+            if (wanted != _wantedDevice)
+            {
+                _wantedDevice = wanted;
+                return;
+            }
+
+            if (wanted == _voiceDevice && (wanted == null) == (_voice == null))
+            {
+                return;
+            }
+
+            StopVoice();
+            ClearVoice();
+            if (wanted != null)
+            {
+                StartVoice(wanted);
+            }
+        }
+
+        private static void StartVoice(string device)
+        {
+            _voiceDevice = device;
+            string exe = VoiceExe;
             if (!File.Exists(exe))
             {
                 MissionGunnerPlugin.Log.LogWarning("voice: " + exe + " is missing; squadmates stay silent");
@@ -84,7 +131,8 @@ namespace MissionGunner
 
             try
             {
-                _voice = VoiceClient.Start(exe, VoiceDevice.Value, LogVoice);
+                MissionGunnerPlugin.Log.LogInfo("voice: starting the server on device " + device);
+                _voice = VoiceClient.Start(exe, device, LogVoice);
             }
             catch (Exception e)
             {
@@ -99,6 +147,8 @@ namespace MissionGunner
                 _voice.Stop();
                 _voice = null;
             }
+
+            _voiceDevice = null;
         }
 
         private static void LogVoice(string line)
@@ -116,7 +166,7 @@ namespace MissionGunner
         /// <summary>Asks the server to speak a squadmate's chat line.</summary>
         private static void Speak(Actor speaker, string message, bool stressed)
         {
-            if (_voice == null || !_voice.Connected || speaker == null || !speaker.aiControlled)
+            if (_voice == null || !_voice.Connected || !VoiceOn || speaker == null || !speaker.aiControlled)
             {
                 return;
             }

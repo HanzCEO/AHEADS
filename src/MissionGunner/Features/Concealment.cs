@@ -37,6 +37,12 @@ namespace MissionGunner
     internal static class Concealment
     {
         internal static ConfigEntry<bool> Enabled;
+
+        /// <summary>Enabled, and the "AHEADS: Concealment" mutator is ticked for this match.</summary>
+        internal static bool On
+        {
+            get { return Enabled.Value && Mutators.Active(Mutators.Feature.Concealment); }
+        }
         internal static ConfigEntry<bool> RequiresCoverage;
         internal static ConfigEntry<VehicleCover> VehicleMode;
         internal static ConfigEntry<float> MemorySeconds;

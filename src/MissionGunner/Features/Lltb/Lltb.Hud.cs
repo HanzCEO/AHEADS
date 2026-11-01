@@ -8,7 +8,7 @@ namespace MissionGunner
         /// <summary>Draws the squad status, the spawn hold notice and the chat box.</summary>
         internal static void Draw()
         {
-            if (!Enabled.Value || GameManager.instance == null)
+            if (!On || GameManager.instance == null)
             {
                 return;
             }
@@ -40,7 +40,7 @@ namespace MissionGunner
             }
 
             // Centred under the compass, like the game's own overlay text ("BLUE CAPTURED ...").
-            float y = (Compass.Enabled.Value ? 76f : 16f) * scale;
+            float y = (Compass.On ? 76f : 16f) * scale;
             var rect = new Rect(0f, y, Screen.width, 30f * scale);
 
             string text = _deployHave >= _deployNeed

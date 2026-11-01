@@ -29,6 +29,12 @@ namespace MissionGunner
     internal static class RouteVariety
     {
         internal static ConfigEntry<bool> Enabled;
+
+        /// <summary>Enabled, and the "AHEADS: Bot Route Variety" mutator is ticked for this match.</summary>
+        internal static bool On
+        {
+            get { return Enabled.Value && Mutators.Active(Mutators.Feature.RouteVariety); }
+        }
         internal static ConfigEntry<float> BowDistance;
         internal static ConfigEntry<float> SideBias;
         internal static ConfigEntry<float> WaypointSpacing;
@@ -101,7 +107,7 @@ namespace MissionGunner
         /// </summary>
         internal static void Reshape(AiActorController bot, Path path)
         {
-            if (!Enabled.Value || bot == null || bot.actor == null || path == null)
+            if (!On || bot == null || bot.actor == null || path == null)
             {
                 return;
             }

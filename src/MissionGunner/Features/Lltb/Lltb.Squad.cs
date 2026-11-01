@@ -13,7 +13,7 @@ namespace MissionGunner
         /// </summary>
         internal static bool AllowSquadMember(Squad squad, ActorController member)
         {
-            if (!Enabled.Value || squad == null || member == null || member.actor == null)
+            if (!On || squad == null || member == null || member.actor == null)
             {
                 return true;
             }

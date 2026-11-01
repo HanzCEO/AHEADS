@@ -26,6 +26,12 @@ namespace MissionGunner
     internal static partial class Lltb
     {
         internal static ConfigEntry<bool> Enabled;
+
+        /// <summary>Enabled, and the "AHEADS: Long Live The Brotherhood" mutator is ticked for this match.</summary>
+        internal static bool On
+        {
+            get { return Enabled.Value && Mutators.Active(Mutators.Feature.Brotherhood); }
+        }
         internal static ConfigEntry<int> SquadSize;
         internal static ConfigEntry<float> MaxWait;
         internal static ConfigEntry<float> RadioGap;

@@ -8,7 +8,7 @@ namespace MissionGunner
         /// <summary>Polled from <see cref="HudRunner.Update"/>; callouts and chat expiry live here.</summary>
         internal static void Tick()
         {
-            if (!Enabled.Value || GameManager.instance == null || Time.time < _nextTick)
+            if (!On || GameManager.instance == null || Time.time < _nextTick)
             {
                 return;
             }
@@ -109,7 +109,7 @@ namespace MissionGunner
         /// them on the squad's picture even when the AI has not turned to face them yet.</summary>
         internal static void OnActorDamaged(Actor actor, DamageInfo info)
         {
-            if (!Enabled.Value || actor == null || !actor.aiControlled)
+            if (!On || actor == null || !actor.aiControlled)
             {
                 return;
             }
@@ -242,7 +242,7 @@ namespace MissionGunner
         private static AiActorController SpeakingLeader(Squad squad)
         {
             var fps = LocalPlayer.controller;
-            if (!Enabled.Value || squad == null || fps == null || squad != fps.playerSquad)
+            if (!On || squad == null || fps == null || squad != fps.playerSquad)
             {
                 return null;
             }
@@ -358,7 +358,7 @@ namespace MissionGunner
         internal static void OnFlank(Squad helper, Squad pinned, Vector3 enemy, bool fromLeft)
         {
             var fps = LocalPlayer.controller;
-            if (!Enabled.Value || fps == null || fps.playerSquad == null || LocalPlayer.actor == null ||
+            if (!On || fps == null || fps.playerSquad == null || LocalPlayer.actor == null ||
                 LocalPlayer.actor.dead)
             {
                 return;

@@ -16,7 +16,7 @@ namespace MissionGunner
         /// </summary>
         internal static void HoldPlayerSpawn(GameModeBase mode, List<Actor> actorsToSpawn, int team)
         {
-            if (!Enabled.Value || mode == null || actorsToSpawn == null)
+            if (!On || mode == null || actorsToSpawn == null)
             {
                 return;
             }
@@ -184,7 +184,7 @@ namespace MissionGunner
         {
             while (true)
             {
-                if (!Enabled.Value)
+                if (!On)
                 {
                     _deployTimedOut = true;
                     break;
@@ -308,7 +308,7 @@ namespace MissionGunner
         /// </summary>
         internal static void OnActorSpawned(Actor actor)
         {
-            if (!Enabled.Value || actor == null)
+            if (!On || actor == null)
             {
                 return;
             }
@@ -373,7 +373,7 @@ namespace MissionGunner
         /// </summary>
         internal static void RedirectSquadSpawn(Actor actor, ref Vector3 position)
         {
-            if (!Enabled.Value || actor == null)
+            if (!On || actor == null)
             {
                 return;
             }

@@ -138,16 +138,23 @@ namespace MissionGunner.Voice
                 return -1;
             }
 
-            int index;
-            if (int.TryParse(choice, NumberStyles.Integer, CultureInfo.InvariantCulture, out index))
-            {
-                return index;
-            }
-
             var adapters = Adapters.List().OrderBy(a => a.DedicatedMemory).ToList();
             foreach (var a in adapters)
             {
                 Log("adapter " + a);
+            }
+
+            int index;
+            if (int.TryParse(choice, NumberStyles.Integer, CultureInfo.InvariantCulture, out index))
+            {
+                if (adapters.Any(a => a.Index == index))
+                {
+                    return index;
+                }
+
+                // A GPU picked on another machine, or one since removed: take the best one there is.
+                Log("no adapter " + index + "; using the one with the most dedicated memory");
+                choice = "auto";
             }
 
             if (adapters.Count == 0)

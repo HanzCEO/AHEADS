@@ -43,6 +43,12 @@ namespace MissionGunner
         internal static ConfigEntry<bool> KeepTreeLodGroups;
         internal static ConfigEntry<int> TreeLodGroupDistance;
 
+        /// <summary>Full vegetation render is on, and the "AHEADS: Full Vegetation Render" mutator is ticked.</summary>
+        internal static bool FullVegetationOn
+        {
+            get { return EnableFullVegetationRender.Value && Mutators.Active(Mutators.Feature.Vegetation); }
+        }
+
         private readonly Harmony _harmony = new Harmony(Guid);
 
         private void Awake()
@@ -358,16 +364,8 @@ namespace MissionGunner
             Lltb.VoiceEnabled = Config.Bind(
                 "Squad voices", "Enabled", true,
                 "Squadmates speak their chat lines out loud. The voices are made on this machine by " +
-                "the voice server next to the plugin (voice\\MissionGunner.Voice.exe), which the mod " +
-                "starts with the game. Takes effect on the next game start.");
-
-            Lltb.VoiceDevice = Config.Bind(
-                "Squad voices", "Device", "auto",
-                new ConfigDescription(
-                    "Where the voice server runs. auto: the dedicated GPU when there is one, otherwise " +
-                    "the only GPU; the same as discrete. integrated keeps the dedicated GPU to the game " +
-                    "at about a third of the speed; cpu is the slowest. Takes effect on the next game start.",
-                    new AcceptableValueList<string>("auto", "integrated", "discrete", "cpu")));
+                "the voice server next to the plugin (voice\\MissionGunner.Voice.exe), which runs while " +
+                "the AHEADS: Squad Voices mutator is ticked, on the device picked in its settings.");
 
             Lltb.VoiceVolume = Config.Bind(
                 "Squad voices", "Volume", 1f,
@@ -414,7 +412,7 @@ namespace MissionGunner
             SceneManager.sceneLoaded += OnSceneLoaded;
 
             HudRunner.Create();
-            Lltb.StartVoice();
+            Mutators.ProbeGpus(Lltb.VoiceExe);
             Application.quitting += Lltb.StopVoice;
         }
 
@@ -456,7 +454,7 @@ namespace MissionGunner
         /// <summary>Runs after the game finishes its own vegetation setup.</summary>
         internal static void ApplyToLoadedScene()
         {
-            if (!EnableFullVegetationRender.Value)
+            if (!FullVegetationOn)
             {
                 return;
             }

@@ -30,6 +30,12 @@ namespace MissionGunner
     internal static class RagdollStance
     {
         internal static ConfigEntry<bool> Enabled;
+
+        /// <summary>Enabled, and the "AHEADS: Ragdoll Stance" mutator is ticked for this match.</summary>
+        internal static bool On
+        {
+            get { return Enabled.Value && Mutators.Active(Mutators.Feature.RagdollStance); }
+        }
         internal static ConfigEntry<float> HoldSeconds;
         internal static ConfigEntry<bool> Diagnostic;
 
@@ -58,7 +64,7 @@ namespace MissionGunner
         /// </summary>
         internal static void OnFinishedGettingUp(Actor actor)
         {
-            if (!Enabled.Value || actor == null || actor.dead)
+            if (!On || actor == null || actor.dead)
             {
                 return;
             }
@@ -117,7 +123,7 @@ namespace MissionGunner
         {
             stance = Actor.Stance.Stand;
 
-            if (!Enabled.Value || Holds.Count == 0 || bot == null || bot.actor == null)
+            if (!On || Holds.Count == 0 || bot == null || bot.actor == null)
             {
                 return false;
             }

@@ -12,6 +12,17 @@ namespace MissionGunner
     /// <summary>Harmony entry points.</summary>
     internal static class Patches
     {
+        // GameManager.OnAllContentLoaded: runs each time the game has (re)built its mutator list,
+        // just before it restores the saved instant action setup, mutators included.
+        [HarmonyPatch(typeof(GameManager), "OnAllContentLoaded")]
+        private static class OnAllContentLoadedPatch
+        {
+            private static void Prefix()
+            {
+                Mutators.Register();
+            }
+        }
+
         // Options.Apply(bool isLevelStart): the game scales grass distance and density down here,
         // which also runs on every options change and on level start.
         [HarmonyPatch(typeof(Options), "Apply")]
@@ -19,7 +30,7 @@ namespace MissionGunner
         {
             private static void Postfix()
             {
-                if (!MissionGunnerPlugin.EnableFullVegetationRender.Value)
+                if (!MissionGunnerPlugin.FullVegetationOn)
                 {
                     return;
                 }
@@ -34,7 +45,7 @@ namespace MissionGunner
         {
             private static void Postfix(Chunk __instance)
             {
-                if (!MissionGunnerPlugin.EnableFullVegetationRender.Value || __instance == null)
+                if (!MissionGunnerPlugin.FullVegetationOn || __instance == null)
                 {
                     return;
                 }
@@ -49,7 +60,7 @@ namespace MissionGunner
         {
             private static void Postfix(LodDisable __instance)
             {
-                if (__instance == null || !MissionGunnerPlugin.EnableFullVegetationRender.Value)
+                if (__instance == null || !MissionGunnerPlugin.FullVegetationOn)
                 {
                     return;
                 }
@@ -68,7 +79,7 @@ namespace MissionGunner
         {
             private static void Postfix(ref bool __result, Actor a, Actor b)
             {
-                if (!Concealment.Enabled.Value || a == null || b == null)
+                if (!Concealment.On || a == null || b == null)
                 {
                     return;
                 }
@@ -113,7 +124,7 @@ namespace MissionGunner
         {
             private static void Postfix()
             {
-                if (!MissionGunnerPlugin.EnableFullVegetationRender.Value)
+                if (!MissionGunnerPlugin.FullVegetationOn)
                 {
                     return;
                 }

@@ -21,6 +21,12 @@ namespace MissionGunner
     internal static class Compass
     {
         internal static ConfigEntry<bool> Enabled;
+
+        /// <summary>Enabled, and the "AHEADS: Compass" mutator is ticked for this match.</summary>
+        internal static bool On
+        {
+            get { return Enabled.Value && Mutators.Active(Mutators.Feature.Compass); }
+        }
         internal static ConfigEntry<float> StripWidth;
 
         private static Actor _target;
@@ -114,7 +120,7 @@ namespace MissionGunner
         /// <summary>Draws the strip. Called from <see cref="HudRunner"/>'s OnGUI.</summary>
         internal static void Draw()
         {
-            if (!Enabled.Value)
+            if (!On)
             {
                 return;
             }

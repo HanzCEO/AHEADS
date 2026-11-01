@@ -2,6 +2,34 @@
 
 A BepInEx mod for Ravenfield.
 
+## Turning features on: the AHEADS mutators
+
+Every feature is a mutator in the game's own mutator list, under the mod "AHEADS". Tick the ones you
+want when you set up a match; a feature runs only in a match its mutator is ticked for. They are
+off until you tick them, and the game saves them with the rest of the setup, like any mutator.
+
+| Mutator | Feature |
+| --- | --- |
+| `AHEADS: Full Vegetation Render` | 1 - full vegetation render |
+| `AHEADS: Concealment` | 2 - foliage and vehicle concealment |
+| `AHEADS: Bot Navigation` | 3 - bot navigation stabiliser |
+| `AHEADS: Bot Route Variety` | 4 - varied bot routes |
+| `AHEADS: Ragdoll Stance` | 5 - crouch/prone survives a ragdoll |
+| `AHEADS: Compass` | 6 - compass |
+| `AHEADS: Long Live The Brotherhood` | 7 - fire team, spawn hold, squad radio |
+| `AHEADS: Squad Voices` | 7 - squad voices (needs Long Live The Brotherhood) |
+| `AHEADS: Squad Tactics` | 8 - squad and team tactics |
+
+The mutators are switches and nothing more; each feature's settings stay in
+`BepInEx\config\local.missiongunner.cfg`. The one exception is Squad Voices, whose settings button
+picks where the voice server runs: every GPU this machine has, as GPU A, GPU B, GPU C... with its
+name, in the order Windows lists them, then the CPU. It starts on the GPU with the most dedicated
+memory. The list is made afresh each time the game starts. A feature's `Enabled` (or `Full
+vegetation render`) entry in the config is still a master switch: off, its mutator does nothing.
+
+The game only knows mutators from content mods, so the plugin adds these to its list
+(`Mutators.cs`) whenever the game finishes loading content.
+
 ## Feature 1 - full vegetation render (no LODs)
 
 Ravenfield fades vegetation out very aggressively, and it does so the same way on every machine
@@ -408,9 +436,10 @@ The chat box clears the moment the player dies, so the next deployment starts em
 
 ### Squad voices
 
-Squadmates also say their callouts and orders out loud. The mod starts the voice server
-(`voice\MissionGunner.Voice.exe` in the plugin folder) when the game starts, and the server exits
-with the game. The voices are made on this machine:
+Squadmates also say their callouts and orders out loud. The mod runs the voice server
+(`voice\MissionGunner.Voice.exe` in the plugin folder) while the `AHEADS: Squad Voices` mutator is
+ticked, so ticking it in the menu starts loading the models before the match does. Picking another
+device in the mutator's settings restarts the server there, and the server exits with the game. The voices are made on this machine:
 - Kokoro speaks the line;
 - OpenVoice gives it the timbre of one of three actors.
 
@@ -420,7 +449,8 @@ the stressed clip's strained timbre at the faster pace and higher pitch measured
 voices are built (`voice\export\voices.py --pair`). Kokoro generates the line that way; nothing is
 pitch-shifted afterwards.
 
-The server runs on the dedicated GPU when there is one; the LSTMs in Kokoro run on the CPU,
+The server runs on the device picked in the mutator, by default the GPU with the most dedicated
+memory; a GPU that is no longer there falls back to that one too. The LSTMs in Kokoro run on the CPU,
 where they are faster than on DirectML. On a GPU it makes two lines at once (`--lanes`, each lane its
 own copy of Kokoro, about 300 MB more GPU memory), so a burst of reports comes out about 25-30%
 faster: 12 lines in 4.0 s instead of 5.4 s on an RTX 3050 laptop GPU. A third lane adds nothing; the
@@ -438,8 +468,7 @@ Settings, under `[Squad voices]`:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `Enabled` | `true` | Speak squad chat lines. Takes effect on the next game start. |
-| `Device` | `auto` | `auto` (the dedicated GPU, if any), `integrated`, `discrete` or `cpu`. Takes effect on the next game start. |
+| `Enabled` | `true` | Speak squad chat lines. The device is picked in the mutator's settings. |
 | `Volume` | `1` | Volume of squad voices. |
 | `Stressed reports` | `true` | Contact and incoming-fire reports in the stressed voice, orders in the calm one. Off: everything calm. |
 | `Radio distance (metres)` | `30` | Closer is heard in person, further over the radio. |
@@ -486,6 +515,7 @@ Under `[Squad tactics]`:
 src\MissionGunner\
   Plugin.cs                         entry point: config binding, Harmony, scene hooks, feature 1
   Patches.cs                        every Harmony patch, each forwarding to its feature
+  Mutators.cs                       the AHEADS mutators: one per feature, and the voice device list
   HudRunner.cs                      per-frame driver for the overlays
   HudStyle.cs                       shared Ravenfield-style look: game font, outlines, team colours
   Features\

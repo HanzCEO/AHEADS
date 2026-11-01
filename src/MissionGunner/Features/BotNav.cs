@@ -32,6 +32,12 @@ namespace MissionGunner
     internal static class BotNav
     {
         internal static ConfigEntry<bool> Enabled;
+
+        /// <summary>Enabled, and the "AHEADS: Bot Navigation" mutator is ticked for this match.</summary>
+        internal static bool On
+        {
+            get { return Enabled.Value && Mutators.Active(Mutators.Feature.BotNavigation); }
+        }
         internal static ConfigEntry<float> PathCooldown;
         internal static ConfigEntry<float> RepathDeadzone;
         internal static ConfigEntry<float> FailedPathBackoff;
@@ -107,7 +113,7 @@ namespace MissionGunner
 
         internal static void OnPathCancelled(AiActorController bot)
         {
-            if (bot == null || !Enabled.Value)
+            if (bot == null || !On)
             {
                 return;
             }
@@ -124,7 +130,7 @@ namespace MissionGunner
         internal static bool ShouldAllowPathRequest(AiActorController bot, Vector3 destination,
                                                     bool isMovementOverride)
         {
-            if (!Enabled.Value || isMovementOverride || bot == null || bot.actor == null)
+            if (!On || isMovementOverride || bot == null || bot.actor == null)
             {
                 return true;
             }
@@ -188,7 +194,7 @@ namespace MissionGunner
 
         internal static void SetPendingDestination(AiActorController bot, Vector3 destination)
         {
-            if (!Enabled.Value || bot == null)
+            if (!On || bot == null)
             {
                 return;
             }
@@ -204,7 +210,7 @@ namespace MissionGunner
         /// </summary>
         internal static Vector3 TakePendingDestination(AiActorController bot, Vector3 fallback)
         {
-            if (!Enabled.Value || bot == null)
+            if (!On || bot == null)
             {
                 return fallback;
             }
@@ -221,7 +227,7 @@ namespace MissionGunner
 
         internal static void CommitPathRequest(AiActorController bot, Vector3 destination)
         {
-            if (!Enabled.Value || bot == null)
+            if (!On || bot == null)
             {
                 return;
             }
@@ -255,7 +261,7 @@ namespace MissionGunner
 
         internal static void NotePathResult(AiActorController bot, Path path)
         {
-            if (!Enabled.Value || bot == null || path == null)
+            if (!On || bot == null || path == null)
             {
                 return;
             }
@@ -287,7 +293,7 @@ namespace MissionGunner
         /// </summary>
         internal static void ClampChaseDestination(AiActorController bot, ref Vector3 destination)
         {
-            if (!Enabled.Value || bot == null || bot.actor == null)
+            if (!On || bot == null || bot.actor == null)
             {
                 return;
             }
@@ -321,7 +327,7 @@ namespace MissionGunner
         /// </summary>
         internal static void ClampChaseRequest(AiActorController bot, ref Vector3 destination)
         {
-            if (!Enabled.Value || bot == null || bot.actor == null || bot.target == null)
+            if (!On || bot == null || bot.actor == null || bot.target == null)
             {
                 return;
             }
@@ -387,7 +393,7 @@ namespace MissionGunner
         /// <summary>Pauses combat strafing after each strafe so bots stop shuffling every 1.4 s.</summary>
         internal static bool ShouldStrafe(AiActorController bot)
         {
-            if (!Enabled.Value || StrafeCooldown.Value <= 0f || bot == null)
+            if (!On || StrafeCooldown.Value <= 0f || bot == null)
             {
                 return true;
             }
@@ -412,7 +418,7 @@ namespace MissionGunner
         /// </summary>
         internal static void NoteStrafeStarted(AiActorController bot)
         {
-            if (!Enabled.Value || StrafeCooldown.Value <= 0f || bot == null)
+            if (!On || StrafeCooldown.Value <= 0f || bot == null)
             {
                 return;
             }
@@ -458,7 +464,7 @@ namespace MissionGunner
         /// </summary>
         internal static Vector3 SmoothVelocity(AiActorController bot, Vector3 velocity)
         {
-            if (!Enabled.Value || TurnRate.Value <= 0f || bot == null || bot.actor == null)
+            if (!On || TurnRate.Value <= 0f || bot == null || bot.actor == null)
             {
                 return velocity;
             }
