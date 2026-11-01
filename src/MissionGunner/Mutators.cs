@@ -24,8 +24,9 @@ namespace MissionGunner
     /// mutator. The prefab the game spawns for an active mutator is an empty, inactive object; the
     /// features read <see cref="Active"/> instead.
     ///
-    /// Ear Pro carries its own settings (<see cref="EarPro"/>). Squad voices has one: where the voice
-    /// server runs. The dropdown lists
+    /// Ear Pro carries its own settings (<see cref="EarPro"/>). Squad voices has three: which ear the
+    /// squad net and the platoon net each play in (<see cref="CommsEar"/>), and where the voice
+    /// server runs. The device dropdown lists
     /// every GPU this machine has, as GPU A, GPU B, GPU C... in the order Windows (DXGI) lists them,
     /// each with its name, then the CPU. The list is made afresh at each game start, so a GPU added
     /// or removed shows up the next time.
@@ -43,7 +44,8 @@ namespace MissionGunner
             Brotherhood,
             Voices,
             Tactics,
-            EarPro
+            EarPro,
+            Platoon
         }
 
         private static readonly string[] Names =
@@ -57,7 +59,8 @@ namespace MissionGunner
             "AHEADS: Long Live The Brotherhood",
             "AHEADS: Squad Voices",
             "AHEADS: Squad Tactics",
-            "AHEADS: Ear Pro"
+            "AHEADS: Ear Pro",
+            "AHEADS: Platoon Coordination"
         };
 
         private static readonly string[] Descriptions =
@@ -73,7 +76,9 @@ namespace MissionGunner
             "Both teams take cover under fire, keep squads together, watch the contact, flank for each other " +
                 "and send squads where the enemy has been seen.",
             "You wear electronic hearing protection like the US Army's TCAPS: quiet sounds are raised, " +
-                "gunfire and blasts are clamped, squad radio plays in your ear and blasts no longer deafen you for long."
+                "gunfire and blasts are clamped, squad radio plays in your ear and blasts no longer deafen you for long.",
+            "Nearby friendly squads report contacts, objectives and moves on the platoon net, ask each other for " +
+                "support, and answer when you call for it. Needs Long Live The Brotherhood."
         };
 
         private static readonly Color32[] Accents =
@@ -87,10 +92,15 @@ namespace MissionGunner
             new Color32(150, 60, 50, 255),
             new Color32(120, 80, 140, 255),
             new Color32(176, 96, 48, 255),
-            new Color32(64, 120, 120, 255)
+            new Color32(64, 120, 120, 255),
+            new Color32(110, 120, 60, 255)
         };
 
         private const string DeviceField = "device";
+
+        internal const string SquadCommsField = "squadComms";
+        internal const string PlatoonCommsField = "platoonComms";
+        private static readonly string[] Ears = { "Left ear", "Right ear", "Both ears" };
 
         private static readonly MethodInfo RegisterMutator = AccessTools.Method(typeof(ModManager), "RegisterMutator");
 
@@ -266,6 +276,28 @@ namespace MissionGunner
             }
         }
 
+        /// <summary>
+        /// The stereo pan for a comms net on the Squad voices mutator: -1 the left ear, 1 the right,
+        /// 0 both. Dual-net headsets put one radio in each ear so two nets can be told apart.
+        /// </summary>
+        internal static float CommsEar(string field, int fallback)
+        {
+            int index = fallback;
+            try
+            {
+                if (_registered)
+                {
+                    index = ModManager.GetMutatorConfiguration(_entries[(int)Feature.Voices]).GetDropdown(field);
+                }
+            }
+            catch (Exception)
+            {
+                index = fallback;
+            }
+
+            return index == 0 ? -1f : index == 1 ? 1f : 0f;
+        }
+
         /// <summary>The voice server's --device argument from the Squad voices mutator: an adapter index or "cpu".</summary>
         internal static string VoiceDevice()
         {
@@ -323,10 +355,13 @@ namespace MissionGunner
 
             _entries[(int)Feature.Voices].configuration.dropdowns = new[]
             {
+                Ear(SquadCommsField, "Squad comms", 0, 0),
+                Ear(PlatoonCommsField, "Platoon comms", 1, 1),
                 new DropdownConfigurationField
                 {
                     id = DeviceField,
                     displayName = "Voice device",
+                    orderPriority = 2,
                     value = new DropdownConfigurationField.FieldData { index = DefaultDevice(), labels = DeviceLabels() }
                 }
             };
@@ -348,6 +383,17 @@ namespace MissionGunner
                     orderPriority = 3,
                     value = EarPro.DefaultRadioInEar
                 }
+            };
+        }
+
+        private static DropdownConfigurationField Ear(string id, string label, int order, int ear)
+        {
+            return new DropdownConfigurationField
+            {
+                id = id,
+                displayName = label,
+                orderPriority = order,
+                value = new DropdownConfigurationField.FieldData { index = ear, labels = (string[])Ears.Clone() }
             };
         }
 

@@ -125,7 +125,10 @@ namespace MissionGunner
         /// <summary>Polled from <see cref="HudRunner.Update"/>.</summary>
         internal static void Tick()
         {
-            if (!On || GameManager.instance == null || ActorManager.instance == null ||
+            // Platoon coordination sends squads to support through the same flanks, so they are
+            // looked after whenever either feature is on.
+            bool on = On;
+            if ((!on && !Platoon.On) || GameManager.instance == null || ActorManager.instance == null ||
                 Time.time < _nextTick)
             {
                 return;
@@ -135,6 +138,17 @@ namespace MissionGunner
 
             try
             {
+                if (!on)
+                {
+                    if (Time.time >= _nextSquadPass)
+                    {
+                        _nextSquadPass = Time.time + 2f;
+                        UpdateFlanks();
+                    }
+
+                    return;
+                }
+
                 UpdateSquads();
 
                 if (Time.time >= _nextSquadPass)
@@ -441,64 +455,94 @@ namespace MissionGunner
                     continue;
                 }
 
-                Squad helper = FindHelper(squads, pinned, intel.Contact, now);
-                if (helper == null)
-                {
-                    continue;
-                }
-
-                Vector3 from = pinnedLeader.actor.Position();
-                Vector3 front = intel.Contact - from;
-                front.y = 0f;
-                if (front.sqrMagnitude < 1f)
-                {
-                    continue;
-                }
-
-                front.Normalize();
-                var left = new Vector3(-front.z, 0f, front.x);
-                Vector3 helperPosition = helper.Leader().actor.Position();
-                bool fromLeft = Vector3.Dot(helperPosition - from, left) >= 0f;
-
-                Vector3 point = intel.Contact - front * FlankSetBack + left * (fromLeft ? FlankOffset : -FlankOffset);
-                if (!SnapToNavmesh(ref point))
+                Squad helper = FindHelper(squads, pinned, intel.Contact, now, FlankRange.Value, null);
+                bool fromLeft;
+                if (helper == null || !Send(helper, pinned, pinnedLeader.actor.Position(), intel.Contact, out fromLeft))
                 {
                     continue;
                 }
 
                 intel.LastSupported = now;
-                helper.MoveTo(point);
-                Flanks.Add(new Flank
-                {
-                    Helper = helper,
-                    Supported = pinned,
-                    Order = helper.order,
-                    Point = point,
-                    Until = now + FlankTimeout
-                });
-
-                if (Diagnostic.Value)
-                {
-                    MissionGunnerPlugin.Log.LogInfo(
-                        "tactics: team " + team + " squad " + helper.number + " flanks " +
-                        (fromLeft ? "left" : "right") + " of squad " + pinned.number + "'s contact, " +
-                        Mathf.RoundToInt(Vector3.Distance(helperPosition, point)) + " m to go");
-                }
-
                 Lltb.OnFlank(helper, pinned, intel.Contact, fromLeft);
+                Platoon.OnFlank(helper, pinned, intel.Contact, fromLeft);
             }
         }
 
-        private static Squad FindHelper(List<Squad> squads, Squad pinned, Vector3 contact, float now)
+        /// <summary>
+        /// Platoon coordination: the player called for support at <paramref name="contact"/>. The
+        /// nearest free squad that <paramref name="eligible"/> allows flanks it, as for a pinned squad.
+        /// </summary>
+        internal static Squad SendSupport(Squad supported, Vector3 contact, float range, out bool fromLeft,
+                                          Func<Squad, bool> eligible)
+        {
+            fromLeft = false;
+            var leader = supported != null ? supported.Leader() : null;
+            var squads = leader != null && leader.actor != null ? ActorManager.GetSquadsOnTeam(supported.team) : null;
+            if (squads == null)
+            {
+                return null;
+            }
+
+            var helper = FindHelper(squads, supported, contact, Time.time, range, eligible);
+            return helper != null && Send(helper, supported, leader.actor.Position(), contact, out fromLeft) ? helper : null;
+        }
+
+        /// <summary>Sends the helper to a point beside the enemy, along the front, on its own side.</summary>
+        private static bool Send(Squad helper, Squad pinned, Vector3 from, Vector3 contact, out bool fromLeft)
+        {
+            fromLeft = false;
+            Vector3 front = contact - from;
+            front.y = 0f;
+            if (front.sqrMagnitude < 1f)
+            {
+                return false;
+            }
+
+            front.Normalize();
+            var left = new Vector3(-front.z, 0f, front.x);
+            Vector3 helperPosition = helper.Leader().actor.Position();
+            fromLeft = Vector3.Dot(helperPosition - from, left) >= 0f;
+
+            Vector3 point = contact - front * FlankSetBack + left * (fromLeft ? FlankOffset : -FlankOffset);
+            if (!SnapToNavmesh(ref point))
+            {
+                return false;
+            }
+
+            float now = Time.time;
+            helper.MoveTo(point);
+            Flanks.Add(new Flank
+            {
+                Helper = helper,
+                Supported = pinned,
+                Order = helper.order,
+                Point = point,
+                Until = now + FlankTimeout
+            });
+
+            if (Diagnostic.Value)
+            {
+                MissionGunnerPlugin.Log.LogInfo(
+                    "tactics: team " + helper.team + " squad " + helper.number + " flanks " +
+                    (fromLeft ? "left" : "right") + " of squad " + pinned.number + "'s contact, " +
+                    Mathf.RoundToInt(Vector3.Distance(helperPosition, point)) + " m to go");
+            }
+
+            return true;
+        }
+
+        private static Squad FindHelper(List<Squad> squads, Squad pinned, Vector3 contact, float now, float range,
+                                        Func<Squad, bool> eligible)
         {
             Squad best = null;
-            float bestDistance = FlankRange.Value;
+            float bestDistance = range;
 
             for (int i = 0; i < squads.Count; i++)
             {
                 var squad = squads[i];
                 if (squad == null || squad == pinned || squad.disbanded || squad.HasPlayerLeader() ||
-                    squad.HasSquadVehicle() || squad.members.Count < 2 || IsFlanking(squad))
+                    squad.HasSquadVehicle() || squad.members.Count < 2 || IsFlanking(squad) ||
+                    (eligible != null && !eligible(squad)))
                 {
                     continue;
                 }
@@ -518,7 +562,8 @@ namespace MissionGunner
                 }
 
                 Intel intel;
-                if (Squads.TryGetValue(squad, out intel) && now - intel.Seen < ContactFresh * 2f)
+                if ((Squads.TryGetValue(squad, out intel) && now - intel.Seen < ContactFresh * 2f) ||
+                    squad.AnyMemberHasSpottedTarget())
                 {
                     continue; // fighting its own fight
                 }

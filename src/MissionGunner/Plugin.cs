@@ -390,6 +390,27 @@ namespace MissionGunner
                 "clamped, squad radio in the ear, and a short deafness after a blast. Its settings are " +
                 "on the AHEADS: Ear Pro mutator.");
 
+            Platoon.Enabled = Config.Bind(
+                "Platoon coordination", "Enabled", true,
+                "Master switch. Nearby friendly squads talk on the platoon net - contacts, objectives taken " +
+                "and lost, where they are moving - ask each other for support, and answer the support key.");
+
+            Platoon.Range = Config.Bind(
+                "Platoon coordination", "Platoon range (metres)", 400f,
+                new ConfigDescription(
+                    "Friendly squads whose leader is this close to you are your platoon: you hear them on the " +
+                    "platoon net and they can answer your call for support.",
+                    new AcceptableValueRange<float>(100f, 1500f)));
+
+            Platoon.SupportKey = Config.Bind(
+                "Platoon coordination", "Call for support", new KeyboardShortcut(KeyCode.N),
+                "Calls in the spot under your crosshair: the nearest free platoon squad answers and moves to " +
+                "flank it, or says it is committed.");
+
+            Platoon.Diagnostic = Config.Bind(
+                "Platoon coordination", "Log diagnostics", false,
+                "Logs every platoon transmission and support call.");
+
             Logger.LogInfo("Mission Gunner loaded.");
 
             // PatchAll(Type) only scans that type's nested types, and it silently found none of this
@@ -447,6 +468,7 @@ namespace MissionGunner
             RouteVariety.Reset();
             RagdollStance.Reset();
             EarPro.Reset();
+            Platoon.Reset();
 
             // Terrain/MapMagic sets its own values while the level builds, so re-apply once it settles.
             TerrainApplier.RequestReapply();

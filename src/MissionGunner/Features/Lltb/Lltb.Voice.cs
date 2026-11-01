@@ -11,8 +11,10 @@ namespace MissionGunner
     /// server (<see cref="VoiceClient"/>). Each bot keeps one voice for the whole level, and no two
     /// members of the fire team share one while there are voices to spare.
     ///
-    /// Every line comes over the squad radio, however close the squadmate is: band-limited and
-    /// clipped with a squelch at each end. Squadmates talk over each other the way they would in a
+    /// Every line comes over the radio, however close the squadmate is: band-limited and clipped with
+    /// a squelch at each end. As on a dual-net headset, the fire team's own net (squad comms) and
+    /// other squads' leaders (platoon comms) each play in the ear picked on the Squad Voices mutator,
+    /// by default squad left and platoon right. Squadmates talk over each other the way they would in a
     /// firefight: up to <see cref="VoiceOverlap"/> lines play at once. Nobody talks
     /// over themselves - a squadmate's next line waits until their last one is finished - and a line
     /// that waited too long to be spoken is dropped as stale. The server makes several lines at once
@@ -326,6 +328,27 @@ namespace MissionGunner
             return false;
         }
 
+        /// <summary>Whether the speaker is on the player's own squad net, not another squad's.</summary>
+        private static bool IsSquadNet(Actor speaker)
+        {
+            var fps = LocalPlayer.controller;
+            var squad = fps != null ? fps.playerSquad : null;
+            if (squad != null && squad.members != null)
+            {
+                for (int i = 0; i < squad.members.Count; i++)
+                {
+                    if (squad.members[i] != null && squad.members[i].actor == speaker)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            return Roster.Contains(speaker.actorIndex);
+        }
+
         /// <summary>Plays one line over the radio; returns how long it lasts.</summary>
         private static float Play(ReadyLine line, out AudioSource source)
         {
@@ -341,6 +364,9 @@ namespace MissionGunner
             source.playOnAwake = false;
             source.dopplerLevel = 0f;
             source.spatialBlend = 0f;
+            source.panStereo = IsSquadNet(line.Speaker)
+                ? Mutators.CommsEar(Mutators.SquadCommsField, 0)
+                : Mutators.CommsEar(Mutators.PlatoonCommsField, 1);
             source.bypassListenerEffects = EarPro.RadioBypasses;
             source.Play();
 

@@ -373,6 +373,7 @@ namespace MissionGunner
             private static void Postfix(Squad __instance, Order order)
             {
                 Lltb.OnSquadOrder(__instance, order);
+                Platoon.OnSquadOrder(__instance, order);
             }
         }
 

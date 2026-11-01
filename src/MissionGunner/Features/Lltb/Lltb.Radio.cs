@@ -389,6 +389,34 @@ namespace MissionGunner
             }
         }
 
+        /// <summary>Platoon coordination: another squad's leader on the platoon net.</summary>
+        internal static void PlatoonChat(Actor speaker, string message, bool stressed)
+        {
+            if (On)
+            {
+                PushChat(speaker, message, stressed);
+            }
+        }
+
+        /// <summary>Platoon coordination: the player's own call on the net, shown but not voiced.</summary>
+        internal static void PlayerChat(string message)
+        {
+            var player = LocalPlayer.actor;
+            if (On && player != null)
+            {
+                PushChat(!string.IsNullOrEmpty(player.name) ? player.name : "You", HudStyle.TeamColor(player.team), message);
+            }
+        }
+
+        /// <summary>Platoon coordination: a note from the net itself, such as nobody answering.</summary>
+        internal static void NetChat(string message)
+        {
+            if (On)
+            {
+                PushChat("Platoon net", Color.gray, message);
+            }
+        }
+
         private static void SayAsLeader(AiActorController leader, string message)
         {
             // The vehicle calls can fire again for the same vehicle as stragglers re-enter; one

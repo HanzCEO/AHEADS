@@ -20,11 +20,13 @@ off until you tick them, and the game saves them with the rest of the setup, lik
 | `AHEADS: Squad Voices` | 7 - squad voices (needs Long Live The Brotherhood) |
 | `AHEADS: Squad Tactics` | 8 - squad and team tactics |
 | `AHEADS: Ear Pro` | 9 - electronic hearing protection |
+| `AHEADS: Platoon Coordination` | 10 - the platoon net (needs Long Live The Brotherhood) |
 
 Most mutators are switches and nothing more; those features' settings stay in
 `BepInEx\config\local.missiongunner.cfg`. Two have a settings button. Ear Pro's holds all of its
-settings (feature 9). Squad Voices' picks where the voice server runs: every GPU this machine has,
-as GPU A, GPU B, GPU C... with its name, in the order Windows lists them, then the CPU. It starts on the GPU with the most dedicated
+settings (feature 9). Squad Voices' picks the ear for each comms net (see Squad voices) and where
+the voice server runs: every GPU this machine has, as GPU A, GPU B, GPU C... with its name, in the
+order Windows lists them, then the CPU. It starts on the GPU with the most dedicated
 memory. The list is made afresh each time the game starts. A feature's `Enabled` (or `Full
 vegetation render`) entry in the config is still a master switch: off, its mutator does nothing.
 
@@ -460,7 +462,17 @@ GPU is then the limit. `MissionGunner.Voice.exe --bench 12` measures it.
 Each bot keeps one voice for the whole level, and no two members of the fire team share one. Every
 line comes over the squad radio, however close the squadmate is: band-limited, a little distorted,
 with a squelch at each end. Squadmates talk over each other, as in a real firefight: up to 3 lines
-play at once (`Overlapping voices`), each as soon as it is ready. Nobody talks over
+play at once (`Overlapping voices`), each as soon as it is ready.
+
+As on a dual-net headset, two nets play in separate ears, set on the `AHEADS: Squad Voices`
+mutator's settings button:
+
+| Setting | Default | Net |
+| --- | --- | --- |
+| `Squad comms` | Left ear | Your fire team. |
+| `Platoon comms` | Right ear | Other squads' leaders: the platoon net of feature 10. |
+
+Each can be `Left ear`, `Right ear` or `Both ears`. Nobody talks over
 themselves; a squadmate's next line waits until their last one ends. A line that has waited more
 than 8 seconds is dropped, and everything still waiting is dropped when the player dies.
 
@@ -548,6 +560,45 @@ On the `AHEADS: Ear Pro` mutator's settings button, saved with the match setup:
 
 `[Ear pro] Enabled` in the config is the master switch.
 
+## Feature 10 - platoon coordination
+
+The friendly squads near you are your platoon: every AI-led squad of your team whose leader is
+within `Platoon range` (400 m). Their leaders talk on the platoon net, which is shown in the squad
+chat box and voiced in the `Platoon comms` ear (by default the right one; your own squad is in the
+left). One leader talks at a time, 3 s apart, and a line that waits more than 8 s is dropped.
+
+On the net:
+- **Contact.** A platoon squad that comes into contact after 20 s without one reports it once
+  (at most every 45 s). It names the place against the nearest objective, as a platoon uses known
+  reference points: "Squad 3, contact, east of Harbor!", "taking fire" when it is being shot at,
+  "enemy vehicle" for a vehicle. With no objective within 250 m it gives bearing and range from
+  itself.
+- **Support.** When squad tactics (feature 8) sends one platoon squad round the flank of
+  another's contact, the pinned squad asks for support and the helper answers with its side.
+- **Objectives.** A platoon squad within 150 m of an objective says when your team takes it
+  ("Harbor is secure") or loses it.
+- **Movement.** A platoon squad given a new attack or defend order says where it is going, at most
+  once a minute.
+
+**Calling for support.** `Call for support` (N) calls in the spot under your crosshair, up to 1 km
+away. Your call goes on the net with its bearing and range from you. The nearest free platoon
+squad answers and moves to a point beside it, on its own side, as in a flank: "Squad 2, copy,
+moving to support, flanking from the left." It then goes back to its own order once it arrives,
+meets the enemy, or after 60 s. A squad is free when it is on foot, on an attack or move order and
+not fighting. With none free, the nearest platoon squad says it is committed. Once every 10 s.
+This works whether or not the squad tactics mutator is on.
+
+### Settings
+
+Under `[Platoon coordination]`:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | `true` | Master switch. |
+| `Platoon range (metres)` | `400` | Friendly squads this close are on your platoon net and answer your calls. |
+| `Call for support` | `N` | Calls in the spot under your crosshair. |
+| `Log diagnostics` | `false` | Logs every transmission and support call. |
+
 ## Layout
 
 ```
@@ -577,6 +628,7 @@ src\MissionGunner\
       VoiceClient.cs                  starts the voice server and talks to it
     Tactics.cs                      feature 8
     EarPro.cs                       feature 9 - the hear-through filter on the audio listener
+    Platoon.cs                      feature 10 - the platoon net and calls for support
   MissionGunner.cfg.example         default config template
 build.ps1                           builds every .cs under src\MissionGunner and deploys
 ```

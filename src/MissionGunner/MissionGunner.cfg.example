@@ -356,3 +356,28 @@ Overlapping voices = 3
 # Setting type: Boolean
 # Default value: true
 Enabled = true
+[Platoon coordination]
+
+## Master switch. Nearby friendly squads talk on the platoon net - contacts, objectives taken and
+## lost, where they are moving - ask each other for support, and answer the support key.
+# Setting type: Boolean
+# Default value: true
+Enabled = true
+
+## Friendly squads whose leader is this close to you are your platoon: you hear them on the
+## platoon net and they can answer your call for support.
+# Setting type: Single
+# Default value: 400
+# Acceptable value range: From 100 to 1500
+Platoon range (metres) = 400
+
+## Calls in the spot under your crosshair: the nearest free platoon squad answers and moves to
+## flank it, or says it is committed.
+# Setting type: KeyboardShortcut
+# Default value: N
+Call for support = N
+
+## Logs every platoon transmission and support call.
+# Setting type: Boolean
+# Default value: false
+Log diagnostics = false
