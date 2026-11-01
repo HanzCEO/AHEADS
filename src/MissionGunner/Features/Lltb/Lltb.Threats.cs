@@ -23,6 +23,11 @@ namespace MissionGunner
     ///
     /// One report goes out per <see cref="RadioGap"/>; others wait, most important first, and a
     /// report that waited <see cref="ReportShelfLife"/> seconds is dropped as old news.
+    ///
+    /// A report is what the reporter sees, from where it stands, like a real soldier on the radio. Only
+    /// squadmates within <see cref="ReporterRange"/> of the player report at all: a squadmate driving
+    /// away in a vehicle or fighting on the far side of the map sees things the player can do nothing
+    /// about. A threat has "moved" only when it really moved, not because the reporter drove past it.
     /// </summary>
     internal static partial class Lltb
     {
@@ -34,6 +39,7 @@ namespace MissionGunner
         private const float MovedBearing = 45f;
         private const float UnlocatedRange = 100f;
         private const float ReportShelfLife = 6f;
+        private const float ReporterRange = 80f;
 
         // Most important first: what a squadmate would cut in with.
         private enum News
@@ -57,6 +63,7 @@ namespace MissionGunner
 
             internal bool Reported;
             internal float ReportedBearing;
+            internal Vector3 ReportedPosition;
             internal bool ReportedClose;
 
             internal News Pending;
@@ -70,7 +77,8 @@ namespace MissionGunner
         /// <summary>A squadmate sees <paramref name="target"/>, or was hit by it.</summary>
         private static void ObserveContact(AiActorController observer, Actor target)
         {
-            if (observer == null || observer.actor == null || target == null || target.dead)
+            if (observer == null || observer.actor == null || target == null || target.dead ||
+                !CanReport(observer))
             {
                 return;
             }
@@ -112,8 +120,11 @@ namespace MissionGunner
                 {
                     Flag(threat, News.Close, observer);
                 }
-                else if (Mathf.Abs(Mathf.DeltaAngle(threat.ReportedBearing, Compass.BearingOf(from, at))) >= MovedBearing)
+                else if (Flat(at - threat.ReportedPosition).magnitude >= SamePlace &&
+                         Mathf.Abs(Mathf.DeltaAngle(threat.ReportedBearing, Compass.BearingOf(from, at))) >= MovedBearing)
                 {
+                    // Both: it really moved, and round the squad. Driving past a threat changes its
+                    // bearing without it going anywhere.
                     Flag(threat, News.Moved, observer);
                 }
             }
@@ -129,7 +140,7 @@ namespace MissionGunner
         /// <summary>A squadmate is taking fire from <paramref name="direction"/> (world space).</summary>
         private static void ObserveFire(AiActorController observer, Vector3 direction)
         {
-            if (observer == null || observer.actor == null)
+            if (observer == null || observer.actor == null || !CanReport(observer))
             {
                 return;
             }
@@ -189,10 +200,9 @@ namespace MissionGunner
                     continue;
                 }
 
-                if (now - threat.PendingSince > ReportShelfLife || threat.Reporter == null ||
-                    threat.Reporter.actor == null || threat.Reporter.actor.dead)
+                if (now - threat.PendingSince > ReportShelfLife || !CanReport(threat.Reporter))
                 {
-                    threat.Pending = News.None; // old news, or nobody left to say it
+                    threat.Pending = News.None; // old news, or nobody near the player to say it
                     continue;
                 }
 
@@ -250,9 +260,22 @@ namespace MissionGunner
 
             threat.Reported = true;
             threat.ReportedBearing = bearing;
+            threat.ReportedPosition = threat.Position;
             threat.Pending = News.None;
             _lastReport = Time.time;
             PushChat(speaker.actor, message, StressedVoice);
+        }
+
+        /// <summary>A living squadmate close enough to the player that what it reports is the player's fight.</summary>
+        private static bool CanReport(AiActorController reporter)
+        {
+            var player = LocalPlayer.actor;
+            if (reporter == null || reporter.actor == null || reporter.actor.dead || player == null || player.dead)
+            {
+                return false;
+            }
+
+            return Flat(reporter.actor.Position() - player.Position()).magnitude <= ReporterRange;
         }
 
         private static Threat FindByKey(string key)

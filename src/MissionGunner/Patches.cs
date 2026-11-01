@@ -212,6 +212,26 @@ namespace MissionGunner
             }
         }
 
+        // AiActorController.UpdateSprintFlag(): the leader does not sprint away from its squad.
+        [HarmonyPatch(typeof(AiActorController), "UpdateSprintFlag")]
+        private static class UpdateSprintFlagPatch
+        {
+            private static void Postfix(AiActorController __instance, ref bool __result)
+            {
+                __result = Tactics.AllowLeaderSprint(__instance, __result);
+            }
+        }
+
+        // Order.GetPriority(): the AI commander's adjustment from what its team has seen.
+        [HarmonyPatch(typeof(Order), "GetPriority")]
+        private static class OrderGetPriorityPatch
+        {
+            private static void Postfix(Order __instance, ref int __result)
+            {
+                __result += Tactics.PriorityBonus(__instance);
+            }
+        }
+
         // AiActorController.CancelPath(bool): allow the follow-up order through immediately.
         [HarmonyPatch(typeof(AiActorController), "CancelPath")]
         private static class CancelPathPatch
@@ -325,12 +345,31 @@ namespace MissionGunner
             }
         }
 
+        // Squad.EnterVehicle: an AI-led fire team only mounts a vehicle that seats all of it, and
+        // the leader says where it is. Refusing drops the claim and the team goes on foot.
         [HarmonyPatch(typeof(Squad), "EnterVehicle")]
         private static class SquadEnterVehiclePatch
         {
-            private static void Postfix(Squad __instance, Vehicle vehicle)
+            private static bool Prefix(Squad __instance, Vehicle vehicle)
             {
-                Lltb.OnSquadEnterVehicle(__instance, vehicle);
+                return Lltb.AllowSquadVehicle(__instance, vehicle);
+            }
+        }
+
+        // Squad.SplitSquad: a full squad vehicle would split the unseated members - possibly the
+        // player - off the fire team. The team dismounts together instead.
+        [HarmonyPatch(typeof(Squad), "SplitSquad")]
+        private static class SquadSplitSquadPatch
+        {
+            private static bool Prefix(Squad __instance, ref Squad __result)
+            {
+                if (Lltb.AllowSquadSplit(__instance))
+                {
+                    return true;
+                }
+
+                __result = null;
+                return false;
             }
         }
 

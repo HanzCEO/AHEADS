@@ -36,13 +36,37 @@ namespace MissionGunner.Voice
         public bool Cpu;
         public string[] Inputs;
         public string[] Outputs;
-        public InferenceSession Session;
+    }
+
+    /// <summary>
+    /// A line on its way through <see cref="Synthesizer"/>: what <see cref="Synthesizer.Prepare"/> made
+    /// of the text, then the base voice audio from <see cref="Synthesizer.Speak"/>.
+    /// </summary>
+    internal sealed class Line
+    {
+        public SquadVoice Voice;
+        public long[] Ids;
+        public float[] Style;
+        public float[] Target;
+        public float Speed;
+        public float PitchRange;
+        public float PitchRaise;
+        public float[] BaseAudio;
+        public long G2pMs;
+        public long KokoroMs;
+        public int Tokens => Ids.Length - 2;
     }
 
     /// <summary>
     /// Text to speech in a squad voice, the same two steps as the export scripts: misaki's G2P and
     /// Kokoro speak the line in the base voice, then OpenVoice's converter gives it the reference
-    /// voice's timbre. Not thread-safe; the server runs one line at a time.
+    /// voice's timbre.
+    ///
+    /// The steps can run on different threads at once, so lines overlap instead of queueing:
+    /// <see cref="Prepare"/> (G2P) and <see cref="ApplyVoice"/> take a lock each, and Kokoro has
+    /// <see cref="Lanes"/> copies of its sessions, so as many lines can be in <see cref="Speak"/> at
+    /// once as there are lanes, each on its own lane. A DirectML session cannot be run from two
+    /// threads at the same time, but two sessions on one GPU can.
     ///
     /// Kokoro comes as a chain of pieces (kokoro.json): its LSTMs run on the CPU, where they take a
     /// few milliseconds, because DirectML steps through them one frame at a time and spent most of
@@ -64,6 +88,10 @@ namespace MissionGunner.Voice
 
         private readonly string _models;
         private readonly List<KokoroPiece> _kokoro = new List<KokoroPiece>();
+        private readonly List<InferenceSession[]> _lanes = new List<InferenceSession[]>();
+        private readonly List<RunOptions> _laneRuns = new List<RunOptions>();
+        private readonly object _g2pLock = new object();
+        private readonly object _convertLock = new object();
         private string _kokoroOutput;
         private InferenceSession _convert;
         private readonly List<KeyValuePair<int, InferenceSession>> _convertFixed = new List<KeyValuePair<int, InferenceSession>>();
@@ -76,8 +104,10 @@ namespace MissionGunner.Voice
         private readonly List<SquadVoice> _voices = new List<SquadVoice>();
 
         /// <param name="device">DirectX adapter index to run on with DirectML, or -1 for the CPU.</param>
-        internal Synthesizer(string models, int threads, int device)
+        /// <param name="lanes">Copies of Kokoro's sessions: how many lines may be spoken at once.</param>
+        internal Synthesizer(string models, int threads, int device, int lanes = 1)
         {
+            lanes = Math.Max(1, lanes);
             _models = models;
             var json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
 
@@ -104,11 +134,16 @@ namespace MissionGunner.Voice
             {
                 try
                 {
-                    OpenSessions(threads, device);
+                    OpenSessions(threads, device, lanes);
 
                     // A GPU can accept a graph and still fail on one of its ops; find out now. This
                     // also gets each session's slow first run out of the way.
-                    float[] probe = RunKokoro(new long[] { 0, 16, 0 }, new float[StyleSize], 1f, 1f, 0f);
+                    float[] probe = null;
+                    for (int lane = 0; lane < _lanes.Count; lane++)
+                    {
+                        probe = RunKokoro(lane, new long[] { 0, 16, 0 }, new float[StyleSize], 1f, 1f, 0f);
+                    }
+
                     RunConvert(_convert, probe, _voices[0].SourceSe, _voices[0].TargetSe);
                     foreach (var bucket in _convertFixed)
                     {
@@ -126,7 +161,7 @@ namespace MissionGunner.Voice
 
             if (_convert == null)
             {
-                OpenSessions(threads, -1);
+                OpenSessions(threads, -1, lanes);
             }
 
             // Load the lexicons for every accent in use now, not on the first line spoken.
@@ -152,11 +187,19 @@ namespace MissionGunner.Voice
             }
         }
 
-        private void OpenSessions(int threads, int device)
+        private void OpenSessions(int threads, int device, int lanes)
         {
-            foreach (var piece in _kokoro)
+            for (int lane = 0; lane < lanes; lane++)
             {
-                piece.Session = new InferenceSession(Path.Combine(_models, piece.File), Options(threads, piece.Cpu ? -1 : device));
+                var sessions = new InferenceSession[_kokoro.Count];
+                for (int i = 0; i < _kokoro.Count; i++)
+                {
+                    var piece = _kokoro[i];
+                    sessions[i] = new InferenceSession(Path.Combine(_models, piece.File), Options(threads, piece.Cpu ? -1 : device));
+                }
+
+                _lanes.Add(sessions);
+                _laneRuns.Add(new RunOptions());
             }
 
             string convert = Path.Combine(_models, "convert.onnx");
@@ -175,11 +218,21 @@ namespace MissionGunner.Voice
 
         private void CloseSessions()
         {
-            foreach (var piece in _kokoro)
+            foreach (var sessions in _lanes)
             {
-                piece.Session?.Dispose();
-                piece.Session = null;
+                foreach (var session in sessions)
+                {
+                    session?.Dispose();
+                }
             }
+
+            _lanes.Clear();
+            foreach (var run in _laneRuns)
+            {
+                run.Dispose();
+            }
+
+            _laneRuns.Clear();
 
             _convert?.Dispose();
             _convert = null;
@@ -222,6 +275,9 @@ namespace MissionGunner.Voice
         internal float Tau { get; set; } = 0.3f;
 
         internal IReadOnlyList<SquadVoice> Voices => _voices;
+
+        /// <summary>How many lines may be in <see cref="Speak"/> at once, each on its own lane.</summary>
+        internal int Lanes => _lanes.Count;
 
         private void LoadVoices(JavaScriptSerializer json)
         {
@@ -291,7 +347,10 @@ namespace MissionGunner.Voice
 
         internal string Phonemize(int voice, string text)
         {
-            return G2P(_voices[voice].British).Phonemize(text);
+            lock (_g2pLock)
+            {
+                return G2P(_voices[voice].British).Phonemize(text);
+            }
         }
 
         /// <summary>
@@ -301,6 +360,23 @@ namespace MissionGunner.Voice
         /// <see cref="SampleRate"/>; empty when nothing is speakable.
         /// </summary>
         internal float[] Say(int voice, string text, float stress, out string timing)
+        {
+            var line = Prepare(voice, text, stress);
+            if (line == null)
+            {
+                timing = "nothing to say";
+                return new float[0];
+            }
+
+            Speak(line, 0);
+            return ApplyVoice(line, out timing);
+        }
+
+        /// <summary>
+        /// The first step of <see cref="Say"/>: G2P and the voice's settings at this stress. Null when
+        /// nothing is speakable. Thread-safe.
+        /// </summary>
+        internal Line Prepare(int voice, string text, float stress)
         {
             var v = _voices[voice];
             stress = Math.Max(0f, Math.Min(1f, stress));
@@ -315,7 +391,12 @@ namespace MissionGunner.Voice
 
             var watch = Stopwatch.StartNew();
 
-            string phonemes = G2P(v.British).Phonemize(text);
+            string phonemes;
+            lock (_g2pLock)
+            {
+                phonemes = G2P(v.British).Phonemize(text);
+            }
+
             var ids = new List<long> { 0 };
             foreach (char c in phonemes)
             {
@@ -327,32 +408,65 @@ namespace MissionGunner.Voice
             }
 
             ids.Add(0);
-            long g2pMs = watch.ElapsedMilliseconds;
             int tokens = ids.Count - 2;
             if (tokens == 0)
             {
-                timing = "nothing to say";
-                return new float[0];
+                return null;
             }
 
             // Kokoro picks its style row by input length, as its own pipeline does.
             var style = new float[StyleSize];
             Array.Copy(v.Styles, Math.Min(tokens - 1, v.Styles.Length / StyleSize - 1) * StyleSize, style, 0, StyleSize);
 
-            float[] baseAudio = RunKokoro(ids.ToArray(), style, speed, pitchRange, pitchRaise);
-            long kokoroMs = watch.ElapsedMilliseconds - g2pMs;
+            return new Line
+            {
+                Voice = v,
+                Ids = ids.ToArray(),
+                Style = style,
+                Target = target,
+                Speed = speed,
+                PitchRange = pitchRange,
+                PitchRaise = pitchRaise,
+                G2pMs = watch.ElapsedMilliseconds
+            };
+        }
 
-            float[] audio = RunConvert(baseAudio, v.SourceSe, target);
-            long convertMs = watch.ElapsedMilliseconds - g2pMs - kokoroMs;
+        /// <summary>
+        /// The second step: Kokoro speaks the line in the base voice on <paramref name="lane"/>. Lines
+        /// on different lanes may run at the same time; one lane runs one line at a time.
+        /// </summary>
+        internal void Speak(Line line, int lane)
+        {
+            var watch = Stopwatch.StartNew();
+            line.BaseAudio = RunKokoro(lane, line.Ids, line.Style, line.Speed, line.PitchRange, line.PitchRaise);
+            line.KokoroMs = watch.ElapsedMilliseconds;
+        }
+
+        /// <summary>
+        /// The last step: the converter gives the spoken line the squad voice's timbre. Returns mono
+        /// samples at <see cref="SampleRate"/>. Thread-safe; one line converts at a time.
+        /// </summary>
+        internal float[] ApplyVoice(Line line, out string timing)
+        {
+            var watch = Stopwatch.StartNew();
+            float[] audio;
+            lock (_convertLock)
+            {
+                audio = RunConvert(line.BaseAudio, line.Voice.SourceSe, line.Target);
+            }
+
+            long convertMs = watch.ElapsedMilliseconds;
             double seconds = audio.Length / (double)SampleRate;
-            timing = string.Format("{0:0.00} s of audio in {1} ms (g2p {2}, kokoro {3}, convert {4}), {5} tokens",
-                                   seconds, watch.ElapsedMilliseconds, g2pMs, kokoroMs, convertMs, tokens);
+            timing = string.Format("{0:0.00} s of audio (g2p {1} ms, kokoro {2}, convert {3}), {4} tokens",
+                                   seconds, line.G2pMs, line.KokoroMs, convertMs, line.Tokens);
             return audio;
         }
 
         /// <summary>Kokoro: phoneme ids (padded with 0 at both ends) in the base voice, 24 kHz out.</summary>
-        private float[] RunKokoro(long[] ids, float[] style, float speed, float pitchRange, float pitchRaise)
+        private float[] RunKokoro(int lane, long[] ids, float[] style, float speed, float pitchRange, float pitchRaise)
         {
+            var sessions = _lanes[lane];
+            var run = _laneRuns[lane];
             var owned = new List<IDisposable>();
             try
             {
@@ -367,10 +481,11 @@ namespace MissionGunner.Voice
                 owned.AddRange(values.Values);
 
                 // Each piece's outputs come back in CPU memory and feed the pieces after it.
-                foreach (var piece in _kokoro)
+                for (int p = 0; p < _kokoro.Count; p++)
                 {
+                    var piece = _kokoro[p];
                     var inputs = piece.Inputs.ToDictionary(name => name, name => values[name]);
-                    var outputs = piece.Session.Run(_run, inputs, piece.Outputs);
+                    var outputs = sessions[p].Run(run, inputs, piece.Outputs);
                     owned.Add(outputs);
                     for (int i = 0; i < piece.Outputs.Length; i++)
                     {

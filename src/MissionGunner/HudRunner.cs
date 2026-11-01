@@ -33,6 +33,7 @@ namespace MissionGunner
 
         private void Update()
         {
+            Tactics.Tick();
             Lltb.Tick();
             Lltb.UpdateVoice();
         }

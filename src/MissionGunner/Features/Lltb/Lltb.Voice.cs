@@ -13,8 +13,11 @@ namespace MissionGunner
     ///
     /// A squadmate within <see cref="VoiceRadioDistance"/> is heard directly, as a 3D sound at
     /// their head; further away the line comes over the radio, band-limited and clipped with a
-    /// squelch at each end. Transmissions never overlap: one line plays at a time, in order, and a
-    /// line that waited too long to be spoken is dropped as stale.
+    /// squelch at each end. Squadmates talk over each other the way they would in a firefight: up to
+    /// <see cref="VoiceOverlap"/> lines play at once, in person and on the radio alike. Nobody talks
+    /// over themselves - a squadmate's next line waits until their last one is finished - and a line
+    /// that waited too long to be spoken is dropped as stale. The server makes several lines at once
+    /// too, so a burst of reports is not spoken one slow line after another.
     ///
     /// Each actor has two voices, from a calm and a stressed recording. Contact and incoming-fire
     /// reports use the stressed one, orders the calm one; nothing in between. The stressed voice is
@@ -28,6 +31,7 @@ namespace MissionGunner
         internal static ConfigEntry<float> VoiceVolume;
         internal static ConfigEntry<float> VoiceRadioDistance;
         internal static ConfigEntry<bool> VoiceStressed;
+        internal static ConfigEntry<int> VoiceOverlap;
 
         private const bool StressedVoice = true;
         private const bool CalmVoice = false;
@@ -49,11 +53,17 @@ namespace MissionGunner
         }
 
         private static VoiceClient _voice;
+        private sealed class PlayingLine
+        {
+            internal Actor Speaker;
+            internal AudioSource Source;
+            internal float Until;
+        }
+
         private static readonly Dictionary<int, PendingLine> VoicePending = new Dictionary<int, PendingLine>();
-        private static readonly Queue<ReadyLine> VoiceReady = new Queue<ReadyLine>();
+        private static readonly List<ReadyLine> VoiceReady = new List<ReadyLine>();
         private static readonly Dictionary<int, int> VoiceOf = new Dictionary<int, int>();
-        private static AudioSource _voicePlaying;
-        private static float _voiceBusyUntil;
+        private static readonly List<PlayingLine> VoicePlaying = new List<PlayingLine>();
         private static readonly System.Random Hiss = new System.Random();
 
         /// <summary>Starts the voice server; it loads in the background while the menu is up.</summary>
@@ -168,13 +178,15 @@ namespace MissionGunner
 
             VoicePending.Clear();
             VoiceReady.Clear();
-            if (_voicePlaying != null)
+            for (int i = 0; i < VoicePlaying.Count; i++)
             {
-                UnityEngine.Object.Destroy(_voicePlaying.gameObject);
-                _voicePlaying = null;
+                if (VoicePlaying[i].Source != null)
+                {
+                    UnityEngine.Object.Destroy(VoicePlaying[i].Source.gameObject);
+                }
             }
 
-            _voiceBusyUntil = 0f;
+            VoicePlaying.Clear();
         }
 
         private static void ResetVoice()
@@ -211,7 +223,7 @@ namespace MissionGunner
                     continue;
                 }
 
-                VoiceReady.Enqueue(new ReadyLine
+                VoiceReady.Add(new ReadyLine
                 {
                     Speaker = pending.Speaker,
                     Requested = pending.Requested,
@@ -221,22 +233,53 @@ namespace MissionGunner
             }
 
             float now = Time.realtimeSinceStartup;
-            while (VoiceReady.Count > 0 && now >= _voiceBusyUntil)
+            for (int i = VoicePlaying.Count - 1; i >= 0; i--)
             {
-                var line = VoiceReady.Dequeue();
+                if (now >= VoicePlaying[i].Until)
+                {
+                    VoicePlaying.RemoveAt(i);
+                }
+            }
+
+            // Oldest first, each as soon as there is room and its speaker has finished their last line.
+            int overlap = Mathf.Max(1, VoiceOverlap.Value);
+            for (int i = 0; i < VoiceReady.Count && VoicePlaying.Count < overlap; i++)
+            {
+                var line = VoiceReady[i];
                 if (now - line.Requested > StaleSeconds || line.Samples.Length == 0 ||
                     line.Speaker == null || line.Speaker.dead || LocalPlayer.actor == null || LocalPlayer.actor.dead)
+                {
+                    VoiceReady.RemoveAt(i--);
+                    continue;
+                }
+
+                if (IsTalking(line.Speaker))
                 {
                     continue;
                 }
 
-                float seconds = Play(line);
-                _voiceBusyUntil = now + seconds + TransmissionGap;
+                VoiceReady.RemoveAt(i--);
+                AudioSource source;
+                float seconds = Play(line, out source);
+                VoicePlaying.Add(new PlayingLine { Speaker = line.Speaker, Source = source, Until = now + seconds + TransmissionGap });
             }
         }
 
+        private static bool IsTalking(Actor speaker)
+        {
+            for (int i = 0; i < VoicePlaying.Count; i++)
+            {
+                if (VoicePlaying[i].Speaker == speaker)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>Plays one line, directly or over the radio; returns how long it lasts.</summary>
-        private static float Play(ReadyLine line)
+        private static float Play(ReadyLine line, out AudioSource source)
         {
             float distance = Vector3.Distance(line.Speaker.Position(), LocalPlayer.actor.Position());
             bool radio = distance > VoiceRadioDistance.Value;
@@ -246,7 +289,7 @@ namespace MissionGunner
             clip.SetData(samples, 0);
 
             var go = new GameObject("MissionGunner voice");
-            var source = go.AddComponent<AudioSource>();
+            source = go.AddComponent<AudioSource>();
             source.clip = clip;
             source.volume = VoiceVolume.Value;
             source.playOnAwake = false;
@@ -268,7 +311,6 @@ namespace MissionGunner
             }
 
             source.Play();
-            _voicePlaying = source;
 
             float seconds = samples.Length / (float)line.SampleRate;
             UnityEngine.Object.Destroy(go, seconds + 0.5f);

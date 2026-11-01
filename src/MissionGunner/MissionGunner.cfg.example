@@ -270,6 +270,57 @@ Rally seconds = 5
 # Setting type: Boolean
 # Default value: false
 Log diagnostics = false
+[Squad tactics]
+
+## Master switch for squad and team tactics: cover when engaged, keeping squads together,
+## watching the squad's contact, flanking support between squads and an AI commander that
+## reacts to what its team has seen. Applies to both teams.
+# Setting type: Boolean
+# Default value: true
+Enabled = true
+
+## A bot under fire takes cover facing the enemy anywhere on the map, not only in
+## close-quarters areas, including from a shooter nobody has seen yet. The squad still gets
+## up and moves on after the game's own temporary-cover time.
+# Setting type: Boolean
+# Default value: true
+Cover when engaged = true
+
+## A squad leader does not sprint ahead while its followers lag behind, on every order.
+## Vanilla only does this on attack orders.
+# Setting type: Boolean
+# Default value: true
+Keep squad together = true
+
+## Squadmates with nothing to shoot at watch the squad's last contact, fanned out a few
+## degrees apart, instead of looking at random spawn points.
+# Setting type: Boolean
+# Default value: true
+Watch the contact = true
+
+## When a squad is in a firefight, one nearby squad that is not fighting moves to a point
+## beside the enemy, on the side it is already on, then returns to its own order.
+# Setting type: Boolean
+# Default value: true
+Flanking support = true
+
+## How far from the enemy a squad may be to be sent round its flank.
+# Setting type: Single
+# Default value: 250
+# Acceptable value range: From 80 to 600
+Flanking range (metres) = 250
+
+## The AI commander adjusts order priorities from enemies its bots have spotted: it
+## reinforces points the enemy is closing on, counter-attacks a point it just lost, takes
+## empty neutral points, and stops feeding squads one at a time into a point held in strength.
+# Setting type: Boolean
+# Default value: true
+Commander awareness = true
+
+## Writes flanking moves and lost points to the BepInEx log.
+# Setting type: Boolean
+# Default value: false
+Log diagnostics = false
 [Squad voices]
 
 ## Squadmates speak their chat lines out loud. The voices are made on this machine by the voice
@@ -305,3 +356,10 @@ Stressed reports = true
 # Default value: 30
 # Acceptable value range: From 0 to 200
 Radio distance (metres) = 30
+
+## How many squadmates may talk at once, in person or on the radio. A firefight is loud; 1 plays
+## one line at a time.
+# Setting type: Int32
+# Default value: 3
+# Acceptable value range: From 1 to 6
+Overlapping voices = 3

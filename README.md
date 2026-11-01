@@ -335,10 +335,25 @@ When an AI leads the squad (the player is not the Team Leader), the leader also 
 
 > Move out! We're taking ALPHA, bearing 280 about 300 meters!
 >
-> Mount up, get in the Jeep!
+> Mount up, get in the Jeep, bearing 120, 30 meters!
 
 Re-assigning the order the squad already has stays quiet, and the same line is not repeated within
 ten seconds.
+
+### Squad vehicles
+
+The game's squad vehicles are made for all-AI squads, and with an AI leader they used to break the
+fire team: a vehicle with too few seats kicked members out of the squad, a full vehicle split off
+whoever was not seated (possibly the player), and the vehicle waited for the player without saying
+where it was. Now the fire team rides together or walks together:
+
+- A vehicle that cannot seat the whole team, player included, is refused; the team goes on foot.
+- The leader gives the vehicle's bearing and range from the player, and reminds the player every
+  15 s while it waits (`Waiting on you, the Jeep, bearing 120, 30 meters!`).
+- After 45 s without the player the leader gives the vehicle up (`Forget the Jeep, we move on
+  foot!`) and does not take it again for a minute.
+- If the player gets out of the team's vehicle, the team gets out too.
+- The fire team is never split by a vehicle. When the game would split it, the team dismounts instead.
 
 A callout is phrased the way a soldier would say it:
 
@@ -362,7 +377,11 @@ out only when it adds information:
 | Vehicle | a vehicle is seen, or a known threat turns out to be one | `Enemy APC bearing 45 about 200 meters!` |
 | Contact | a new threat within the callout range (300 m), or a shooter so far only heard is seen | `Enemy squad of 6 bearing 280 about 100 meters!` |
 | Taking fire | fire from a direction no known threat explains | `Taking fire from bearing 280!` |
-| Moved | a known threat is now 45 degrees round the squad from where it was reported | `Enemy squad of 4 moving, now bearing 200 about 150 meters!` |
+| Moved | a known threat has moved at least 40 m and is now 45 degrees round the squad from where it was reported | `Enemy squad of 4 moving, now bearing 200 about 150 meters!` |
+
+Only squadmates within 80 m of the player report. A squadmate driving off in a vehicle, or fighting
+somewhere else, sees things the player cannot act on. Moved needs the threat itself to have moved, so
+driving past a threat that stays put does not make it "moving".
 
 Fire from within 30 degrees of a known threat is the same fight and is never reported again. A
 threat not seen or heard from for the threat memory (45 s) is forgotten and reported afresh if it
@@ -402,13 +421,18 @@ voices are built (`voice\export\voices.py --pair`). Kokoro generates the line th
 pitch-shifted afterwards.
 
 The server runs on the dedicated GPU when there is one; the LSTMs in Kokoro run on the CPU,
-where they are faster than on DirectML.
+where they are faster than on DirectML. On a GPU it makes two lines at once (`--lanes`, each lane its
+own copy of Kokoro, about 300 MB more GPU memory), so a burst of reports comes out about 25-30%
+faster: 12 lines in 4.0 s instead of 5.4 s on an RTX 3050 laptop GPU. A third lane adds nothing; the
+GPU is then the limit. `MissionGunner.Voice.exe --bench 12` measures it.
 
 Each bot keeps one voice for the whole level, and no two members of the fire team share one. A
 squadmate closer than the radio distance is heard in person, from where they stand. Further away the
-line comes over the radio: band-limited, a little distorted, with a squelch at each end. One line
-plays at a time, in order. A line that has waited more than 8 seconds is dropped, and everything
-still waiting is dropped when the player dies.
+line comes over the radio: band-limited, a little distorted, with a squelch at each end.
+Squadmates talk over each other, as in a real firefight: up to 3 lines play at once (`Overlapping
+voices`), in person and on the radio alike, each as soon as it is ready. Nobody talks over
+themselves; a squadmate's next line waits until their last one ends. A line that has waited more
+than 8 seconds is dropped, and everything still waiting is dropped when the player dies.
 
 Settings, under `[Squad voices]`:
 
@@ -419,6 +443,42 @@ Settings, under `[Squad voices]`:
 | `Volume` | `1` | Volume of squad voices. |
 | `Stressed reports` | `true` | Contact and incoming-fire reports in the stressed voice, orders in the calm one. Off: everything calm. |
 | `Radio distance (metres)` | `30` | Closer is heard in person, further over the radio. |
+| `Overlapping voices` | `3` | How many squadmates may talk at once. 1 plays one line at a time. |
+
+## Feature 8 - squad and team tactics
+
+The game's infantry AI fights as individuals walking an order. This adds the decisions a team would
+make, for both teams, on top of the vanilla AI rather than replacing it. Everything is based on what
+the team's bots know: an enemy counts only once a bot on that team has spotted it.
+
+| Behaviour | Vanilla | Now |
+| --- | --- | --- |
+| Cover when engaged | Temporary cover only inside close-quarters areas, and only with a spotted target | A bot under fire anywhere takes cover facing its target, or facing the direction the fire comes from. The game's own squad timer (16 s, then a 12 s cooldown) still gets it moving again. |
+| Keep the squad together | The leader waits for lagging followers only on attack orders | On every order |
+| Watch the contact | A bot without a target looks at random spawn points | Stationary squadmates watch the squad's last contact, fanned 12 degrees apart, for 20 s |
+| Flanking support | Squads never help each other | A squad in a firefight gets one nearby squad (within 250 m, on an attack or move order, not fighting itself) sent to a point 45 m beside the enemy, on the side it is already on. It returns to its own order when it arrives, finds the enemy, or after 60 s. |
+| Commander | Fixed order priorities | Defend +1 per spotted enemy near the point (up to 3); attack +2 on a point lost in the last 90 s; attack +1 on a neutral point with no enemy seen; attack -2 on a point where the spotted enemies outnumber the squads already going there by more than 2 |
+
+Each squad joining an order lowers its priority by the squad's size, so the commander adjustments
+are nudges of a similar size, not overrides. Orders the player gives are never changed.
+
+When the player's squad is in contact and another squad comes round the flank, its leader says so on
+the radio. When the player's squad has an AI leader and is the one sent, the leader says where.
+
+### Settings
+
+Under `[Squad tactics]`:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | `true` | Master switch. |
+| `Cover when engaged` | `true` | Cover under fire everywhere, not only in close quarters. |
+| `Keep squad together` | `true` | The leader does not sprint away from lagging followers. |
+| `Watch the contact` | `true` | Idle squadmates watch the squad's last contact. |
+| `Flanking support` | `true` | Send a nearby squad round the flank of a squad in contact. |
+| `Flanking range (metres)` | `250` | How far a squad may be from the enemy to be sent. |
+| `Commander awareness` | `true` | Order priorities follow what the team has seen. |
+| `Log diagnostics` | `false` | Log flanking moves and lost points. |
 
 ## Layout
 
@@ -442,9 +502,11 @@ src\MissionGunner\
       Lltb.Roles.cs                   role detection and role loadouts
       Lltb.Radio.cs                   tick, leader orders, chat
       Lltb.Threats.cs                 the squad's picture of the enemy, and what is worth reporting
+      Lltb.Vehicles.cs                the fire team rides together or walks together
       Lltb.Hud.cs                     deploy status, squad bar, chat box
       Lltb.Voice.cs                   squad voices: voice per bot, in person or radio playback
       VoiceClient.cs                  starts the voice server and talks to it
+    Tactics.cs                      feature 8
   MissionGunner.cfg.example         default config template
 build.ps1                           builds every .cs under src\MissionGunner and deploys
 ```

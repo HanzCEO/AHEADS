@@ -133,6 +133,7 @@ namespace MissionGunner
             _lastOrderKey = null;
             _lastOrderSpoken = -999f;
             ResetThreats();
+            ResetVehicles();
             _nextTick = 0f;
 
             // A new level starts a new deployment generation.

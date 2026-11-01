@@ -33,6 +33,7 @@ namespace MissionGunner
                     Lines.Clear();
                     ClearVoice();
                     ResetThreats();
+                    ResetVehicles();
                     ReleaseRally();
 
                     // A new life picks a new spawn transform; the squad must not keep using the
@@ -77,6 +78,7 @@ namespace MissionGunner
             }
 
             _active = squad != null && squad.members.Count > 1;
+            UpdateSquadVehicle(squad);
 
             for (int i = 0; i < squad.aiMembers.Count; i++)
             {
@@ -334,28 +336,57 @@ namespace MissionGunner
             SayAsLeader(leader, message + "!");
         }
 
-        /// <summary>Called from the <c>Squad.EnterVehicle</c> postfix.</summary>
-        internal static void OnSquadEnterVehicle(Squad squad, Vehicle vehicle)
-        {
-            var leader = SpeakingLeader(squad);
-            if (leader == null || vehicle == null)
-            {
-                return;
-            }
-
-            SayAsLeader(leader, "Mount up, get in the " + vehicle.name + "!");
-        }
-
         /// <summary>Called from the <c>Squad.ExitVehicle</c> postfix.</summary>
         internal static void OnSquadExitVehicle(Squad squad)
         {
             var leader = SpeakingLeader(squad);
-            if (leader == null)
+            if (leader == null || _quietExit)
             {
                 return;
             }
 
+            _mountVehicle = null;
+            _playerWasAboard = false;
             SayAsLeader(leader, "Dismount! Everybody out!");
+        }
+
+        /// <summary>
+        /// Called by <see cref="Tactics"/> when a squad is sent round the flank of another squad's
+        /// contact. Only news for the player's squad is said: who is coming to help it, or, when its
+        /// AI leader is the one helping, where it is going.
+        /// </summary>
+        internal static void OnFlank(Squad helper, Squad pinned, Vector3 enemy, bool fromLeft)
+        {
+            var fps = LocalPlayer.controller;
+            if (!Enabled.Value || fps == null || fps.playerSquad == null || LocalPlayer.actor == null ||
+                LocalPlayer.actor.dead)
+            {
+                return;
+            }
+
+            string side = fromLeft ? "left" : "right";
+            int bearing = Mathf.RoundToInt(Compass.BearingOf(LocalPlayer.actor.Position(), enemy)) % 360;
+
+            if (pinned == fps.playerSquad)
+            {
+                var other = helper.Leader();
+                if (other == null || other.actor == null)
+                {
+                    return;
+                }
+
+                // Another squad's leader on the radio, in their own team colour.
+                PushChat(other.actor, "Squad " + helper.number + " here, flanking your contact from the " +
+                                      side + "!", CalmVoice);
+                return;
+            }
+
+            var leader = SpeakingLeader(helper);
+            if (leader != null)
+            {
+                SayAsLeader(leader, "Squad " + pinned.number + " is pinned, enemy bearing " + bearing +
+                                    ". We flank " + side + ", on me!");
+            }
         }
 
         private static void SayAsLeader(AiActorController leader, string message)

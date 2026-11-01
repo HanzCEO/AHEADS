@@ -192,6 +192,49 @@ namespace MissionGunner
                 "Writes detected path storms, repeated direction reversals and stuck bots to the " +
                 "BepInEx log. Useful for finding a specific map or order that still misbehaves.");
 
+            Tactics.Enabled = Config.Bind(
+                "Squad tactics", "Enabled", true,
+                "Master switch for squad and team tactics: cover when engaged, keeping squads together, " +
+                "watching the squad's contact, flanking support between squads and an AI commander that " +
+                "reacts to what its team has seen. Applies to both teams.");
+
+            Tactics.CoverWhenEngaged = Config.Bind(
+                "Squad tactics", "Cover when engaged", true,
+                "A bot under fire takes cover facing the enemy anywhere on the map, not only in " +
+                "close-quarters areas, including from a shooter nobody has seen yet. The squad still gets " +
+                "up and moves on after the game's own temporary-cover time.");
+
+            Tactics.KeepSquadTogether = Config.Bind(
+                "Squad tactics", "Keep squad together", true,
+                "A squad leader does not sprint ahead while its followers lag behind, on every order. " +
+                "Vanilla only does this on attack orders.");
+
+            Tactics.WatchContact = Config.Bind(
+                "Squad tactics", "Watch the contact", true,
+                "Squadmates with nothing to shoot at watch the squad's last contact, fanned out a few " +
+                "degrees apart, instead of looking at random spawn points.");
+
+            Tactics.FlankSupport = Config.Bind(
+                "Squad tactics", "Flanking support", true,
+                "When a squad is in a firefight, one nearby squad that is not fighting moves to a point " +
+                "beside the enemy, on the side it is already on, then returns to its own order.");
+
+            Tactics.FlankRange = Config.Bind(
+                "Squad tactics", "Flanking range (metres)", 250f,
+                new ConfigDescription(
+                    "How far from the enemy a squad may be to be sent round its flank.",
+                    new AcceptableValueRange<float>(80f, 600f)));
+
+            Tactics.CommanderAwareness = Config.Bind(
+                "Squad tactics", "Commander awareness", true,
+                "The AI commander adjusts order priorities from enemies its bots have spotted: it " +
+                "reinforces points the enemy is closing on, counter-attacks a point it just lost, takes " +
+                "empty neutral points, and stops feeding squads one at a time into a point held in strength.");
+
+            Tactics.Diagnostic = Config.Bind(
+                "Squad tactics", "Log diagnostics", false,
+                "Writes flanking moves and lost points to the BepInEx log.");
+
             RouteVariety.Enabled = Config.Bind(
                 "Bot route variety", "Enabled", true,
                 "Master switch for route variation. A* returns only the corner points of a path, " +
@@ -342,6 +385,13 @@ namespace MissionGunner
                     "away their lines come over the radio.",
                     new AcceptableValueRange<float>(0f, 200f)));
 
+            Lltb.VoiceOverlap = Config.Bind(
+                "Squad voices", "Overlapping voices", 3,
+                new ConfigDescription(
+                    "How many squadmates may talk at once, in person or on the radio. A firefight is " +
+                    "loud; 1 plays one line at a time.",
+                    new AcceptableValueRange<int>(1, 6)));
+
             Logger.LogInfo("Mission Gunner loaded.");
 
             // PatchAll(Type) only scans that type's nested types, and it silently found none of this
@@ -395,6 +445,7 @@ namespace MissionGunner
 
             // Per-bot path throttle and smoothing state is keyed by actor index, which is reused.
             BotNav.Reset();
+            Tactics.Reset();
             RouteVariety.Reset();
             RagdollStance.Reset();
 

@@ -20,7 +20,10 @@ namespace MissionGunner.Voice
     /// --device picks the GPU the models run on with DirectML: auto (default: the dedicated GPU when
     /// there is one), integrated, discrete, an adapter index (see --adapters), or cpu, which runs
     /// them on --threads threads (default 2). The LSTMs run on the CPU either way.
+    /// --lanes N is how many lines are synthesized at once (default 2 on a GPU, 1 on the CPU); each
+    /// lane holds its own copy of Kokoro's sessions.
     ///   MissionGunner.Voice.exe --say VOICE "text" out.wav [STRESS]   (one line to a wav, for testing)
+    ///   MissionGunner.Voice.exe --bench N                             (N lines one at a time, then on every lane)
     ///
     /// Once the models are loaded it prints "READY port" on stdout; everything else goes to stderr.
     /// With --parent it exits when that process does, so a crashed game never leaves it behind.
@@ -32,7 +35,8 @@ namespace MissionGunner.Voice
     ///   client: CLEAR                                         drop every line not yet started
     ///   server: AUDIO id sampleRate samples\n + samples * 2 bytes of 16-bit little-endian PCM
     ///   server: FAIL id reason
-    /// Lines are spoken one at a time in the order received.
+    /// Lines are synthesized on every lane at once, and each is sent as soon as it is ready, so AUDIO
+    /// may come back in a different order from the SAYs.
     /// </summary>
     internal static class VoiceServer
     {
@@ -65,13 +69,22 @@ namespace MissionGunner.Voice
 
             int device = PickDevice(Option(args, "--device") ?? "auto");
 
+            // Two lanes on a GPU, where two lines' work overlaps; one on the CPU, which the game needs.
+            int lanes = int.Parse(Option(args, "--lanes") ?? (device >= 0 ? "2" : "1"), CultureInfo.InvariantCulture);
+
             try
             {
                 var load = Stopwatch.StartNew();
-                using (var synth = new Synthesizer(models, threads, device))
+                using (var synth = new Synthesizer(models, threads, device, lanes))
                 {
                     Log("models loaded in " + load.ElapsedMilliseconds + " ms on " + synth.Device + ", " +
-                        synth.Voices.Count + " voices");
+                        synth.Voices.Count + " voices, " + synth.Lanes + " lanes");
+
+                    string bench = Option(args, "--bench");
+                    if (bench != null)
+                    {
+                        return Bench(synth, int.Parse(bench, CultureInfo.InvariantCulture));
+                    }
 
                     int sayAt = Array.IndexOf(args, "--say");
                     if (sayAt >= 0)
@@ -191,29 +204,36 @@ namespace MissionGunner.Voice
             Send(stream, writeLock, "VOICES " + synth.Voices.Count + " " +
                                     string.Join(" ", synth.Voices.Select(v => v.Gender.Substring(0, 1))));
 
-            var worker = new Thread(() =>
+            // One worker per Kokoro lane, each speaking a whole line and sending it the moment it is
+            // done. Lines overlap and may finish out of order: a squad in a firefight talks over itself.
+            var workers = new Thread[synth.Lanes];
+            for (int w = 0; w < workers.Length; w++)
             {
-                foreach (var request in queue.GetConsumingEnumerable())
+                int lane = w;
+                workers[w] = new Thread(() =>
                 {
-                    try
+                    foreach (var request in queue.GetConsumingEnumerable())
                     {
-                        string timing;
-                        float[] audio = synth.Say(request.Voice, request.Text, request.Stress, out timing);
-                        Log("say " + request.Id + " voice " + request.Voice + ": " + timing);
-                        SendAudio(stream, writeLock, request.Id, synth.SampleRate, audio);
+                        try
+                        {
+                            string timing;
+                            float[] audio = Say(synth, lane, request.Voice, request.Text, request.Stress, out timing);
+                            Log("say " + request.Id + " voice " + request.Voice + " lane " + lane + ": " + timing);
+                            SendAudio(stream, writeLock, request.Id, synth.SampleRate, audio);
+                        }
+                        catch (IOException)
+                        {
+                            return;
+                        }
+                        catch (Exception e)
+                        {
+                            Log("say " + request.Id + " failed: " + e.Message);
+                            TrySend(stream, writeLock, "FAIL " + request.Id + " " + e.Message.Replace('\n', ' '));
+                        }
                     }
-                    catch (IOException)
-                    {
-                        return;
-                    }
-                    catch (Exception e)
-                    {
-                        Log("say " + request.Id + " failed: " + e.Message);
-                        TrySend(stream, writeLock, "FAIL " + request.Id + " " + e.Message.Replace('\n', ' '));
-                    }
-                }
-            }) { IsBackground = true, Name = "synthesis" };
-            worker.Start();
+                }) { IsBackground = true, Name = "synthesis " + lane };
+                workers[w].Start();
+            }
 
             try
             {
@@ -264,8 +284,78 @@ namespace MissionGunner.Voice
             finally
             {
                 queue.CompleteAdding();
-                worker.Join();
+                foreach (var worker in workers)
+                {
+                    worker.Join();
+                }
             }
+        }
+
+        private static float[] Say(Synthesizer synth, int lane, int voice, string text, float stress, out string timing)
+        {
+            var watch = Stopwatch.StartNew();
+            var line = synth.Prepare(voice, text, stress);
+            if (line == null)
+            {
+                timing = "nothing to say";
+                return new float[0];
+            }
+
+            synth.Speak(line, lane);
+            float[] audio = synth.ApplyVoice(line, out timing);
+            timing += ", " + watch.ElapsedMilliseconds + " ms";
+            return audio;
+        }
+
+        /// <summary>
+        /// --bench N: speaks N lines one after another, then the same N all at once on every lane, and
+        /// prints how long each took. The second is how a burst of radio lines is served.
+        /// </summary>
+        private static int Bench(Synthesizer synth, int count)
+        {
+            string[] lines =
+            {
+                "Enemy squad of 4 bearing 280 about 100 meters!",
+                "Taking fire from bearing 45!",
+                "Enemy infantry close, bearing 120, 40 meters!",
+                "Move out! We're taking Alpha, bearing 200 about 300 meters!",
+                "Enemy squad of 6 moving, now bearing 300 about 150 meters!",
+                "Squad 3 here, flanking your contact from the left!"
+            };
+
+            string timing;
+            var watch = Stopwatch.StartNew();
+            for (int i = 0; i < count; i++)
+            {
+                synth.Say(i % synth.Voices.Count, lines[i % lines.Length], i % 2, out timing);
+            }
+
+            long sequential = watch.ElapsedMilliseconds;
+
+            var queue = new BlockingCollection<int>();
+            for (int i = 0; i < count; i++)
+            {
+                queue.Add(i);
+            }
+
+            queue.CompleteAdding();
+            watch.Restart();
+            var threads = Enumerable.Range(0, synth.Lanes).Select(lane => new Thread(() =>
+            {
+                string t;
+                foreach (int i in queue.GetConsumingEnumerable())
+                {
+                    Say(synth, lane, i % synth.Voices.Count, lines[i % lines.Length], i % 2, out t);
+                    Log("bench lane " + lane + ": " + t);
+                }
+            })).ToList();
+            threads.ForEach(t => t.Start());
+            threads.ForEach(t => t.Join());
+            long concurrent = watch.ElapsedMilliseconds;
+
+            Console.Out.WriteLine(count + " lines: one at a time " + sequential + " ms, on " + synth.Lanes +
+                                  " lanes " + concurrent + " ms");
+            return 0;
         }
 
         private static void Send(Stream stream, object writeLock, string line)
