@@ -459,6 +459,44 @@ namespace MissionGunner
                 "Suppression", "Log diagnostics", false,
                 "Logs concussions and every advance a bot holds off.");
 
+            Visor.Enabled = Config.Bind(
+                "Harp visor", "Enabled", true,
+                "Master switch. A combat visor you always wear: enemies you can see are bracketed " +
+                "with their range, your fire team is marked, the squad's known contacts are shown " +
+                "where they were last seen, and a key switches the view to thermal. Its feel " +
+                "settings are on the AHEADS: Harp Visor mutator.");
+
+            Visor.ThermalKey = Config.Bind(
+                "Harp visor", "Thermal vision", new KeyboardShortcut(KeyCode.T),
+                "Toggles thermal vision. The whole view is replaced with a heat picture of it, on a " +
+                "palette from cold black through ironbow to white-hot, with bodies glowing. The " +
+                "game's HUD and the visor's own markers still draw over it.");
+
+            Visor.ThermalWidth = Config.Bind(
+                "Harp visor", "Thermal resolution", 384,
+                new ConfigDescription(
+                    "How many pixels across the heat picture is; the height follows the screen's " +
+                    "shape. Real thermal sights are low resolution, and this is what keeps the " +
+                    "per-frame work small. It is smoothed back up to the full screen.",
+                    new AcceptableValueRange<int>(160, 960)));
+
+            Visor.SpottingRange = Config.Bind(
+                "Harp visor", "Spotting range (metres)", 350f,
+                new ConfigDescription(
+                    "Enemies further away than this are not bracketed, however plainly you can see " +
+                    "them. Nothing is marked without line of sight.",
+                    new AcceptableValueRange<float>(0f, 2000f)));
+
+            Visor.SquadRange = Config.Bind(
+                "Harp visor", "Squad range (metres)", 400f,
+                new ConfigDescription(
+                    "How far away a squadmate is still marked. 0 turns the fire team markers off.",
+                    new AcceptableValueRange<float>(0f, 2000f)));
+
+            Visor.Diagnostic = Config.Bind(
+                "Harp visor", "Log diagnostics", false,
+                "Logs thermal vision being switched and any problem reading the frame back.");
+
             Logger.LogInfo("Mission Gunner loaded.");
 
             // PatchAll(Type) only scans that type's nested types, and it silently found none of this
@@ -518,6 +556,7 @@ namespace MissionGunner
             EarPro.Reset();
             Platoon.Reset();
             Suppression.Reset();
+            Visor.Reset();
 
             // Terrain/MapMagic sets its own values while the level builds, so re-apply once it settles.
             TerrainApplier.RequestReapply();

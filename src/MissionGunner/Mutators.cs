@@ -25,7 +25,8 @@ namespace MissionGunner
     /// features read <see cref="Active"/> instead.
     ///
     /// Ear Pro carries its own settings (<see cref="EarPro"/>), and so does Suppression
-    /// (<see cref="Suppression"/>): the vignette, the concussion and how long it lasts. Squad voices
+    /// (<see cref="Suppression"/>): the vignette, the concussion and how long it lasts. The Harp Visor
+    /// carries three (<see cref="Visor"/>): marker size, spotting range and thermal gain. Squad voices
     /// has three: which ear the
     /// squad net and the platoon net each play in (<see cref="CommsEar"/>), and where the voice
     /// server runs. The device dropdown lists
@@ -48,7 +49,8 @@ namespace MissionGunner
             Tactics,
             EarPro,
             Platoon,
-            Suppression
+            Suppression,
+            HarpVisor
         }
 
         private static readonly string[] Names =
@@ -64,7 +66,8 @@ namespace MissionGunner
             "AHEADS: Squad Tactics",
             "AHEADS: Ear Pro",
             "AHEADS: Platoon Coordination",
-            "AHEADS: Suppression"
+            "AHEADS: Suppression",
+            "AHEADS: Harp Visor"
         };
 
         private static readonly string[] Descriptions =
@@ -86,7 +89,9 @@ namespace MissionGunner
                 "Needs Long Live The Brotherhood.",
             "Rounds passing close darken the edges of your screen, a nearby blast flashes white and " +
                 "leaves a smeared afterimage of the moment it landed, and bots are reluctant to advance " +
-                "into ground that is under fire."
+                "into ground that is under fire.",
+            "A combat visor you always wear: enemies you can see are bracketed with their range, your fire " +
+                "team is marked, and a key switches the view to thermal."
         };
 
         private static readonly Color32[] Accents =
@@ -102,7 +107,8 @@ namespace MissionGunner
             new Color32(176, 96, 48, 255),
             new Color32(64, 120, 120, 255),
             new Color32(110, 120, 60, 255),
-            new Color32(104, 100, 92, 255)
+            new Color32(104, 100, 92, 255),
+            new Color32(52, 92, 120, 255)
         };
 
         private const string DeviceField = "device";
@@ -400,6 +406,14 @@ namespace MissionGunner
                 Slider(Suppression.VignetteId, "Near-miss vignette", 0, Suppression.DefaultVignette, 0f, 1f, false),
                 Slider(Suppression.ConcussionId, "Concussion strength", 1, Suppression.DefaultConcussion, 0f, 1f, false),
                 Slider(Suppression.ConcussionSecondsId, "Afterimage (s)", 2, Suppression.DefaultConcussionSeconds, 0.5f, 8f, false)
+            };
+
+            var visor = _entries[(int)Feature.HarpVisor].configuration;
+            visor.ranges = new[]
+            {
+                Slider(Visor.MarkerSizeId, "Marker size", 0, Visor.DefaultMarkerSize, 0.4f, 2.5f, false),
+                Slider(Visor.SpottingRangeId, "Spotting range (m)", 1, Visor.DefaultSpottingRange, 50f, 1200f, true),
+                Slider(Visor.ThermalGainId, "Thermal gain", 2, Visor.DefaultThermalGain, 0.4f, 2.5f, false)
             };
         }
 

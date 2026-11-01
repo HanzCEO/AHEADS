@@ -55,12 +55,14 @@ namespace MissionGunner
             Platoon.Tick();
             EarPro.Tick();
             Suppression.Tick();
+            Visor.Tick();
             Lltb.SyncVoice();
             Lltb.UpdateVoice();
         }
 
         private void OnGUI()
         {
+            Visor.Draw();
             Compass.Draw();
             Lltb.Draw();
             Suppression.Draw();

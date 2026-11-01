@@ -22,10 +22,12 @@ off until you tick them, and the game saves them with the rest of the setup, lik
 | `AHEADS: Ear Pro` | 9 - electronic hearing protection |
 | `AHEADS: Platoon Coordination` | 10 - the platoon net (needs Long Live The Brotherhood) |
 | `AHEADS: Suppression` | 11 - near misses, concussion, bots that will not walk into fire |
+| `AHEADS: Harp Visor` | 12 - spotting markers, fire team markers, thermal vision |
 
 Most mutators are switches and nothing more; those features' settings stay in
-`BepInEx\config\local.missiongunner.cfg`. Three have a settings button. Ear Pro's holds all of its
-settings (feature 9). Suppression's holds its feel settings (feature 11). Squad Voices' picks the ear
+`BepInEx\config\local.missiongunner.cfg`. Four have a settings button. Ear Pro's holds all of its
+settings (feature 9). Suppression's holds its feel settings (feature 11). The Harp Visor's holds its
+marker size, spotting range and thermal gain (feature 12). Squad Voices' picks the ear
 for each comms net (see Squad voices) and where the voice server runs: every GPU this machine has, as
 GPU A, GPU B, GPU C... with its name, in the order Windows lists them, then the CPU. It starts on the
 GPU with the most dedicated memory. The list is made afresh each time the game starts. A feature's
@@ -703,6 +705,75 @@ Under `[Suppression]`:
 | `Bot reluctance (seconds)` | `2.5` | How long a bot waits for the fire to lift. 0 makes bots ignore fire. |
 | `Log diagnostics` | `false` | Logs concussions and every advance a bot holds off. |
 
+## Feature 12 - the Harp Visor
+
+A combat visor, worn rather than carried. It is not equipment: while the mutator is ticked it is
+simply on, with no slot, no pickup and nothing to press to put it on. It gives the player the two
+things a real one does - a better picture of the field, and a better picture of the squad.
+
+**Spotting.** Every enemy the player can actually see, inside `Spotting range (metres)` (350 m), is
+bracketed with its range: four corner ticks, drawn in the enemy's team colour, with the distance
+underneath. The bracket is sized from the actor's projected height, so it hugs a man at 10 m and is a
+small tick at 300 m, and it fades in over a fifth of a second instead of popping. Nothing is marked
+without line of sight - the check is the game's own `ActorManager.CanSeeRayTest`, the same ray the
+bots' eyes use - so a target in a building, behind a hill or inside a canopy is not marked. At most
+24 enemies are bracketed at once, nearest first, so a large battle does not bury the man in front of
+you.
+
+**Coordination.** The rest of the fire team is marked with a diamond, its name and its range, so you
+can see where your squad is without turning round. A squadmate off the edge of the screen gets a tick
+on the edge pointing its way, with the name pulled back inside the frame. Contacts the squad knows
+about but the player cannot see - the same threat picture feature 7 builds for the radio - are marked
+where they were last seen with broken, dimmer ticks, and fade out over 20 s, so the difference between
+"there is a man there" and "there was a man there" is the shape of the marker. A contact already
+covered by an enemy you can see is not drawn twice.
+
+**Thermal vision.** `Thermal vision` (T by default) replaces the view with a heat picture:
+
+- **How.** The mod ships as a DLL, and Unity will not compile shader source at runtime, so the heat
+  picture is made on the CPU instead. A component on the live camera copies its finished frame into a
+  small render target, reads it back asynchronously, maps every pixel through a heat palette, and
+  blits the result back in the frame's place. The game's own HUD and this visor's markers still draw
+  over it, because they are drawn after the camera.
+- **The palette.** Cold is near-black, then ironbow - purple, red, orange - and white-hot at the top.
+- **What is hot.** The frame's brightness only ever sets the cold wash; a body's heat is added on top
+  of it. A thermal sight shows a cool world and hot bodies, and mapping brightness straight through
+  the whole palette would make a sunlit sky white and a man in front of it vanish. Enemies the visor
+  can see glow hottest, the fire team less, and each is drawn as an upright ellipse the size of the
+  body rather than a round blob, so a man reads as a man and not as a lamp.
+- **Resolution.** The picture is 384 pixels across by default (`Thermal resolution`), smoothed back
+  up to the full screen. Real thermal sights are low resolution and grainy, and a small buffer is
+  what keeps the per-frame work to about a millisecond. Grain and a vignette are added on the way
+  through.
+- **Lag.** Reading the frame back is the expensive part, so it is never waited on: the picture shown
+  is the last one that finished, which puts thermal a frame or two behind the world. That is a
+  deliberate trade, and it is why turning the key does not stall the frame.
+
+The visor's own furniture - the corner brackets and the `HARP VISOR` label, which reads
+`HARP VISOR - THERMAL` while thermal is on - is drawn in a cold optic blue rather than a team colour,
+so it never reads as a contact.
+
+### Settings
+
+On the `AHEADS: Harp Visor` mutator:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `Marker size` | `1` | Scales the spotting brackets. 0.4 to 2.5. |
+| `Spotting range (m)` | `350` | Enemies further away than this are not bracketed. |
+| `Thermal gain` | `1` | How hot the heat picture runs. 0.4 to 2.5. |
+
+Under `[Harp visor]`:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | `true` | Master switch. |
+| `Thermal vision` | `T` | The key that toggles thermal. |
+| `Thermal resolution` | `384` | Pixels across the heat picture. 160 to 960. |
+| `Spotting range (metres)` | `350` | Enemies further away than this are not bracketed. |
+| `Squad range (metres)` | `400` | How far away a squadmate is still marked. 0 turns the markers off. |
+| `Log diagnostics` | `false` | Logs thermal being switched, and any problem reading the frame back. |
+
 ## Layout
 
 ```
@@ -736,6 +807,8 @@ src\MissionGunner\
     EarPro.cs                       feature 9 - the hear-through filter on the audio listener
     Platoon.cs                      feature 10 - the platoon net and calls for support
     Suppression.cs                  feature 11 - near misses, concussion, and bots that avoid fire
+    Visor.cs                        feature 12 - spotting and fire team markers
+    Visor.Thermal.cs                feature 12 - the thermal vision render hook and its palette pass
   MissionGunner.cfg.example         default config template
 build.ps1                           builds every .cs under src\MissionGunner and deploys
 ```
@@ -911,3 +984,28 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   walking all 1024 rays on every request would be the expensive part of the feature. The hold is also
   keyed on the bot, not the destination, so a squad cannot be held forever by feeding it a new hot
   destination each time.
+- The visor's line-of-sight check is `ActorManager.CanSeeRayTest`, not a fresh `Physics.Linecast`.
+  That is the same test the bots' eyes use, and it picks the right layer mask for a seated actor, so
+  a man in a vehicle is tested against the vehicle's hull rather than through it.
+- The spotting ray tests run at 10 Hz, not per frame; only the projection and the drawing are
+  per-frame. Projecting an actor is a matrix multiply, a ray test is a physics query, and the answer
+  does not change inside a tenth of a second.
+- Thermal is a CPU pass because a BepInEx plugin is a DLL. Unity cannot compile shader source at
+  runtime and a `.shader` file has to be in an asset bundle, which this mod does not ship, so the
+  palette is applied over the pixels instead of in a fragment shader. Do not "fix" this by trying
+  `Shader.Find` on a shader that is not in the game.
+- The thermal readback is asynchronous and never waited on. A blocking `ReadPixels` in
+  `OnRenderImage` costs a full GPU/CPU sync every frame; the asynchronous request only ever shows a
+  picture that has already arrived, so the cost is a frame or two of lag rather than a stall. The
+  blocking path exists as a fallback for a driver that refuses the request, and it logs once.
+- Thermal's luminance only sets the cold end of the palette (`ColdCeiling`). Mapping brightness
+  straight through the whole palette makes a bright sky white, and a man in front of it disappears -
+  which is the opposite of what a thermal sight is for.
+- A body's heat is an upright ellipse with a flat hot core, not a radial gradient. A round gradient
+  reads as a glowing lamp; a person is taller than they are wide and roughly even in temperature
+  across the torso, so the core is at full strength and only the rim falls off.
+- The thermal pass replaces the world camera's output, so the game's HUD and this visor's markers
+  still draw over it. The first-person weapon is a separate camera that renders afterwards, so it
+  stays in ordinary colours - the weapon is outside the sight picture, which is also how a real
+  thermal optic looks. Do not try to heat-map it too: that camera's background is transparent, and a
+  blit over it would paint out the world behind it.

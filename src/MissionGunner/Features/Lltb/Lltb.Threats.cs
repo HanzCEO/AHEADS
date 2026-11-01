@@ -74,6 +74,36 @@ namespace MissionGunner
         private static readonly List<Threat> Threats = new List<Threat>();
         private static float _lastReport = -999f;
 
+        /// <summary>
+        /// One contact as the visor needs it: where the squad last had it, whether that is a place or
+        /// only a direction, and how long ago. A threat heard but never seen has no position worth
+        /// marking, so <see cref="Located"/> is what the visor filters on.
+        /// </summary>
+        internal struct KnownContact
+        {
+            internal Vector3 Position;
+            internal bool Located;
+            internal bool Vehicle;
+            internal float Seen;
+        }
+
+        /// <summary>Copies the squad's picture of the enemy out, for feature 12's visor.</summary>
+        internal static void CollectContacts(List<KnownContact> into)
+        {
+            into.Clear();
+            for (int i = 0; i < Threats.Count; i++)
+            {
+                var threat = Threats[i];
+                into.Add(new KnownContact
+                {
+                    Position = threat.Position,
+                    Located = threat.Located,
+                    Vehicle = threat.Vehicle,
+                    Seen = threat.Seen
+                });
+            }
+        }
+
         // A callout is one of several wordings of the same report, so a long firefight does not say
         // the same sentence over and over. Placeholders: the target, the bearing, the range.
         private static readonly PhraseSet FireReport = new PhraseSet(

@@ -431,3 +431,44 @@ Bot reluctance (seconds) = 2.5
 # Setting type: Boolean
 # Default value: false
 Log diagnostics = false
+[Harp visor]
+
+## Master switch. A combat visor you always wear: enemies you can see are bracketed with their
+## range, your fire team is marked, the squad's known contacts are shown where they were last seen,
+## and a key switches the view to thermal. Its feel settings are on the AHEADS: Harp Visor mutator.
+# Setting type: Boolean
+# Default value: true
+Enabled = true
+
+## Toggles thermal vision. The whole view is replaced with a heat picture of it, on a palette from
+## cold black through ironbow to white-hot, with bodies glowing. The game's HUD and the visor's own
+## markers still draw over it.
+# Setting type: KeyboardShortcut
+# Default value: T
+Thermal vision = T
+
+## How many pixels across the heat picture is; the height follows the screen's shape. Real thermal
+## sights are low resolution, and this is what keeps the per-frame work small. It is smoothed back up
+## to the full screen.
+# Setting type: Int32
+# Default value: 384
+# Acceptable value range: From 160 to 960
+Thermal resolution = 384
+
+## Enemies further away than this are not bracketed, however plainly you can see them. Nothing is
+## marked without line of sight.
+# Setting type: Single
+# Default value: 350
+# Acceptable value range: From 0 to 2000
+Spotting range (metres) = 350
+
+## How far away a squadmate is still marked. 0 turns the fire team markers off.
+# Setting type: Single
+# Default value: 400
+# Acceptable value range: From 0 to 2000
+Squad range (metres) = 400
+
+## Logs thermal vision being switched and any problem reading the frame back.
+# Setting type: Boolean
+# Default value: false
+Log diagnostics = false
