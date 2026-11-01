@@ -398,9 +398,16 @@ namespace MissionGunner
             Platoon.Range = Config.Bind(
                 "Platoon coordination", "Platoon range (metres)", 400f,
                 new ConfigDescription(
-                    "Friendly squads whose leader is this close to you are your platoon: you hear them on the " +
-                    "platoon net and they can answer your call for support.",
+                    "Friendly squads whose leader is this close to you can be in your platoon: you hear them on " +
+                    "the platoon net and they can answer your call for support.",
                     new AcceptableValueRange<float>(100f, 1500f)));
+
+            Platoon.Squads = Config.Bind(
+                "Platoon coordination", "Platoon squads", 4,
+                new ConfigDescription(
+                    "Squads in the platoon, your own included: yours and the nearest others. The rest of the " +
+                    "team is not on the net. A real platoon is 2 to 4 squads.",
+                    new AcceptableValueRange<int>(Platoon.MinSquads, Platoon.MaxSquads)));
 
             Platoon.SupportKey = Config.Bind(
                 "Platoon coordination", "Call for support", new KeyboardShortcut(KeyCode.N),

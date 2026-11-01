@@ -77,8 +77,9 @@ namespace MissionGunner
                 "and send squads where the enemy has been seen.",
             "You wear electronic hearing protection like the US Army's TCAPS: quiet sounds are raised, " +
                 "gunfire and blasts are clamped, squad radio plays in your ear and blasts no longer deafen you for long.",
-            "Nearby friendly squads report contacts, objectives and moves on the platoon net, ask each other for " +
-                "support, and answer when you call for it. Needs Long Live The Brotherhood."
+            "The 2 to 4 squads around you form a platoon: their leaders report contacts, objectives and " +
+                "moves on the platoon net, ask each other for support, and answer when you call for it. " +
+                "Needs Long Live The Brotherhood."
         };
 
         private static readonly Color32[] Accents =

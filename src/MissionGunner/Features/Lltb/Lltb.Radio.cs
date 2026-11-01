@@ -70,16 +70,16 @@ namespace MissionGunner
             "Patrol route, watch the flanks");
 
         private static readonly PhraseSet FlankIncoming = new PhraseSet(
-            "Squad {0} here, flanking your contact from the {1}!",
-            "Squad {0}, we're coming round your {1}!",
-            "Squad {0}, flanking your contact, coming from the {1}!",
-            "Squad {0} on your {1}, pushing the flank!");
+            "{0} here, flanking your contact from the {1}!",
+            "{0}, we're coming round your {1}!",
+            "{0}, flanking your contact, coming from the {1}!",
+            "{0} on your {1}, pushing the flank!");
 
         private static readonly PhraseSet FlankAway = new PhraseSet(
-            "Squad {0} is pinned, enemy bearing {1}. We flank {2}, on me!",
-            "Squad {0} needs help, enemy bearing {1}. Round the {2}, on me!",
-            "Squad {0} is pinned at bearing {1}. We take them from the {2}, move!",
-            "Squad {0} is in trouble, enemy bearing {1}. We go round the {2}, on me!");
+            "{0} is pinned, enemy bearing {1}. We flank {2}, on me!",
+            "{0} needs help, enemy bearing {1}. Round the {2}, on me!",
+            "{0} is pinned at bearing {1}. We take them from the {2}, move!",
+            "{0} is in trouble, enemy bearing {1}. We go round the {2}, on me!");
 
         /// <summary>Polled from <see cref="HudRunner.Update"/>; callouts and chat expiry live here.</summary>
         internal static void Tick()
@@ -452,7 +452,7 @@ namespace MissionGunner
                 }
 
                 // Another squad's leader on the radio, in their own team colour.
-                PushChat(other.actor, FlankIncoming.Format(helper.number, side), CalmVoice);
+                PushChat(other.actor, FlankIncoming.Format(Callsigns.Of(helper), side), CalmVoice);
                 return;
             }
 
@@ -460,7 +460,7 @@ namespace MissionGunner
             if (leader != null)
             {
                 SayAsLeader(leader, "flank:" + pinned.number,
-                            FlankAway.Format(pinned.number, bearing, side));
+                            FlankAway.Format(Callsigns.Of(pinned), bearing, side));
             }
         }
 

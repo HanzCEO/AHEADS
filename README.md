@@ -568,10 +568,17 @@ On the `AHEADS: Ear Pro` mutator's settings button, saved with the match setup:
 
 ## Feature 10 - platoon coordination
 
-The friendly squads near you are your platoon: every AI-led squad of your team whose leader is
-within `Platoon range` (400 m). Their leaders talk on the platoon net, which is shown in the squad
-chat box and voiced in the `Platoon comms` ear (by default the right one; your own squad is in the
-left).
+The friendly squads near you are your platoon, and it is a platoon, not the team: your own squad plus
+the nearest friendly AI-led squads, up to `Platoon squads` (2 to 4, default 4). The rest of the team
+is not on the net at all - those squads neither talk nor answer, and they never hear your calls.
+Membership is sticky: a squad already in the platoon keeps its place while it is alive and within
+`Platoon range`, so squads walking past each other do not swap the net over every second.
+
+Their leaders talk on the platoon net, which is shown in the squad chat box and voiced in the
+`Platoon comms` ear (by default the right one; your own squad is in the left). Squads are called by
+their phonetic callsign, from the game's squad number: squad 1 is "Squad Alpha", squad 2 "Squad
+Bravo", and so on to "Squad Zulu" (squad 26). The squad net uses the same callsigns when it names
+another squad, as in a flank.
 
 A net that says everything is a net nobody listens to, so it only carries what the platoon does not
 already know:
@@ -590,25 +597,25 @@ repeat itself word for word.
 On the net:
 - **Contact.** A platoon squad that comes into contact after 20 s without one reports it once
   (at most every 45 s). It names the place against the nearest objective, as a platoon uses known
-  reference points: "Squad 3, contact, east of Harbor!", "Squad 3, taking fire, east of Harbor!",
-  "Squad 3, enemy vehicle east of Harbor!". With no objective within 250 m it gives bearing and
-  range from itself instead.
+  reference points: "Squad Charlie, contact, east of Harbor!", "Squad Charlie, taking fire, east of
+  Harbor!", "Squad Charlie, enemy vehicle east of Harbor!". With no objective within 250 m it gives
+  bearing and range from itself instead.
 - **Support.** When squad tactics (feature 8) sends one platoon squad round the flank of
   another's contact, the pinned squad asks for support and the helper answers with its side.
 - **Objectives.** A platoon squad within 150 m of an objective says when your team takes it
-  ("Squad 2, Harbor is secure.") or loses it. A point that changes hands again within 30 s is not
-  announced again.
+  ("Squad Bravo, Harbor is secure.") or loses it. A point that changes hands again within 30 s is
+  not announced again.
 - **Movement.** A platoon squad given a new attack or defend order says where it is going, at most
-  once a minute: "Squad 4, moving on Harbor.", "Squad 4, digging in at Harbor."
+  once a minute: "Squad Delta, moving on Harbor.", "Squad Delta, digging in at Harbor."
 
 **Calling for support.** `Call for support` (N) calls in the spot under your crosshair, up to 1 km
-away. Your call goes on the net with its bearing and range from you: "Platoon, Squad 1, requesting
-support at bearing 120, 300 meters." The nearest free platoon squad answers and moves to a point
-beside it, on its own side, as in a flank: "Squad 2, copy, moving to support, flanking from the
-left." It then goes back to its own order once it arrives, meets the enemy, or after 60 s. A squad
-is free when it is on foot, on an attack or move order and not fighting. With none free, the nearest
-platoon squad says it is committed. Once every 10 s. This works whether or not the squad tactics
-mutator is on.
+away. Your call goes on the net with its bearing and range from you: "Platoon, Squad Alpha,
+requesting support at bearing 120, 300 meters." The nearest free platoon squad answers and moves to
+a point beside it, on its own side, as in a flank: "Squad Bravo, copy, moving to support, flanking
+from the left." It then goes back to its own order once it arrives, meets the enemy, or after 60 s.
+A squad is free when it is on foot, on an attack or move order and not fighting. With none free, the
+nearest platoon squad says it is committed. Once every 10 s. This works whether or not the squad
+tactics mutator is on.
 
 ### Settings
 
@@ -617,9 +624,10 @@ Under `[Platoon coordination]`:
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `Enabled` | `true` | Master switch. |
-| `Platoon range (metres)` | `400` | Friendly squads this close are on your platoon net and answer your calls. |
+| `Platoon range (metres)` | `400` | How close a squad's leader must be to join the platoon. |
+| `Platoon squads` | `4` | Squads in the platoon, your own included. 2 to 4. |
 | `Call for support` | `N` | Calls in the spot under your crosshair. |
-| `Log diagnostics` | `false` | Logs every transmission and support call. |
+| `Log diagnostics` | `false` | Logs every transmission, support call and platoon change. |
 
 ## Layout
 
@@ -631,6 +639,7 @@ src\MissionGunner\
   HudRunner.cs                      per-frame driver for the overlays
   HudStyle.cs                       shared Ravenfield-style look: game font, outlines, team colours
   Phrases.cs                        several wordings of one radio line, never the same twice in a row
+  Callsigns.cs                      squad callsigns in the NATO phonetic alphabet
   Features\
     Vegetation.cs                   feature 1 - terrain settings and the re-apply runner
     Concealment.cs                  feature 2
@@ -746,6 +755,13 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 - The platoon net de-duplicates contacts by position, not by squad: five squads looking at the same
   enemy are one report. Do not key that on the squad either - each squad has its own 45 s cooldown
   already, and per-squad keys are what made the net unreadable.
+- The platoon is a roster (`Platoon.Members`), not "every friendly squad in range". `InPlatoon` is
+  the membership test, and it is what `Tactics.SendSupport` is given, so a squad outside the roster
+  can neither talk nor be tasked. Membership is sticky and rebuilt once a second; do not make it a
+  bare distance test again - that put the whole team on one net.
+- Squad callsigns come from `Squad.number` through `Callsigns`, so a squad keeps the same name for
+  the whole match. The phrase templates take the callsign as `{0}` and must not repeat the word
+  "Squad" in front of it.
 - `PhraseSet.Pick` draws from the variants other than the one it gave last. It is main-thread only
   (`UnityEngine.Random`), which is where every callout is built.
 - Callout de-duplication is keyed by the enemy squad number (or vehicle instance ID), not by the

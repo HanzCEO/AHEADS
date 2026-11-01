@@ -7,8 +7,10 @@ namespace MissionGunner
 {
     /// <summary>
     /// Feature 10: platoon coordination. The friendly squads near the player form a platoon with
-    /// the player's own squad, and their leaders talk on the platoon net - the second radio of a
-    /// dual-net headset, heard in the Platoon comms ear (<see cref="Mutators.PlatoonCommsField"/>).
+    /// the player's own squad - a platoon of <see cref="Squads"/> squads, never the whole team - and
+    /// their leaders talk on the platoon net, the second radio of a dual-net headset, heard in the
+    /// Platoon comms ear (<see cref="Mutators.PlatoonCommsField"/>). Squads are called by their
+    /// phonetic callsign, "Squad Alpha" for squad 1 (<see cref="Callsigns"/>).
     ///
     ///   * Contact. A platoon squad that comes into contact after a quiet spell reports it, placed
     ///     against the nearest objective ("contact, east of Harbor") the way a platoon uses known
@@ -46,12 +48,15 @@ namespace MissionGunner
         }
 
         internal static ConfigEntry<float> Range;
+        internal static ConfigEntry<int> Squads;
         internal static ConfigEntry<KeyboardShortcut> SupportKey;
         internal static ConfigEntry<bool> Diagnostic;
 
         private const float NetGap = 4f;
         private const float NetStale = 6f;
         private const int MaxPending = 3;
+        internal const int MinSquads = 2;           // a platoon is the player's squad and at least one other
+        internal const int MaxSquads = 4;
         private const float ContactQuiet = 20f;      // no contact this long makes the next one news
         private const float ContactCooldown = 45f;   // per squad
         private const float SameFight = 60f;         // another squad's report this close is the same fight
@@ -89,79 +94,79 @@ namespace MissionGunner
         }
 
         // Several ways of saying each report, so a long fight does not repeat one sentence.
-        // Placeholders: the squad's number, then where it is.
+        // Placeholder {0} is the squad's callsign ("Squad Alpha"), {1} where it is, {2} a bearing.
         private static readonly PhraseSet ContactLine = new PhraseSet(
-            "Squad {0}, contact, {1}!",
-            "Squad {0}, we have contact {1}!",
-            "Squad {0}, enemy {1}, engaging!",
-            "Squad {0}, targets {1}!",
-            "Squad {0} in contact {1}!");
+            "{0}, contact, {1}!",
+            "{0}, we have contact {1}!",
+            "{0}, enemy {1}, engaging!",
+            "{0}, targets {1}!",
+            "{0} in contact {1}!");
 
         private static readonly PhraseSet FireContactLine = new PhraseSet(
-            "Squad {0}, taking fire, {1}!",
-            "Squad {0}, we're taking fire {1}!",
-            "Squad {0}, receiving fire {1}!",
-            "Squad {0}, under fire {1}!");
+            "{0}, taking fire, {1}!",
+            "{0}, we're taking fire {1}!",
+            "{0}, receiving fire {1}!",
+            "{0}, under fire {1}!");
 
         private static readonly PhraseSet VehicleContactLine = new PhraseSet(
-            "Squad {0}, enemy vehicle {1}!",
-            "Squad {0}, armour {1}!",
-            "Squad {0}, vehicle contact {1}!",
-            "Squad {0}, we've got armour {1}!");
+            "{0}, enemy vehicle {1}!",
+            "{0}, armour {1}!",
+            "{0}, vehicle contact {1}!",
+            "{0}, we've got armour {1}!");
 
         private static readonly PhraseSet SecureLine = new PhraseSet(
-            "Squad {0}, {1} is secure.",
-            "Squad {0}, we've taken {1}.",
-            "Squad {0}, {1} is ours.",
-            "Squad {0}, {1} secured, consolidating.");
+            "{0}, {1} is secure.",
+            "{0}, we've taken {1}.",
+            "{0}, {1} is ours.",
+            "{0}, {1} secured, consolidating.");
 
         private static readonly PhraseSet LostLine = new PhraseSet(
-            "Squad {0}, we've lost {1}!",
-            "Squad {0}, {1} is gone, enemy has it!",
-            "Squad {0}, falling back from {1}!",
-            "Squad {0}, {1} is lost!");
+            "{0}, we've lost {1}!",
+            "{0}, {1} is gone, enemy has it!",
+            "{0}, falling back from {1}!",
+            "{0}, {1} is lost!");
 
         private static readonly PhraseSet AttackMove = new PhraseSet(
-            "Squad {0}, moving on {1}.",
-            "Squad {0}, pushing to {1}.",
-            "Squad {0}, advancing on {1}.",
-            "Squad {0}, we're on {1}.");
+            "{0}, moving on {1}.",
+            "{0}, pushing to {1}.",
+            "{0}, advancing on {1}.",
+            "{0}, we're on {1}.");
 
         private static readonly PhraseSet DefendMove = new PhraseSet(
-            "Squad {0}, holding {1}.",
-            "Squad {0}, setting up at {1}.",
-            "Squad {0}, digging in at {1}.",
-            "Squad {0}, we've got {1}.");
+            "{0}, holding {1}.",
+            "{0}, setting up at {1}.",
+            "{0}, digging in at {1}.",
+            "{0}, we've got {1}.");
 
         private static readonly PhraseSet PinnedLine = new PhraseSet(
-            "Squad {0}, pinned down, enemy {1}, requesting support!",
-            "Squad {0}, we're pinned {1}, need support!",
-            "Squad {0}, taking fire {1}, request support!",
-            "Squad {0}, pinned {1}, can anyone flank?");
+            "{0}, pinned down, enemy {1}, requesting support!",
+            "{0}, we're pinned {1}, need support!",
+            "{0}, taking fire {1}, request support!",
+            "{0}, pinned {1}, can anyone flank?");
 
         private static readonly PhraseSet FlankAnswer = new PhraseSet(
-            "Squad {0}, copy, flanking from the {1}.",
-            "Squad {0}, wilco, going round the {1}.",
-            "Squad {0}, roger, flanking {1}.",
-            "Squad {0}, on it, hitting them from the {1}.");
+            "{0}, copy, flanking from the {1}.",
+            "{0}, wilco, going round the {1}.",
+            "{0}, roger, flanking {1}.",
+            "{0}, on it, hitting them from the {1}.");
 
         private static readonly PhraseSet SupportCall = new PhraseSet(
-            "Platoon, Squad {0}, requesting support at bearing {1}, {2} meters.",
-            "Platoon, Squad {0}, need support, bearing {1}, {2} meters.",
-            "Platoon, Squad {0}, we need help at bearing {1}, {2} meters.",
-            "All platoon elements, Squad {0}, support at bearing {1}, {2} meters.");
+            "Platoon, {0}, requesting support at bearing {1}, {2} meters.",
+            "Platoon, {0}, need support, bearing {1}, {2} meters.",
+            "Platoon, {0}, we need help at bearing {1}, {2} meters.",
+            "All platoon elements, {0}, support at bearing {1}, {2} meters.");
 
         private static readonly PhraseSet SupportAnswer = new PhraseSet(
-            "Squad {0}, copy, moving to support, flanking from the {1}.",
-            "Squad {0}, wilco, moving to your support, coming from the {1}.",
-            "Squad {0}, roger, on the way, flanking {1}.",
-            "Squad {0}, copy that, moving to support from the {1}.");
+            "{0}, copy, moving to support, flanking from the {1}.",
+            "{0}, wilco, moving to your support, coming from the {1}.",
+            "{0}, roger, on the way, flanking {1}.",
+            "{0}, copy that, moving to support from the {1}.");
 
         private static readonly PhraseSet SupportRefused = new PhraseSet(
-            "Squad {0}, negative, we're committed.",
-            "Squad {0}, negative, we're already tasked.",
-            "Squad {0}, can't, we're committed here.",
-            "Squad {0}, negative, we're not free.");
+            "{0}, negative, we're committed.",
+            "{0}, negative, we're already tasked.",
+            "{0}, can't, we're committed here.",
+            "{0}, negative, we're not free.");
 
         private static readonly PhraseSet NoSupport = new PhraseSet(
             "No platoon squads in range.",
@@ -169,6 +174,15 @@ namespace MissionGunner
             "Nobody free on the net.");
 
         private static readonly List<Transmission> Net = new List<Transmission>();
+
+        /// <summary>
+        /// The platoon: the player's own squad plus the nearest friendly AI-led squads, up to the
+        /// configured size. Membership is sticky (see <see cref="UpdateMembership"/>); a squad that is
+        /// not on this list is not on the net at all - it neither talks nor answers, and the rest of
+        /// the team's squads never join it.
+        /// </summary>
+        private static readonly List<Squad> Members = new List<Squad>();
+
         private static readonly List<ContactNote> RecentContacts = new List<ContactNote>();
         private static readonly Dictionary<Squad, float> InContact = new Dictionary<Squad, float>();
         private static readonly Dictionary<Squad, float> ContactReported = new Dictionary<Squad, float>();
@@ -188,6 +202,7 @@ namespace MissionGunner
         internal static void Reset()
         {
             Net.Clear();
+            Members.Clear();
             RecentContacts.Clear();
             InContact.Clear();
             ContactReported.Clear();
@@ -223,6 +238,7 @@ namespace MissionGunner
             _nextTick = Time.time + 1f;
             try
             {
+                UpdateMembership();
                 UpdateContacts(player);
                 UpdateObjectives(player);
             }
@@ -236,8 +252,17 @@ namespace MissionGunner
 
         // ------------------------------------------------------------------ who is in the platoon
 
-        /// <summary>A friendly AI-led squad, not the player's, whose leader is within <see cref="Range"/>.</summary>
+        /// <summary>Whether <paramref name="squad"/> is on the platoon net.</summary>
         private static bool InPlatoon(Squad squad)
+        {
+            return squad != null && !squad.disbanded && Members.Contains(squad);
+        }
+
+        /// <summary>
+        /// A friendly AI-led squad that could be in the platoon: alive, on the player's team, not the
+        /// player's own squad, and close enough.
+        /// </summary>
+        private static bool CanJoin(Squad squad)
         {
             var player = LocalPlayer.actor;
             var fps = LocalPlayer.controller;
@@ -250,6 +275,90 @@ namespace MissionGunner
             var leader = squad.Leader();
             return leader != null && leader.actor != null && !leader.actor.dead &&
                    Vector3.Distance(leader.actor.Position(), player.Position()) <= Range.Value;
+        }
+
+        /// <summary>
+        /// Rebuilds the platoon. It is a platoon, not the team: the player's own squad and the nearest
+        /// few friendly squads, never more than <see cref="MaxSquads"/> and never fewer than
+        /// <see cref="MinSquads"/> squads when that many are about.
+        ///
+        /// Membership is sticky. A squad already in the platoon keeps its place as long as it is still
+        /// alive and in range, so squads walking past each other do not swap the net over every
+        /// second; a freed slot is filled with the nearest squad that is not in it yet.
+        /// </summary>
+        private static void UpdateMembership()
+        {
+            var player = LocalPlayer.actor;
+            var fps = LocalPlayer.controller;
+            var own = fps != null ? fps.playerSquad : null;
+
+            int size = Mathf.Clamp(Squads.Value, MinSquads, MaxSquads);
+            int slots = Mathf.Max(1, size - (own != null ? 1 : 0));
+
+            for (int i = Members.Count - 1; i >= 0; i--)
+            {
+                if (CanJoin(Members[i]))
+                {
+                    continue;
+                }
+
+                if (Diagnostic.Value)
+                {
+                    MissionGunnerPlugin.Log.LogInfo("platoon: " + Callsigns.Of(Members[i]) + " is off the net");
+                }
+
+                Members.RemoveAt(i);
+            }
+
+            while (Members.Count > slots)
+            {
+                if (Diagnostic.Value)
+                {
+                    MissionGunnerPlugin.Log.LogInfo("platoon: " + Callsigns.Of(Members[Members.Count - 1]) +
+                                                    " is off the net; the platoon is full");
+                }
+
+                Members.RemoveAt(Members.Count - 1);
+            }
+
+            if (Members.Count >= slots || player == null)
+            {
+                return;
+            }
+
+            var squads = ActorManager.GetSquadsOnTeam(player.team);
+            while (Members.Count < slots && squads != null)
+            {
+                Squad nearest = null;
+                float best = float.MaxValue;
+                for (int i = 0; i < squads.Count; i++)
+                {
+                    var squad = squads[i];
+                    if (!CanJoin(squad) || Members.Contains(squad))
+                    {
+                        continue;
+                    }
+
+                    float d = Vector3.Distance(squad.Leader().actor.Position(), player.Position());
+                    if (d < best)
+                    {
+                        best = d;
+                        nearest = squad;
+                    }
+                }
+
+                if (nearest == null)
+                {
+                    break;
+                }
+
+                Members.Add(nearest);
+                if (Diagnostic.Value)
+                {
+                    MissionGunnerPlugin.Log.LogInfo("platoon: " + Callsigns.Of(nearest) + " joins the net (" +
+                                                    Members.Count + " of " + slots + ")");
+                }
+            }
         }
 
         // ------------------------------------------------------------------ reports
@@ -309,11 +418,12 @@ namespace MissionGunner
 
                 RememberContact(enemy.Position(), now);
                 string where = Where(enemy.Position(), squad);
+                string callsign = Callsigns.Of(squad);
                 string text = enemy.IsSeated()
-                    ? VehicleContactLine.Format(squad.number, where)
+                    ? VehicleContactLine.Format(callsign, where)
                     : squad.IsTakingFire()
-                        ? FireContactLine.Format(squad.number, where)
-                        : ContactLine.Format(squad.number, where);
+                        ? FireContactLine.Format(callsign, where)
+                        : ContactLine.Format(callsign, where);
                 Queue(squad, text, Urgency.Contact, true, false);
             }
         }
@@ -360,9 +470,10 @@ namespace MissionGunner
                 if (squad != null)
                 {
                     OwnerReported[point] = Time.time;
+                    string callsign = Callsigns.Of(squad);
                     Queue(squad,
-                        taken ? SecureLine.Format(squad.number, point.shortName)
-                              : LostLine.Format(squad.number, point.shortName),
+                        taken ? SecureLine.Format(callsign, point.shortName)
+                              : LostLine.Format(callsign, point.shortName),
                         Urgency.Objective, lost, false);
                 }
             }
@@ -397,8 +508,8 @@ namespace MissionGunner
             OrderKey[squad] = key;
             OrderReported[squad] = Time.time;
             Queue(squad, order.type == Order.OrderType.Attack
-                ? AttackMove.Format(squad.number, target.shortName)
-                : DefendMove.Format(squad.number, target.shortName), Urgency.Movement, false, false);
+                ? AttackMove.Format(Callsigns.Of(squad), target.shortName)
+                : DefendMove.Format(Callsigns.Of(squad), target.shortName), Urgency.Movement, false, false);
         }
 
         /// <summary>
@@ -413,8 +524,8 @@ namespace MissionGunner
             }
 
             string side = fromLeft ? "left" : "right";
-            Queue(pinned, PinnedLine.Format(pinned.number, Where(enemy, pinned)), Urgency.Contact, true, false);
-            Queue(helper, FlankAnswer.Format(helper.number, side), Urgency.Contact, false, false);
+            Queue(pinned, PinnedLine.Format(Callsigns.Of(pinned), Where(enemy, pinned)), Urgency.Contact, true, false);
+            Queue(helper, FlankAnswer.Format(Callsigns.Of(helper), side), Urgency.Contact, false, false);
         }
 
         // ------------------------------------------------------------------ the player asks for help
@@ -444,14 +555,14 @@ namespace MissionGunner
             Vector3 mark = hit.point;
             float distance = Vector3.Distance(player.Position(), mark);
             int bearing = Mathf.RoundToInt(Compass.BearingOf(player.Position(), mark)) % 360;
-            Lltb.PlayerChat(SupportCall.Format(fps.playerSquad.number, bearing,
+            Lltb.PlayerChat(SupportCall.Format(Callsigns.Of(fps.playerSquad), bearing,
                                                Mathf.RoundToInt(distance / 10f) * 10));
 
             bool fromLeft;
             var helper = Tactics.SendSupport(fps.playerSquad, mark, Range.Value, out fromLeft, InPlatoon);
             if (helper != null)
             {
-                Queue(helper, SupportAnswer.Format(helper.number, fromLeft ? "left" : "right"),
+                Queue(helper, SupportAnswer.Format(Callsigns.Of(helper), fromLeft ? "left" : "right"),
                       Urgency.Contact, false, true);
             }
             else
@@ -459,7 +570,7 @@ namespace MissionGunner
                 var busy = NearestPlatoonSquad(player.Position(), Range.Value);
                 if (busy != null)
                 {
-                    Queue(busy, SupportRefused.Format(busy.number), Urgency.Contact, false, true);
+                    Queue(busy, SupportRefused.Format(Callsigns.Of(busy)), Urgency.Contact, false, true);
                 }
                 else
                 {
@@ -470,7 +581,7 @@ namespace MissionGunner
             if (Diagnostic.Value)
             {
                 MissionGunnerPlugin.Log.LogInfo("platoon: support requested at " + mark + ", " +
-                                                (helper != null ? "squad " + helper.number + " answers" : "nobody free"));
+                                                (helper != null ? Callsigns.Of(helper) + " answers" : "nobody free"));
             }
 
             Transmit();
