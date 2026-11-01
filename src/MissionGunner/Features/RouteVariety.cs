@@ -35,6 +35,7 @@ namespace MissionGunner
         {
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.RouteVariety); }
         }
+
         internal static ConfigEntry<float> BowDistance;
         internal static ConfigEntry<float> SideBias;
         internal static ConfigEntry<float> WaypointSpacing;

@@ -27,6 +27,7 @@ namespace MissionGunner
         {
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.Compass); }
         }
+
         internal static ConfigEntry<float> StripWidth;
 
         private static Actor _target;

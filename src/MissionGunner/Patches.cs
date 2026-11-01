@@ -133,6 +133,26 @@ namespace MissionGunner
             }
         }
 
+        // FpsActorController.Deafen: a blast or heavy vehicle hit muffles the mix for 5 s.
+        [HarmonyPatch(typeof(FpsActorController), "Deafen")]
+        private static class DeafenPatch
+        {
+            private static void Postfix(FpsActorController __instance)
+            {
+                EarPro.ShortenDeafness(__instance);
+            }
+        }
+
+        // FpsActorController.Undeafen: the mix fades back over 8 s.
+        [HarmonyPatch(typeof(FpsActorController), "Undeafen")]
+        private static class UndeafenPatch
+        {
+            private static bool Prefix()
+            {
+                return EarPro.Undeafen();
+            }
+        }
+
         // AiActorController.Goto(GotoRequest, bool): the single funnel every path request goes
         // through. Throttling here stops per-frame repath loops without touching the callers.
         [HarmonyPatch]

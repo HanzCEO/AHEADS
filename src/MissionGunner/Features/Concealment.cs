@@ -43,6 +43,7 @@ namespace MissionGunner
         {
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.Concealment); }
         }
+
         internal static ConfigEntry<bool> RequiresCoverage;
         internal static ConfigEntry<VehicleCover> VehicleMode;
         internal static ConfigEntry<float> MemorySeconds;

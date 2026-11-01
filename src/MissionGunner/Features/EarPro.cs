@@ -1,0 +1,310 @@
+using System;
+using BepInEx.Configuration;
+using UnityEngine;
+
+namespace MissionGunner
+{
+    /// <summary>
+    /// Feature 9: ear pro. The player wears electronic hearing protection modelled on the US Army's
+    /// TCAPS (Tactical Communication and Protective System): sealed earpieces whose outside
+    /// microphones play the world back through a level-dependent amplifier.
+    ///
+    ///   * Hear-through. With the ears sealed, everything outside is heard through the microphones,
+    ///     band-limited the way earpiece microphones and speakers are (<see cref="LowCut"/> to
+    ///     <see cref="HighCut"/>). Both ears are processed with one linked gain, so direction is kept.
+    ///   * Situational awareness. Quiet sounds - footsteps, movement, distant voices - are raised by
+    ///     up to <see cref="AmbientGain"/>. Near silence is not raised, so there is no hiss pumping up
+    ///     between sounds.
+    ///   * Impulse protection. Anything louder than <see cref="OutputLimit"/> is held to it: the gain
+    ///     clamps within a fraction of a millisecond of a shot or blast and recovers over
+    ///     <see cref="Recovery"/>. Gunfire becomes a flat crack instead of a wall, and the quiet
+    ///     sounds come back a moment after each shot, the way real level-dependent ear pro "pumps".
+    ///   * Radio straight to the ear. Squad radio (feature 7) plays in the earpiece, not through the
+    ///     microphones, so it stays clear over gunfire.
+    ///   * No ringing ears. A blast still knocks the player about, but the game's deafened mix after
+    ///     it lasts <see cref="DeafSeconds"/> instead of 5 s and fades back in 2 s instead of 8.
+    ///
+    /// The processing is an <see cref="MonoBehaviour.OnAudioFilterRead"/> filter on whichever
+    /// <see cref="AudioListener"/> is live, so it works on the game's whole mix after its own mixer.
+    /// It runs while the player is alive; the deploy screen and spectating are heard unprocessed.
+    /// </summary>
+    internal static class EarPro
+    {
+        internal static ConfigEntry<bool> Enabled;
+
+        /// <summary>Enabled, and the "AHEADS: Ear Pro" mutator is ticked for this match.</summary>
+        internal static bool On
+        {
+            get { return Enabled.Value && Mutators.Active(Mutators.Feature.EarPro); }
+        }
+
+        internal static ConfigEntry<float> AmbientGain;
+        internal static ConfigEntry<float> OutputLimit;
+        internal static ConfigEntry<float> Recovery;
+        internal static ConfigEntry<bool> RadioInEar;
+        internal static ConfigEntry<float> DeafSeconds;
+
+        // Earpiece microphone and speaker bandwidth.
+        internal const float LowCut = 150f;
+        internal const float HighCut = 7000f;
+
+        private static AudioListener _listener;
+        private static float _nextFind;
+
+        /// <summary>Whether the earpieces are in: the feature is on and the player is alive.</summary>
+        internal static bool Worn
+        {
+            get { return On && LocalPlayer.actor != null && !LocalPlayer.actor.dead; }
+        }
+
+        /// <summary>Every frame, from <see cref="HudRunner.Update"/>: keeps the filter on the live listener.</summary>
+        internal static void Tick()
+        {
+            bool worn = Worn;
+            if (_listener == null || !_listener.isActiveAndEnabled)
+            {
+                if (!worn || Time.realtimeSinceStartup < _nextFind)
+                {
+                    return;
+                }
+
+                // The player's camera, a vehicle camera and the spectator camera each carry their own.
+                _nextFind = Time.realtimeSinceStartup + 0.5f;
+                _listener = null;
+                var listeners = UnityEngine.Object.FindObjectsOfType<AudioListener>();
+                for (int i = 0; i < listeners.Length; i++)
+                {
+                    if (listeners[i].isActiveAndEnabled)
+                    {
+                        _listener = listeners[i];
+                        break;
+                    }
+                }
+
+                if (_listener == null)
+                {
+                    return;
+                }
+            }
+
+            var filter = _listener.GetComponent<EarProFilter>();
+            if (filter == null)
+            {
+                if (!worn)
+                {
+                    return;
+                }
+
+                filter = _listener.gameObject.AddComponent<EarProFilter>();
+            }
+
+            filter.Configure(worn, AudioSettings.outputSampleRate, AmbientGain.Value, OutputLimit.Value, Recovery.Value);
+        }
+
+        /// <summary>Squad radio goes to the earpiece speaker, past the hear-through processing.</summary>
+        internal static bool RadioBypasses
+        {
+            get { return Worn && RadioInEar.Value; }
+        }
+
+        /// <summary>FpsActorController.Deafen postfix: the deafened mix lifts sooner.</summary>
+        internal static void ShortenDeafness(FpsActorController fps)
+        {
+            if (!Worn || fps == null)
+            {
+                return;
+            }
+
+            fps.CancelInvoke("Undeafen");
+            fps.Invoke("Undeafen", DeafSeconds.Value);
+        }
+
+        /// <summary>FpsActorController.Undeafen prefix: fades back in 2 s instead of 8; false skips vanilla.</summary>
+        internal static bool Undeafen()
+        {
+            if (!Worn || GameManager.gameOver)
+            {
+                return true;
+            }
+
+            AudioManager.TransitionToDefaultPlayerMix(2f);
+            return false;
+        }
+
+        internal static void Reset()
+        {
+            _listener = null;
+            _nextFind = 0f;
+        }
+    }
+
+    /// <summary>
+    /// The hear-through processing on the audio thread. Settings arrive from the main thread through
+    /// <see cref="Configure"/>; the filter fades between processed and plain sound over 50 ms when
+    /// the earpieces go in or come out, so there is no click.
+    /// </summary>
+    internal sealed class EarProFilter : MonoBehaviour
+    {
+        // The level detector: near-instant on a transient, a short hold before it lets go.
+        private const float DetectorAttackMs = 0.05f;
+        private const float DetectorReleaseMs = 30f;
+
+        // Below Floor nothing is raised; full ambient gain from Floor + Knee up.
+        private const float FloorDb = -66f;
+        private const float KneeDb = 12f;
+
+        private volatile bool _worn;
+        private volatile int _rate = 48000;
+        private volatile float _ambientDb = 9f;
+        private volatile float _limitDb = -24f;
+        private volatile float _recoveryMs = 150f;
+
+        private float _mix;
+        private float _envelope;
+        private float _gain = 1f;
+        // Real level-dependent ear pro clamps in under a millisecond; a 1 ms look-ahead lets this
+        // clamp before the edge of the shot instead of after it.
+        private const int LookaheadMs = 1;
+
+        private float[] _delay = new float[0];
+        private int _delayAt;
+        private Biquad[] _low = new Biquad[0];
+        private Biquad[] _high = new Biquad[0];
+        private int _filterRate;
+        private int _filterChannels;
+
+        internal void Configure(bool worn, int rate, float ambientDb, float limitDb, float recoveryMs)
+        {
+            _worn = worn;
+            _rate = rate;
+            _ambientDb = ambientDb;
+            _limitDb = limitDb;
+            _recoveryMs = recoveryMs;
+        }
+
+        private void OnAudioFilterRead(float[] data, int channels)
+        {
+            if (!_worn && _mix <= 0f)
+            {
+                return;
+            }
+
+            int rate = _rate;
+            if (rate != _filterRate || channels != _filterChannels)
+            {
+                _filterRate = rate;
+                _filterChannels = channels;
+                _low = new Biquad[channels];
+                _high = new Biquad[channels];
+                _delay = new float[Math.Max(1, rate * LookaheadMs / 1000) * channels];
+                _delayAt = 0;
+                for (int c = 0; c < channels; c++)
+                {
+                    _high[c] = Biquad.HighPass(rate, EarPro.LowCut);
+                    _low[c] = Biquad.LowPass(rate, EarPro.HighCut);
+                }
+            }
+
+            float detectorAttack = Coefficient(DetectorAttackMs, rate);
+            float detectorRelease = Coefficient(DetectorReleaseMs, rate);
+            float gainAttack = Coefficient(0.3f, rate);
+            float gainRelease = Coefficient(Mathf.Max(10f, _recoveryMs), rate);
+            float mixStep = 1f / (0.05f * rate);
+            float ambientDb = _ambientDb;
+            float limitDb = _limitDb;
+            bool worn = _worn;
+
+            for (int i = 0; i + channels <= data.Length; i += channels)
+            {
+                // One level for both ears, so a sound keeps its side.
+                float peak = 0f;
+                for (int c = 0; c < channels; c++)
+                {
+                    float a = Math.Abs(data[i + c]);
+                    if (a > peak)
+                    {
+                        peak = a;
+                    }
+                }
+
+                _envelope = peak > _envelope
+                    ? peak + (_envelope - peak) * detectorAttack
+                    : peak + (_envelope - peak) * detectorRelease;
+
+                float levelDb = 20f * (float)Math.Log10(_envelope + 1e-9f);
+                float raise = ambientDb * Mathf.Clamp01((levelDb - FloorDb) / KneeDb);
+                float targetDb = Math.Min(raise, limitDb - levelDb);
+                float target = (float)Math.Pow(10.0, targetDb / 20.0);
+
+                // Clamps fast, recovers slowly: the pumping after each shot.
+                _gain = target < _gain
+                    ? target + (_gain - target) * gainAttack
+                    : target + (_gain - target) * gainRelease;
+
+                _mix = worn ? Math.Min(1f, _mix + mixStep) : Math.Max(0f, _mix - mixStep);
+
+                // The sound plays LookaheadMs late, so the gain is already down when a shot arrives.
+                for (int c = 0; c < channels; c++)
+                {
+                    float dry = _delay[_delayAt + c];
+                    _delay[_delayAt + c] = data[i + c];
+                    float wet = _low[c].Process(_high[c].Process(dry)) * _gain;
+                    data[i + c] = dry + (wet - dry) * _mix;
+                }
+
+                _delayAt += channels;
+                if (_delayAt >= _delay.Length)
+                {
+                    _delayAt = 0;
+                }
+            }
+        }
+
+        private static float Coefficient(float ms, int rate)
+        {
+            return (float)Math.Exp(-1000.0 / (ms * rate));
+        }
+
+        /// <summary>A second-order Butterworth section (RBJ cookbook).</summary>
+        private struct Biquad
+        {
+            private float _b0, _b1, _b2, _a1, _a2, _z1, _z2;
+
+            internal static Biquad LowPass(int rate, float frequency)
+            {
+                return Make(rate, frequency, false);
+            }
+
+            internal static Biquad HighPass(int rate, float frequency)
+            {
+                return Make(rate, frequency, true);
+            }
+
+            private static Biquad Make(int rate, float frequency, bool high)
+            {
+                double w = 2.0 * Math.PI * Math.Min(frequency, rate * 0.45) / rate;
+                double cos = Math.Cos(w);
+                double alpha = Math.Sin(w) / (2.0 * 0.7071);
+                double a0 = 1.0 + alpha;
+                double b1 = high ? -(1.0 + cos) : 1.0 - cos;
+                double b0 = high ? (1.0 + cos) / 2.0 : (1.0 - cos) / 2.0;
+                return new Biquad
+                {
+                    _b0 = (float)(b0 / a0),
+                    _b1 = (float)(b1 / a0),
+                    _b2 = (float)(b0 / a0),
+                    _a1 = (float)(-2.0 * cos / a0),
+                    _a2 = (float)((1.0 - alpha) / a0)
+                };
+            }
+
+            internal float Process(float x)
+            {
+                float y = _b0 * x + _z1;
+                _z1 = _b1 * x - _a1 * y + _z2;
+                _z2 = _b2 * x - _a2 * y;
+                return y;
+            }
+        }
+    }
+}

@@ -32,6 +32,7 @@ namespace MissionGunner
         {
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.Brotherhood); }
         }
+
         internal static ConfigEntry<int> SquadSize;
         internal static ConfigEntry<float> MaxWait;
         internal static ConfigEntry<float> RadioGap;

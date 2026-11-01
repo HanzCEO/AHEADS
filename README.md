@@ -19,6 +19,7 @@ off until you tick them, and the game saves them with the rest of the setup, lik
 | `AHEADS: Long Live The Brotherhood` | 7 - fire team, spawn hold, squad radio |
 | `AHEADS: Squad Voices` | 7 - squad voices (needs Long Live The Brotherhood) |
 | `AHEADS: Squad Tactics` | 8 - squad and team tactics |
+| `AHEADS: Ear Pro` | 9 - electronic hearing protection |
 
 The mutators are switches and nothing more; each feature's settings stay in
 `BepInEx\config\local.missiongunner.cfg`. The one exception is Squad Voices, whose settings button
@@ -509,6 +510,46 @@ Under `[Squad tactics]`:
 | `Commander awareness` | `true` | Order priorities follow what the team has seen. |
 | `Log diagnostics` | `false` | Log flanking moves and lost points. |
 
+## Feature 9 - ear pro
+
+The player wears electronic hearing protection, modelled on the US Army's TCAPS (Tactical
+Communication and Protective System). TCAPS earpieces seal the ear and play the outside world back
+through microphones and a level-dependent amplifier: quiet sounds are raised, loud ones are held to
+a safe level (about 82 dB) within a fraction of a millisecond, and the radio plays in the ear.
+
+In game:
+- **Hear-through.** Everything outside is heard through the earpieces: 150 Hz - 7 kHz, the
+  bandwidth of earpiece microphones and speakers, so explosions lose their lowest rumble. Both ears
+  share one gain, so a sound keeps its direction.
+- **Situational awareness.** Quiet sounds - footsteps, movement, distant voices - come up by up to
+  `Hear-through gain` (9 dB). Near silence is left alone, so nothing hisses between sounds.
+- **Impulse protection.** Nothing plays louder than `Output limit` (-18 dB below full scale). A 1 ms
+  look-ahead lets the gain clamp before a shot's edge arrives. Gunfire becomes a flat crack instead
+  of a wall. The quiet sounds return over `Recovery` (150 ms) after each shot, the "pumping" of
+  real level-dependent ear pro.
+- **Radio in the ear.** Squad radio (feature 7) plays in the earpiece, past the hear-through, and
+  stays clear over gunfire. Squadmates talking in person are heard through the microphones, raised
+  like any quiet sound.
+- **No ringing ears.** A blast or a heavy hit on your vehicle still knocks you about. But the
+  game's deafened mix holds for 1 s instead of 5, then fades back over 2 s instead of 8.
+
+The processing is a filter on the live `AudioListener`, so it acts on the game's whole mix after
+its own mixer, music included. It runs while you are alive; the deploy screen and
+spectating are heard as vanilla. Putting the earpieces in or taking them out crossfades over 50 ms.
+
+### Settings
+
+Under `[Ear pro]`:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | `true` | Master switch. |
+| `Hear-through gain (dB)` | `9` | How much quiet sounds are raised; the earpieces' volume knob. 0 to 18. |
+| `Output limit (dB)` | `-18` | The loudest the earpieces play, below full scale. Lower clamps gunfire harder. |
+| `Recovery (ms)` | `150` | How long quiet sounds take to come back after a shot. |
+| `Squad radio in the ear` | `true` | Squad radio plays in the earpiece, past the hear-through. |
+| `Deafness after a blast (seconds)` | `1` | How long the deafened mix holds; vanilla is 5. |
+
 ## Layout
 
 ```
@@ -537,6 +578,7 @@ src\MissionGunner\
       Lltb.Voice.cs                   squad voices: voice per bot, in person or radio playback
       VoiceClient.cs                  starts the voice server and talks to it
     Tactics.cs                      feature 8
+    EarPro.cs                       feature 9 - the hear-through filter on the audio listener
   MissionGunner.cfg.example         default config template
 build.ps1                           builds every .cs under src\MissionGunner and deploys
 ```

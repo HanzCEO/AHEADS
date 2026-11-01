@@ -42,6 +42,7 @@ namespace MissionGunner
         {
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.Tactics); }
         }
+
         internal static ConfigEntry<bool> CoverWhenEngaged;
         internal static ConfigEntry<bool> KeepSquadTogether;
         internal static ConfigEntry<bool> WatchContact;

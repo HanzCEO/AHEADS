@@ -36,6 +36,7 @@ namespace MissionGunner
         {
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.RagdollStance); }
         }
+
         internal static ConfigEntry<float> HoldSeconds;
         internal static ConfigEntry<bool> Diagnostic;
 

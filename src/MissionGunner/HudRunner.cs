@@ -35,6 +35,7 @@ namespace MissionGunner
         {
             Tactics.Tick();
             Lltb.Tick();
+            EarPro.Tick();
             Lltb.SyncVoice();
             Lltb.UpdateVoice();
         }

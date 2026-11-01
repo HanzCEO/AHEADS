@@ -348,6 +348,7 @@ namespace MissionGunner
             if (radio)
             {
                 source.spatialBlend = 0f;
+                source.bypassListenerEffects = EarPro.RadioBypasses;
             }
             else
             {

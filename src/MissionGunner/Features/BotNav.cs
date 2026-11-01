@@ -38,6 +38,7 @@ namespace MissionGunner
         {
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.BotNavigation); }
         }
+
         internal static ConfigEntry<float> PathCooldown;
         internal static ConfigEntry<float> RepathDeadzone;
         internal static ConfigEntry<float> FailedPathBackoff;

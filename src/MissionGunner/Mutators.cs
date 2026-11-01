@@ -41,7 +41,8 @@ namespace MissionGunner
             Compass,
             Brotherhood,
             Voices,
-            Tactics
+            Tactics,
+            EarPro
         }
 
         private static readonly string[] Names =
@@ -54,7 +55,8 @@ namespace MissionGunner
             "AHEADS: Compass",
             "AHEADS: Long Live The Brotherhood",
             "AHEADS: Squad Voices",
-            "AHEADS: Squad Tactics"
+            "AHEADS: Squad Tactics",
+            "AHEADS: Ear Pro"
         };
 
         private static readonly string[] Descriptions =
@@ -68,7 +70,9 @@ namespace MissionGunner
             "You spawn with a full fire team that forms up, takes roles from your loadout and calls out threats.",
             "Your squadmates speak their callouts out loud. Needs Long Live The Brotherhood.",
             "Both teams take cover under fire, keep squads together, watch the contact, flank for each other " +
-                "and send squads where the enemy has been seen."
+                "and send squads where the enemy has been seen.",
+            "You wear electronic hearing protection like the US Army's TCAPS: quiet sounds are raised, " +
+                "gunfire and blasts are clamped, squad radio plays in your ear and blasts no longer deafen you for long."
         };
 
         private static readonly Color32[] Accents =
@@ -81,7 +85,8 @@ namespace MissionGunner
             new Color32(160, 144, 88, 255),
             new Color32(150, 60, 50, 255),
             new Color32(120, 80, 140, 255),
-            new Color32(176, 96, 48, 255)
+            new Color32(176, 96, 48, 255),
+            new Color32(64, 120, 120, 255)
         };
 
         private const string DeviceField = "device";
