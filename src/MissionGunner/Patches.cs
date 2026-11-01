@@ -171,6 +171,12 @@ namespace MissionGunner
             {
                 BotNav.ClampChaseRequest(__instance, ref request.destination);
 
+                if (Suppression.HoldsAdvance(__instance, request.destination, isMovementOverride))
+                {
+                    __result = false;
+                    return false;
+                }
+
                 if (BotNav.ShouldAllowPathRequest(__instance, request.destination, isMovementOverride))
                 {
                     BotNav.SetPendingDestination(__instance, request.destination);
@@ -282,6 +288,7 @@ namespace MissionGunner
                 BotNav.OnSpawn(__instance);
                 RouteVariety.OnSpawn(__instance);
                 RagdollStance.OnSpawn(__instance.actor);
+                Suppression.OnSpawn(__instance);
             }
         }
 
@@ -422,6 +429,40 @@ namespace MissionGunner
             private static void Postfix(Actor __instance, DamageInfo info)
             {
                 Lltb.OnActorDamaged(__instance, info);
+            }
+        }
+
+        // Projectile.Update: one frame of a round's flight, so the mod knows where the fire is going
+        // and whether a round passed close to the player. GrenadeProjectile overrides Update, so a
+        // grenade's slow arc is not counted as small-arms fire - it is felt as a blast instead.
+        [HarmonyPatch(typeof(Projectile), "Update")]
+        private static class ProjectileUpdatePatch
+        {
+            private static void Prefix(Projectile __instance, out Vector3 __state)
+            {
+                __state = Suppression.On && __instance != null ? __instance.transform.position : Vector3.zero;
+            }
+
+            private static void Postfix(Projectile __instance, Vector3 __state)
+            {
+                if (!Suppression.On || __instance == null)
+                {
+                    return;
+                }
+
+                Suppression.OnProjectileMoved(__instance, __state, __instance.transform.position);
+            }
+        }
+
+        // ActorManager.Explode(ExplosionInfo, bool): the single funnel every blast goes through,
+        // grenades, rockets and vehicle explosions alike. The prefix runs before the blast's damage,
+        // so the still that is burned in is the frame the blast landed on.
+        [HarmonyPatch(typeof(ActorManager), "Explode", new Type[] { typeof(ExplosionInfo), typeof(bool) })]
+        private static class ExplodePatch
+        {
+            private static void Prefix(ExplosionInfo info)
+            {
+                Suppression.OnExplosion(info);
             }
         }
     }

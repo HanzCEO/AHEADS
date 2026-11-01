@@ -418,6 +418,47 @@ namespace MissionGunner
                 "Platoon coordination", "Log diagnostics", false,
                 "Logs every platoon transmission and support call.");
 
+            Suppression.Enabled = Config.Bind(
+                "Suppression", "Enabled", true,
+                "Master switch. Rounds passing close to you darken the edges of the screen, a nearby " +
+                "blast flashes the screen white and leaves a smeared afterimage of the moment it " +
+                "landed, and bots are reluctant to advance into ground that is under fire. Hearing is " +
+                "left to the game's own deafened mix. The feel settings are on the AHEADS: Suppression " +
+                "mutator.");
+
+            Suppression.NearMissRadius = Config.Bind(
+                "Suppression", "Near-miss radius (metres)", 5f,
+                new ConfigDescription(
+                    "An enemy round passing this close to you darkens the screen edges, more the " +
+                    "closer it went. 0 turns the player's vignette off.",
+                    new AcceptableValueRange<float>(0f, 20f)));
+
+            Suppression.ConcussionRadius = Config.Bind(
+                "Suppression", "Concussion radius (metres)", 20f,
+                new ConfigDescription(
+                    "A blast this close flashes the screen and leaves a smeared afterimage of the " +
+                    "moment it landed. It fades with distance, and a wall between you and the blast " +
+                    "takes most of it.",
+                    new AcceptableValueRange<float>(1f, 100f)));
+
+            Suppression.BotRadius = Config.Bind(
+                "Suppression", "Bot fire-zone radius (metres)", 8f,
+                new ConfigDescription(
+                    "A bot will not start an advance to a spot this close to where enemy rounds have " +
+                    "been passing. 0 turns it off.",
+                    new AcceptableValueRange<float>(0f, 40f)));
+
+            Suppression.BotHold = Config.Bind(
+                "Suppression", "Bot reluctance (seconds)", 2.5f,
+                new ConfigDescription(
+                    "How long a bot waits for the fire to lift before it goes anyway. 0 makes bots " +
+                    "ignore fire altogether.",
+                    new AcceptableValueRange<float>(0f, 15f)));
+
+            Suppression.Diagnostic = Config.Bind(
+                "Suppression", "Log diagnostics", false,
+                "Logs concussions and every advance a bot holds off.");
+
             Logger.LogInfo("Mission Gunner loaded.");
 
             // PatchAll(Type) only scans that type's nested types, and it silently found none of this
@@ -476,6 +517,7 @@ namespace MissionGunner
             RagdollStance.Reset();
             EarPro.Reset();
             Platoon.Reset();
+            Suppression.Reset();
 
             // Terrain/MapMagic sets its own values while the level builds, so re-apply once it settles.
             TerrainApplier.RequestReapply();

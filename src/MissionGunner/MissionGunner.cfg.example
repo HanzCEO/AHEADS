@@ -389,3 +389,45 @@ Call for support = N
 # Setting type: Boolean
 # Default value: false
 Log diagnostics = false
+[Suppression]
+
+## Master switch. Rounds passing close to you darken the edges of the screen, a nearby blast
+## flashes the screen white and leaves a smeared afterimage of the moment it landed, and bots are
+## reluctant to advance into ground that is under fire. Hearing is left to the game's own deafened
+## mix. The feel settings are on the AHEADS: Suppression mutator.
+# Setting type: Boolean
+# Default value: true
+Enabled = true
+
+## An enemy round passing this close to you darkens the screen edges, more the closer it went. 0
+## turns the player's vignette off.
+# Setting type: Single
+# Default value: 5
+# Acceptable value range: From 0 to 20
+Near-miss radius (metres) = 5
+
+## A blast this close flashes the screen and leaves a smeared afterimage of the moment it landed. It
+## fades with distance, and a wall between you and the blast takes most of it.
+# Setting type: Single
+# Default value: 20
+# Acceptable value range: From 1 to 100
+Concussion radius (metres) = 20
+
+## A bot will not start an advance to a spot this close to where enemy rounds have been passing. 0
+## turns it off.
+# Setting type: Single
+# Default value: 8
+# Acceptable value range: From 0 to 40
+Bot fire-zone radius (metres) = 8
+
+## How long a bot waits for the fire to lift before it goes anyway. 0 makes bots ignore fire
+## altogether.
+# Setting type: Single
+# Default value: 2.5
+# Acceptable value range: From 0 to 15
+Bot reluctance (seconds) = 2.5
+
+## Logs concussions and every advance a bot holds off.
+# Setting type: Boolean
+# Default value: false
+Log diagnostics = false

@@ -21,14 +21,16 @@ off until you tick them, and the game saves them with the rest of the setup, lik
 | `AHEADS: Squad Tactics` | 8 - squad and team tactics |
 | `AHEADS: Ear Pro` | 9 - electronic hearing protection |
 | `AHEADS: Platoon Coordination` | 10 - the platoon net (needs Long Live The Brotherhood) |
+| `AHEADS: Suppression` | 11 - near misses, concussion, bots that will not walk into fire |
 
 Most mutators are switches and nothing more; those features' settings stay in
-`BepInEx\config\local.missiongunner.cfg`. Two have a settings button. Ear Pro's holds all of its
-settings (feature 9). Squad Voices' picks the ear for each comms net (see Squad voices) and where
-the voice server runs: every GPU this machine has, as GPU A, GPU B, GPU C... with its name, in the
-order Windows lists them, then the CPU. It starts on the GPU with the most dedicated
-memory. The list is made afresh each time the game starts. A feature's `Enabled` (or `Full
-vegetation render`) entry in the config is still a master switch: off, its mutator does nothing.
+`BepInEx\config\local.missiongunner.cfg`. Three have a settings button. Ear Pro's holds all of its
+settings (feature 9). Suppression's holds its feel settings (feature 11). Squad Voices' picks the ear
+for each comms net (see Squad voices) and where the voice server runs: every GPU this machine has, as
+GPU A, GPU B, GPU C... with its name, in the order Windows lists them, then the CPU. It starts on the
+GPU with the most dedicated memory. The list is made afresh each time the game starts. A feature's
+`Enabled` (or `Full vegetation render`) entry in the config is still a master switch: off, its
+mutator does nothing.
 
 The game only knows mutators from content mods, so the plugin adds these to its list
 (`Mutators.cs`) whenever the game finishes loading content.
@@ -634,6 +636,73 @@ Under `[Platoon coordination]`:
 | `Call for support` | `N` | Calls in the spot under your crosshair. |
 | `Log diagnostics` | `false` | Logs every transmission, support call and platoon change. |
 
+## Feature 11 - suppression
+
+Ravenfield treats being shot at as almost nothing. A round that passes a metre from your head plays a
+flyby sound and is otherwise invisible, and a nearby blast only deafens you: everything quieter for
+five seconds, then eight seconds fading back, with nothing on screen at all. This feature makes both
+readable, for you and for the bots.
+
+**Near misses.** Every round in flight is tracked for the frame it is in, from where it was to where it
+is now. One that passes within `Near-miss radius` of you (5 m by default) darkens the edges of the
+screen, more the closer it went, and the dark bleeds away over about a second. A burst that keeps
+coming keeps it up, so a near miss you never saw still tells you which way to move. The dark is a
+vignette drawn by the mod, not the game's damage flash: it is screen-shaped, clear in the middle, and
+only ever at the edges, so you can still shoot through it.
+
+**Concussion.** A blast inside `Concussion radius` (20 m) concusses you:
+
+- **Flash.** A white flash that fades in a third of a second.
+- **Burn-in.** The frame the blast landed on is captured, shrunk to a small still, then laid back over
+  the world as accumulated motion blur: 24 copies of it, each offset a little further along one slowly
+  turning line and scaled a little further out from the centre, with a bell weighting. The offsets
+  overlap almost completely, so they build into one continuous smear rather than separate ghosts - the
+  frame lags behind a world that keeps moving underneath it, and pulls outward as you come round. About
+  30% of the world shows through at full strength, so it reads as a still laid over a live world. The
+  smear is at its longest right after the blast and pulls in as the world comes back, over
+  `Afterimage` seconds.
+- **Dark edges.** A vignette that fades with the concussion, on top of the burn-in.
+- **Shake.** The camera is knocked about.
+- **Falling off.** The strength falls off with distance, and a wall between you and the blast takes most
+  of it - you still feel it, but through a wall it is a shove, not a concussion.
+
+Hearing is left to the game: a blast still deafens through `FpsActorController.Deafen` and the game's
+own deafened mix, unchanged by this feature. `AHEADS: Ear Pro` (feature 9) still shortens that.
+
+**Reluctance.** Bots get the same information. Every round in flight leaves a short ray along the
+direction it is going - 30 m ahead of it, at most once every 0.2 s per round, kept for 2.5 s - so the
+mod knows which ground is being swept right now. A bot that is told to advance to a spot within
+`Bot fire-zone radius` (8 m) of one of those rays holds where it is, and only goes when the fire lifts
+or after `Bot reluctance` seconds (2.5), whichever comes first. It is a delay, not a refusal: a squad
+pinned by fire is held up, then pushes through. Cover moves, player move orders and scripted paths are
+never held, and a bot that is already in the beaten zone is left alone - the point is not to walk into
+it in the first place.
+
+Only enemy fire counts, for you and for the bots: a squad is not held up by its own tracers. Grenades
+are not treated as small-arms fire at all; `GrenadeProjectile` overrides `Update`, so its slow arc is
+never a ray, and it is felt as a blast instead.
+
+### Settings
+
+On the `AHEADS: Suppression` mutator's settings button, saved with the match setup:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `Near-miss vignette` | `0.55` | How dark the screen edges go at full suppression. 0 turns the vignette off. |
+| `Concussion strength` | `0.7` | How hard a blast right on top of you hits. 0 turns the concussion off. |
+| `Afterimage (s)` | `4` | How long the flash and the burnt-in afterimage take to clear. 0.5 to 8. |
+
+Under `[Suppression]`:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | `true` | Master switch. |
+| `Near-miss radius (metres)` | `5` | How close an enemy round must pass to darken the edges. |
+| `Concussion radius (metres)` | `20` | How close a blast must land to concuss you. |
+| `Bot fire-zone radius (metres)` | `8` | How close a bot's destination must be to ground under fire. |
+| `Bot reluctance (seconds)` | `2.5` | How long a bot waits for the fire to lift. 0 makes bots ignore fire. |
+| `Log diagnostics` | `false` | Logs concussions and every advance a bot holds off. |
+
 ## Layout
 
 ```
@@ -666,6 +735,7 @@ src\MissionGunner\
     Tactics.cs                      feature 8
     EarPro.cs                       feature 9 - the hear-through filter on the audio listener
     Platoon.cs                      feature 10 - the platoon net and calls for support
+    Suppression.cs                  feature 11 - near misses, concussion, and bots that avoid fire
   MissionGunner.cfg.example         default config template
 build.ps1                           builds every .cs under src\MissionGunner and deploys
 ```
@@ -803,3 +873,41 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 - `Squad.AddMember` is prefixed to enforce the fire-team size. `Squad` constructors call
   `AddMember`, but during the player's solo-squad construction `FpsActorController.playerSquad`
   still points at the previous squad, so the prefix correctly treats it as a different squad.
+- Suppression hangs off `Projectile.Update`, which is `virtual`: `GrenadeProjectile` overrides it, so
+  a grenade never reaches the base method and never leaves a bullet ray. That is deliberate - a
+  grenade's slow arc is a blast, not small-arms fire. Do not move the hook to `UpdatePosition` or
+  `Travel`, which the grenade does not override either but which the projectile calls more than once
+  per frame.
+- The `Projectile.Update` prefix passes the round's position to its postfix with a Harmony `__state`
+  parameter. Prefix and postfix on one method are always paired, so a single value is enough; do not
+  put it in a static field, because a nested or re-entrant `Update` would overwrite it.
+- `ActorManager.Explode(ExplosionInfo, bool)` is prefixed, not postfixed, on purpose. The blast's
+  damage runs inside `Explode`, and the damage calls `FpsActorController.Deafen`, which ear pro
+  shortens. Starting the visual concussion in the prefix means the still that gets burned in is the
+  frame the blast landed on, not one after the damage had already changed the screen.
+- The suppression vignette is the mod's own IMGUI texture, not `DamageUI.ShowVignette`. The game's
+  version restarts a `TimedAction` on every call, so calling it once per near miss would pin the
+  action's ratio at 0 and show nothing at all. The texture is 256x256 and stretched to the window,
+  so the vignette follows the screen's aspect instead of being a circle.
+- The concussion burn-in captures the frame in a coroutine after `WaitForEndOfFrame`, which is the
+  only point where a screenshot is of a finished frame. The overlay is suppressed for exactly that
+  one frame (`_suppressFrame`) or the still would come back with its own flash painted into it.
+- A second blast while a burn-in is showing deepens the one that is there; it does not take a fresh
+  still. A fresh one would be a photograph of the burn-in. The still is released when it has faded,
+  so the next blast captures again.
+- The burn-in is accumulated motion blur, not a ghost: many heavily overlapping copies of the still,
+  offset along one line and scaled about the centre. Few copies read as distinct ghosts, which is
+  what "not enough motion blur" looks like. Every copy is scaled up by `1 + 2 * smear / min(width,
+  height)` so that even the furthest-offset one still reaches past every edge of the screen; without
+  that, copies smaller than the screen show their edges once they are offset.
+- The copies are scaled about the screen centre, not grown in place. Growing a rect by the same
+  number of pixels in width and height changes its aspect ratio and stretches the still visibly.
+- Concussion audio was tried and removed: a muffled filter plus a noise ring on the audio listener
+  replaced the game's deafened mix, and it did not sound like a real blast injury. The game's own
+  `Deafen` is left alone now, and this feature is visual only. Do not re-add an audio filter without
+  the same objection being answered.
+- The bot side is a hold on the `Goto` prefix, not a change to the bot's velocity. Bots re-request
+  the same destination several times a frame, so the beaten-zone answer is cached per bot for 0.25 s;
+  walking all 1024 rays on every request would be the expensive part of the feature. The hold is also
+  keyed on the bot, not the destination, so a squad cannot be held forever by feeding it a new hot
+  destination each time.

@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using UnityEngine;
 
 namespace MissionGunner
@@ -31,12 +32,29 @@ namespace MissionGunner
             _instance = null;
         }
 
+        /// <summary>
+        /// Runs a coroutine on the persistent HUD object, for work that has to wait for the end of
+        /// the frame (<see cref="Suppression.CaptureImprint"/>). False when there is no object to run
+        /// it on.
+        /// </summary>
+        internal static bool RunCoroutine(IEnumerator routine)
+        {
+            if (_instance == null || routine == null)
+            {
+                return false;
+            }
+
+            _instance.StartCoroutine(routine);
+            return true;
+        }
+
         private void Update()
         {
             Tactics.Tick();
             Lltb.Tick();
             Platoon.Tick();
             EarPro.Tick();
+            Suppression.Tick();
             Lltb.SyncVoice();
             Lltb.UpdateVoice();
         }
@@ -45,6 +63,7 @@ namespace MissionGunner
         {
             Compass.Draw();
             Lltb.Draw();
+            Suppression.Draw();
         }
     }
 }

@@ -24,7 +24,9 @@ namespace MissionGunner
     /// mutator. The prefab the game spawns for an active mutator is an empty, inactive object; the
     /// features read <see cref="Active"/> instead.
     ///
-    /// Ear Pro carries its own settings (<see cref="EarPro"/>). Squad voices has three: which ear the
+    /// Ear Pro carries its own settings (<see cref="EarPro"/>), and so does Suppression
+    /// (<see cref="Suppression"/>): the vignette, the concussion and how long it lasts. Squad voices
+    /// has three: which ear the
     /// squad net and the platoon net each play in (<see cref="CommsEar"/>), and where the voice
     /// server runs. The device dropdown lists
     /// every GPU this machine has, as GPU A, GPU B, GPU C... in the order Windows (DXGI) lists them,
@@ -45,7 +47,8 @@ namespace MissionGunner
             Voices,
             Tactics,
             EarPro,
-            Platoon
+            Platoon,
+            Suppression
         }
 
         private static readonly string[] Names =
@@ -60,7 +63,8 @@ namespace MissionGunner
             "AHEADS: Squad Voices",
             "AHEADS: Squad Tactics",
             "AHEADS: Ear Pro",
-            "AHEADS: Platoon Coordination"
+            "AHEADS: Platoon Coordination",
+            "AHEADS: Suppression"
         };
 
         private static readonly string[] Descriptions =
@@ -79,7 +83,10 @@ namespace MissionGunner
                 "gunfire and blasts are clamped, squad radio plays in your ear and blasts no longer deafen you for long.",
             "The 2 to 4 squads around you form a platoon: their leaders report contacts, objectives and " +
                 "moves on the platoon net, ask each other for support, and answer when you call for it. " +
-                "Needs Long Live The Brotherhood."
+                "Needs Long Live The Brotherhood.",
+            "Rounds passing close darken the edges of your screen, a nearby blast flashes white and " +
+                "leaves a smeared afterimage of the moment it landed, and bots are reluctant to advance " +
+                "into ground that is under fire."
         };
 
         private static readonly Color32[] Accents =
@@ -94,7 +101,8 @@ namespace MissionGunner
             new Color32(120, 80, 140, 255),
             new Color32(176, 96, 48, 255),
             new Color32(64, 120, 120, 255),
-            new Color32(110, 120, 60, 255)
+            new Color32(110, 120, 60, 255),
+            new Color32(104, 100, 92, 255)
         };
 
         private const string DeviceField = "device";
@@ -384,6 +392,14 @@ namespace MissionGunner
                     orderPriority = 3,
                     value = EarPro.DefaultRadioInEar
                 }
+            };
+
+            var suppression = _entries[(int)Feature.Suppression].configuration;
+            suppression.ranges = new[]
+            {
+                Slider(Suppression.VignetteId, "Near-miss vignette", 0, Suppression.DefaultVignette, 0f, 1f, false),
+                Slider(Suppression.ConcussionId, "Concussion strength", 1, Suppression.DefaultConcussion, 0f, 1f, false),
+                Slider(Suppression.ConcussionSecondsId, "Afterimage (s)", 2, Suppression.DefaultConcussionSeconds, 0.5f, 8f, false)
             };
         }
 
