@@ -823,6 +823,17 @@ coming keeps it up, so a near miss you never saw still tells you which way to mo
 vignette drawn by the mod, not the game's damage flash: it is screen-shaped, clear in the middle, and
 only ever at the edges, so you can still shoot through it.
 
+Both near misses and blasts also move the picture itself, through two effects in the game's own
+post-processing stack rather than anything laid over the top of it:
+
+- **Chromatic aberration.** The colour channels come apart towards the edges of the screen, so the
+  further from the centre you look the wider the fringing. A round cracking past your head takes it a
+  little over half of the way; a blast takes it all the way. It is the one part of being shot at that
+  cannot be faked with a quad, because it moves pixels rather than covering them.
+- **Saturation.** A blast drains the colour out of the world while the concussion clears, stopping
+  just short of grey so the picture never loses its shape. Fire coming your way lifts the colour
+  slightly instead, which is the small amount of adrenaline that makes the picture read as *now*.
+
 **Concussion.** A blast concusses you, if it is close enough and big enough to:
 
 - **Flash.** A white flash that fades in a third of a second.
@@ -862,6 +873,36 @@ Only enemy fire counts, for you and for the bots: a squad is not held up by its 
 are not treated as small-arms fire at all; `GrenadeProjectile` overrides `Update`, so its slow arc is
 never a ray, and it is felt as a blast instead.
 
+### The picture itself
+
+The vignette, the flash and the burn-in are IMGUI, like the rest of the mod's overlays. The aberration
+and the saturation shift are not, because they are not something on top of the image - they are a
+change to the image. Both go through the game's own rendering stack instead, which it already ships:
+the Post Processing Stack v2. Its volume renders `PostProcessingManager.ingameProfile`, the same
+profile the level's colour grading is written into, and the stack re-reads that profile every frame.
+
+So the effect is real post-processing on the GPU, in the single uber-shader pass the game already runs.
+Chromatic aberration and colour grading are keywords in that same pass, so the cost is a couple of
+texture samples, not a full-screen copy.
+
+The profile belongs to the game, so this borrows it rather than owning it. It reads the level's own
+saturation when it first takes over, writes only the two parameters it needs - the aberration's
+intensity and a saturation shift on top of the level's - and puts the original values back the moment
+suppression returns to nothing, the feature is switched off, or the level changes. Without that, the
+last firefight would leave the world grey for the rest of the match.
+
+The aberration is enabled by adding the effect to the profile at run time
+(`PostProcessProfile.AddSettings`). The layer re-reads the profile's settings list at the end of every
+render, so it starts working on the next frame. It is left there afterwards with an intensity of zero,
+where it costs nothing: the renderer asks `IsEnabledAndSupported`, which answers false for a zero
+intensity, so the shader keyword is never turned on. The layer also pre-creates a render bundle for
+every effect type that carries a `[PostProcess]` attribute, so an effect added this late has one
+waiting for it.
+
+Colour grading is a graphics option in Ravenfield. With it switched off the stack drops the whole
+effect and the saturation shift has nowhere to go; the aberration still works. The mod says so once in
+the log rather than looking broken.
+
 ### Settings
 
 On the `AHEADS: Suppression` mutator's settings button, saved with the match setup:
@@ -869,6 +910,8 @@ On the `AHEADS: Suppression` mutator's settings button, saved with the match set
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `Near-miss vignette` | `0.55` | How dark the screen edges go at full suppression. 0 turns the vignette off. |
+| `Chromatic aberration` | `0.85` | How far the colour channels come apart at full suppression. 0 turns it off. |
+| `Saturation shift` | `0.85` | How far a blast drains the colour, and a near miss lifts it. 0 turns both off. |
 | `Concussion strength` | `0.7` | How hard a blast right on top of you hits. 0 turns the concussion off. |
 | `Afterimage (s)` | `4` | How long the flash and the burnt-in afterimage take to clear. 0.5 to 8. |
 
@@ -1130,6 +1173,7 @@ src\MissionGunner\
     EarPro.cs                       feature 9 - the hear-through filter on the audio listener
     Platoon.cs                      feature 10 - the platoon net and calls for support
     Suppression.cs                  feature 11 - near misses, concussion, and bots that avoid fire
+    Suppression.PostFx.cs           feature 11 - chromatic aberration and saturation, via the game's stack
     Visor.cs                        feature 12 - spotting and fire team markers
     PlayerView.cs                   the local player's camera, and whether he is spectating
     Milsim.cs                       feature 13 - bounding, walk-not-sprint, corners and spacing
@@ -1430,6 +1474,26 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   in the middle of a firefight.
 - One mesh per material is rebuilt each frame and its vertex arrays are reused across frames. Several
   blasts at once with fresh arrays per draw call was megabytes of garbage a second.
+- The suppression post-effects borrow the game's own `ingameProfile` and must give it back. The level's
+  colour grading is written into that same profile (`PostProcessingManager.ApplyLevelGrading`), so a
+  saturation shift that is not restored leaves the world grey until the next level load. The original
+  value and its `overrideState` are captured the first time the effect takes the profile over and put
+  back whenever suppression returns to nothing.
+- `PostProcessVolume.profile` is not a plain getter. It creates and caches a *clone* of `sharedProfile`
+  when the game has not assigned one, so merely asking for it can change which profile renders. Read
+  the private `m_InternalProfile` field, which is what the renderer's `profileRef` actually uses, and
+  fall back to `sharedProfile`.
+- `PostProcessProfile.AddSettings` throws `InvalidOperationException("Effect already exists in the
+  stack")` rather than returning the existing one. Always `TryGetSettings` first.
+- Adding an effect to the profile at run time does work, and for a reason worth knowing: the layer
+  builds its render list from every effect type that carries a `[PostProcess]` attribute, filtering on
+  the effect's event and not on whether it is active, so a late addition is already in the list. What
+  decides at render time is `IsEnabledAndSupported`, which for chromatic aberration is
+  `enabled && intensity > 0`. A zero-intensity effect therefore costs nothing, which is why it is left
+  in the profile instead of being removed and re-added on every firefight.
+- `ParameterOverride<T>`'s implicit conversion returns `value` and ignores `overrideState`, but volume
+  blending only copies parameters whose `overrideState` is true. Writing `.value` alone changes nothing
+  on screen; use `.Override(v)`, which sets both.
 - `FirstSeenCleanup` runs before the marker lists are cleared, not after. Pruning against a list that
   had just been emptied dropped every marker's timestamp every two seconds, so every bracket blinked
   out and faded back in on a two-second cycle.

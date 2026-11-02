@@ -33,9 +33,11 @@ namespace MissionGunner
     ///     point is not to walk into it.
     ///
     /// The vignette, the flash and the burn-in are IMGUI, like the rest of the mod's overlays, so they
-    /// need no camera, prefab or shader.
+    /// need no camera, prefab or shader. The two effects that cannot be faked with a quad - chromatic
+    /// aberration and a saturation shift - go through the game's own post-processing stack instead
+    /// (see <c>Suppression.PostFx.cs</c>).
     /// </summary>
-    internal static class Suppression
+    internal static partial class Suppression
     {
         internal static ConfigEntry<bool> Enabled;
 
@@ -188,6 +190,8 @@ namespace MissionGunner
                 UnityEngine.Object.Destroy(_imprint);
                 _imprint = null;
             }
+
+            ReleasePostFx();
         }
 
         /// <summary>Every frame, from <see cref="HudRunner.Update"/>: decays the effects.</summary>
@@ -202,6 +206,7 @@ namespace MissionGunner
                 _concussion = 0f;
                 _flash = 0f;
                 BotFire.Clear();
+                ReleasePostFx();
                 return;
             }
 
@@ -209,6 +214,7 @@ namespace MissionGunner
             _flash = Mathf.Max(0f, _flash - dt / FlashSeconds);
 
             UpdateConcussion(now);
+            UpdatePostFx();
             UpdateBots(now, dt);
 
             // The still has faded out: release it, so the next blast takes a fresh one.

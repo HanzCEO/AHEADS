@@ -48,7 +48,8 @@ namespace MissionGunner
     /// Full Vegetation Render carries every draw distance (<see cref="Vegetation"/>): grass, the
     /// full-detail radius, the vegetation and tree cut-offs, the terrain-tree LOD knobs and the
     /// diagnostics switch. Ear Pro carries its own settings (<see cref="EarPro"/>), and so does
-    /// Suppression (<see cref="Suppression"/>): the vignette, the concussion and how long it lasts.
+    /// Suppression (<see cref="Suppression"/>): the vignette, the chromatic aberration and saturation
+    /// shift of the picture, the concussion and how long it lasts.
     /// The Harp Visor carries two (<see cref="Visor"/>): marker size and spotting range. Bot
     /// Navigation carries three (<see cref="Milsim"/>): bound length, corner check and squad spacing.
     /// Squad Voices carries three: which ear the squad net and the platoon net each play in
@@ -163,9 +164,10 @@ namespace MissionGunner
             "You wear electronic hearing protection like the US Army's TCAPS: quiet sounds are raised, " +
                 "gunfire and blasts are clamped, squad radio plays in your ear and blasts no longer " +
                 "deafen you for long.",
-            "Rounds passing close darken the edges of your screen, a nearby blast flashes white and " +
-                "leaves a smeared afterimage of the moment it landed, and bots are reluctant to advance " +
-                "into ground that is under fire.",
+            "Rounds passing close darken the edges of your screen and pull the colours apart, a nearby " +
+                "blast flashes white, drains the colour out of the world and leaves a smeared " +
+                "afterimage of the moment it landed, and bots are reluctant to advance into ground " +
+                "that is under fire.",
             "You spawn with a full fire team that forms up, takes roles from your loadout and calls out " +
                 "threats, both teams fight as squads, and the squads around you form a platoon that " +
                 "talks on the net. Squad voices needs the fire team.",
@@ -573,8 +575,10 @@ namespace MissionGunner
 
                 case Feature.Suppression:
                     ranges.Add(Slider(Suppression.VignetteId, "Near-miss vignette", order, Suppression.DefaultVignette, 0f, 1f, false));
-                    ranges.Add(Slider(Suppression.ConcussionId, "Concussion strength", order + 1, Suppression.DefaultConcussion, 0f, 1f, false));
-                    ranges.Add(Slider(Suppression.ConcussionSecondsId, "Afterimage (s)", order + 2, Suppression.DefaultConcussionSeconds, 0.5f, 8f, false));
+                    ranges.Add(Slider(Suppression.AberrationId, "Chromatic aberration", order + 1, Suppression.DefaultAberration, 0f, 1f, false));
+                    ranges.Add(Slider(Suppression.SaturationId, "Saturation shift", order + 2, Suppression.DefaultSaturation, 0f, 1f, false));
+                    ranges.Add(Slider(Suppression.ConcussionId, "Concussion strength", order + 3, Suppression.DefaultConcussion, 0f, 1f, false));
+                    ranges.Add(Slider(Suppression.ConcussionSecondsId, "Afterimage (s)", order + 4, Suppression.DefaultConcussionSeconds, 0.5f, 8f, false));
                     break;
 
                 // Movement doctrine is part of Bot Navigation: BotDirector resolves the navigation
