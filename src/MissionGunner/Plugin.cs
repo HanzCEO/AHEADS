@@ -501,6 +501,13 @@ namespace MissionGunner
                 "Milsim movement", "Log diagnostics", false,
                 "Logs bots bounding and bots checking corners.");
 
+            NerveSystem.Enabled = Config.Bind(
+                "Nerve system", "Enabled", true,
+                "Master switch. What the player feels rather than what the bots do. It starts with " +
+                "dying: being killed closes the edges of the screen in to black instead of cutting " +
+                "the view away, and the black lifts after a moment - or holds until the next spawn. " +
+                "The look settings are on the AHEADS: Nerve System mutator.");
+
             Logger.LogInfo("Mission Gunner loaded.");
 
             // PatchAll(Type) only scans that type's nested types, and it silently found none of this
@@ -564,6 +571,7 @@ namespace MissionGunner
             Suppression.Reset();
             Visor.Reset();
             Milsim.Reset();
+            NerveSystem.Reset();
             BotDirector.Reset();
 
             // Squad callsigns are handed out per squad object; the squads belong to the old level.

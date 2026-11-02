@@ -9,7 +9,7 @@ mutators you want when you set up a match; a feature runs only in a match its mu
 and only while its own box on that mutator is still on. They are off until you tick them, and the
 game saves them with the rest of the setup, like any mutator.
 
-There are six mutators. Features that are one way of playing share one of them:
+There are seven mutators. Features that are one way of playing share one of them:
 
 | Mutator | Groups on its settings button |
 | --- | --- |
@@ -19,6 +19,7 @@ There are six mutators. Features that are one way of playing share one of them:
 | `AHEADS: Ear Pro` | 9 - electronic hearing protection |
 | `AHEADS: Suppression` | 11 - near misses, concussion, bots that will not walk into fire |
 | `AHEADS: The Brotherhood` | 7 - fire team, squad radio and squad voices, 8 - squad and team tactics, 10 - the platoon net |
+| `AHEADS: Nerve System` | 14 - what the player feels; it starts with dying |
 
 Ticking a mutator does not switch its features on by itself. Each feature has its own tick box on
 the mutator's settings button, under a header naming it, and every box starts on: tick `AHEADS: Bot
@@ -34,7 +35,9 @@ Navigation's holds the movement doctrine's bound length, corner check and spacin
 Long Live The Brotherhood's holds the fire team size. Squad Voices' picks the ear for each comms net
 (see Squad voices) and where the voice server runs: every GPU this machine has, as GPU A, GPU B,
 GPU C... with its name, in the order Windows lists them, then the CPU. It starts on the GPU with the
-most dedicated memory, and the list is made afresh each time the game starts. A feature's `Enabled`
+most dedicated memory, and the list is made afresh each time the game starts. Nerve System stands on
+its own because it is not about the bots (feature 14): it holds the blackout length and whether the
+black holds until you respawn. A feature's `Enabled`
 (or `Full vegetation render`) entry in the config is still a master switch: off, its box on the
 mutator does nothing.
 
@@ -988,13 +991,58 @@ Under `[Milsim movement]`:
 | `Walk inside (metres)` | `120` | A bot stops sprinting inside this range of a seen target. 0 turns it off. |
 | `Log diagnostics` | `false` | Logs bots bounding and bots checking corners. |
 
+## Feature 14 - nerve system
+
+Everything about what the player feels rather than what the game tells them. It starts with dying.
+
+Vanilla kills you the way a scoreboard does: the view stays exactly where it was, the HUD canvas
+switches itself off, and a moment later you are somewhere else. There is no weight to it. With this
+feature the world closes in instead: the edges of the screen darken first, the clear centre shrinks
+until only what is straight ahead is left, and then that goes too. The closing takes about a second,
+fast at first and then steady, the black sits there for a moment, and then the view opens again. If
+you would rather not watch the death camera at all, `Stay black until you respawn` holds it until you
+are back in the world - Ravenfield waits at least six seconds before respawning the player, so that is
+a long black by design.
+
+Two things make it work:
+
+- **It is drawn while the HUD is off.** `IngameUI.ShowUI` answers false while the player is dead, so
+  the game's own canvas is disabled at the exact moment this has to draw. The overlay is IMGUI and
+  independent of that canvas - the same reason the visor is not gated on `IngameUI.IsVisible()` - and
+  it is skipped while paused, so the pause menu is never covered.
+- **Death is polled, not hooked.** `LocalPlayer.actor.dead` is set inside `Actor.Die` before anything
+  else happens, and a dead actor is never cleared from `LocalPlayer` (only the next spawn replaces
+  it), so watching the field cannot miss a death or mistake a respawn for one. A hook would have to
+  name one overload of `Actor.Die`; the poll sees every way into it.
+
+The blackout is a shrinking ring plus a flat black that finishes it, so the fade always ends truly
+black rather than at a very dark edge. The ring is a 72x72 texture rebuilt for each frame of a fade
+and stretched to the window: cheap enough to do without a shader, and smooth once bilinear filtering
+takes it to full screen.
+
+### Settings
+
+On the `AHEADS: Nerve System` mutator's settings button:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | on | The feature's box on the mutator. |
+| `Blackout (s)` | `1` | How long the view takes to close in to black. 0.2 to 3. |
+| `Stay black until you respawn` | off | Off lifts the black after a moment, leaving the death camera visible while you wait to respawn. On holds it until you are back in the world. |
+
+Under `[Nerve system]` in the config:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | `true` | Master switch. |
+
 ## Layout
 
 ```
 src\MissionGunner\
   Plugin.cs                         entry point: config binding, Harmony, scene hooks, feature 1
   Patches.cs                        every Harmony patch, each forwarding to its feature
-  Mutators.cs                       the six AHEADS mutators, their groups, and the voice device list
+  Mutators.cs                       the seven AHEADS mutators, their groups, and the voice device list
   HudRunner.cs                      per-frame driver for the overlays
   HudStyle.cs                       shared Ravenfield-style look: game font, outlines, team colours
   Phrases.cs                        several wordings of one radio line, never the same twice in a row
@@ -1025,6 +1073,7 @@ src\MissionGunner\
     Visor.cs                        feature 12 - spotting and fire team markers
     PlayerView.cs                   the local player's camera, and whether he is spectating
     Milsim.cs                       feature 13 - bounding, walk-not-sprint, corners and spacing
+    NerveSystem.cs                  feature 14 - the death blackout, and what the player feels
     BotDirector.cs                  the arbiter: one decision per bot, for every movement seam
   MissionGunner.cfg.example         default config template
 build.ps1                           builds every .cs under src\MissionGunner and deploys
@@ -1291,6 +1340,14 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 - The visor does not check `IngameUI.IsVisible()`. That is the game's own HUD canvas, which is
   switched off while dead, during the victory animation and when the HUD is hidden with `End`. The
   visor is worn, not part of the HUD, so it follows the player instead of the canvas.
+- The death blackout (feature 14) has to ignore that canvas for the opposite reason: `IngameUI.ShowUI`
+  is `playerUIEnabled && !player.dead && !playingVictoryAnimation`, so the canvas is off for the whole
+  of the one moment the blackout exists for. It checks `GameManager.IsPaused()` instead, which keeps it
+  off the pause menu without tying it to a canvas that is already hidden.
+- The blackout polls `LocalPlayer.actor.dead` rather than patching `Actor.Die`. `Die` is private and
+  there is more than one way a player ends up on the death path (`Actor.Damage`, a scripted kill, the
+  game over sequence); `dead` is set at the top of `Die`, and `LocalPlayer.actor` is only ever
+  replaced when the next controller is created, so the poll sees every death and no respawn as one.
 - `FirstSeenCleanup` runs before the marker lists are cleared, not after. Pruning against a list that
   had just been emptied dropped every marker's timestamp every two seconds, so every bracket blinked
   out and faded back in on a two-second cycle.
@@ -1336,7 +1393,7 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   movement had one, and it was wrong: it is a set of policies the director resolves in the same pass
   as the navigation smoothing, so two switches controlled one behaviour and either could be ticked
   without the other. It is on the `Bot Navigation` box now, which the navigation work shares.
-- Features are grouped into six picker entries (`Mutators.Toggles`), not one per feature, because the
+- Features are grouped into seven picker entries (`Mutators.Toggles`), not one per feature, because the
   picker is a choice of how to play rather than a menu of fourteen switches. Each feature keeps its
   own tick box on the entry's settings button (`MutatorConfiguration.bools`), under a header naming
   it (`MutatorConfiguration.labels`, which the game renders as a full-width row and skips when it

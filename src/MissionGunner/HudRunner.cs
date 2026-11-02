@@ -59,6 +59,7 @@ namespace MissionGunner
             EarPro.Tick,
             Suppression.Tick,
             Visor.Tick,
+            NerveSystem.Tick,
             Lltb.SyncVoice,
             Lltb.UpdateVoice
         };
@@ -68,7 +69,8 @@ namespace MissionGunner
             Visor.Draw,
             Compass.Draw,
             Lltb.Draw,
-            Suppression.Draw
+            Suppression.Draw,
+            NerveSystem.Draw
         };
 
         private static readonly Dictionary<string, bool> Logged = new Dictionary<string, bool>();
