@@ -54,7 +54,9 @@ namespace MissionGunner
             }
         }
 
-        // LodDisable.Update: the MapMagic root that disables tree LODGroups by distance.
+        // LodDisable.Update: the MapMagic root that disables tree LODGroups by distance. The
+        // culler replaces that behaviour, and a disabled LODGroup draws all its levels at once,
+        // so the component is switched off rather than given a distance.
         [HarmonyPatch(typeof(LodDisable), "Update")]
         private static class LodDisableUpdatePatch
         {
@@ -65,8 +67,6 @@ namespace MissionGunner
                     return;
                 }
 
-                MissionGunnerPlugin.ConfigureLodDisable(__instance);
-                MissionGunnerPlugin.SweepLodGroupsThrottled();
                 MissionGunnerPlugin.ConfigureLodDisable(__instance);
             }
         }
@@ -118,18 +118,16 @@ namespace MissionGunner
             }
         }
 
-        // TransformPool.SetTransforms: vegetation spawned later, e.g. by streaming.
-        [HarmonyPatch(typeof(TransformPool), "SetTransforms")]
+        // TransformPool.SetTransformsCoroutine: MapMagic's object output fills a pool through this
+        // method directly (not through the SetTransforms wrapper), so this is where vegetation
+        // that streams in later announces the pool it lands in. The culler watches the pool's
+        // children instead of searching the scene for them.
+        [HarmonyPatch(typeof(TransformPool), "SetTransformsCoroutine")]
         private static class TransformPoolSetTransformsPatch
         {
-            private static void Postfix()
+            private static void Postfix(TransformPool __instance)
             {
-                if (!MissionGunnerPlugin.FullVegetationOn)
-                {
-                    return;
-                }
-
-                MissionGunnerPlugin.SweepLodGroupsThrottled();
+                VegetationCuller.WatchPool(__instance);
             }
         }
 
@@ -451,6 +449,19 @@ namespace MissionGunner
             private static void Postfix(Squad __instance)
             {
                 Lltb.OnSquadExitVehicle(__instance);
+            }
+        }
+
+        // Vehicle.KickOutSquad: FpsActorController.StartSeated takes the player's squad over the
+        // vehicle it is sitting in on every seat entry, a seat change included, and that kicks the
+        // claiming squad out. When the claim is the player's own AI-led fire team, the team bails out
+        // of its own vehicle ("Everybody out!") and PlayerOrderEnterVehicle sends it straight back.
+        [HarmonyPatch(typeof(Vehicle), "KickOutSquad")]
+        private static class VehicleKickOutSquadPatch
+        {
+            private static bool Prefix(Vehicle __instance, bool allowKickingPlayerSquad)
+            {
+                return Lltb.AllowKickOutSquad(__instance, allowKickingPlayerSquad);
             }
         }
 

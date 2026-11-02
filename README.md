@@ -4,42 +4,46 @@ A BepInEx mod for Ravenfield.
 
 ## Turning features on: the AHEADS mutators
 
-Every feature is a mutator in the game's own mutator list, under the mod "AHEADS". Tick the ones you
-want when you set up a match; a feature runs only in a match its mutator is ticked for. They are
-off until you tick them, and the game saves them with the rest of the setup, like any mutator.
+Every feature is switched on from the game's own mutator list, under the mod "AHEADS". Tick the
+mutators you want when you set up a match; a feature runs only in a match its mutator is ticked for,
+and only while its own box on that mutator is still on. They are off until you tick them, and the
+game saves them with the rest of the setup, like any mutator.
 
-| Mutator | Feature |
+There are six mutators. Features that are one way of playing share one of them:
+
+| Mutator | Groups on its settings button |
 | --- | --- |
 | `AHEADS: Full Vegetation Render` | 1 - full vegetation render |
-| `AHEADS: Concealment` | 2 - foliage and vehicle concealment |
-| `AHEADS: Bot Navigation` | 3 - bot navigation stabiliser and milsim movement |
-| `AHEADS: Bot Route Variety` | 4 - varied bot routes |
-| `AHEADS: Ragdoll Stance` | 5 - crouch/prone survives a ragdoll |
-| `AHEADS: Compass` | 6 - compass |
-| `AHEADS: Long Live The Brotherhood` | 7 - fire team, spawn hold, squad radio |
-| `AHEADS: Squad Voices` | 7 - squad voices (needs Long Live The Brotherhood) |
-| `AHEADS: Squad Tactics` | 8 - squad and team tactics |
+| `AHEADS: Vision Pro` | 6 - compass, 12 - Harp Visor |
+| `AHEADS: Bot Mechanics` | 2 - concealment, 3 - bot navigation and milsim movement, 4 - bot route variety, 5 - ragdoll stance |
 | `AHEADS: Ear Pro` | 9 - electronic hearing protection |
-| `AHEADS: Platoon Coordination` | 10 - the platoon net (needs Long Live The Brotherhood) |
 | `AHEADS: Suppression` | 11 - near misses, concussion, bots that will not walk into fire |
-| `AHEADS: Harp Visor` | 12 - spotting markers and fire team markers |
+| `AHEADS: The Brotherhood` | 7 - fire team, squad radio and squad voices, 8 - squad and team tactics, 10 - the platoon net |
 
-Most mutators are switches and nothing more; those features' settings stay in
-`BepInEx\config\local.missiongunner.cfg`. Six have a settings button. Ear Pro's holds all of its
-settings (feature 9). Suppression's holds its feel settings (feature 11). The Harp Visor's holds its
-marker size and spotting range (feature 12). Bot Navigation's holds the movement doctrine's bound
-length, corner check and spacing (feature 13). Long Live The Brotherhood's holds the fire team size.
-Squad Voices' picks the ear
-for each comms net (see Squad voices) and where the voice server runs: every GPU this machine has, as
-GPU A, GPU B, GPU C... with its name, in the order Windows lists them, then the CPU. It starts on the
-GPU with the most dedicated memory. The list is made afresh each time the game starts. A feature's
-`Enabled` (or `Full vegetation render`) entry in the config is still a master switch: off, its
+Ticking a mutator does not switch its features on by itself. Each feature has its own tick box on
+the mutator's settings button, under a header naming it, and every box starts on: tick `AHEADS: Bot
+Mechanics` and all four bot features run, and switch `Bot Route Variety` off there and the other
+three keep running. That is the difference from unticking a mutator - the feature's settings
+survive, so a later match with it on again has your sliders and dropdowns back.
+
+Ear Pro's group holds all of its settings (feature 9), and Suppression's holds its feel settings
+(feature 11). Full Vegetation Render holds every draw distance (feature 1) - grass, the full-detail
+radius, the vegetation and tree cut-offs, the two terrain-tree LOD knobs - and its diagnostics
+switch. The Harp Visor's group holds its marker size and spotting range (feature 12), Bot
+Navigation's holds the movement doctrine's bound length, corner check and spacing (feature 13), and
+Long Live The Brotherhood's holds the fire team size. Squad Voices' picks the ear for each comms net
+(see Squad voices) and where the voice server runs: every GPU this machine has, as GPU A, GPU B,
+GPU C... with its name, in the order Windows lists them, then the CPU. It starts on the GPU with the
+most dedicated memory, and the list is made afresh each time the game starts. A feature's `Enabled`
+(or `Full vegetation render`) entry in the config is still a master switch: off, its box on the
 mutator does nothing.
 
 The game only knows mutators from content mods, so the plugin adds these to its list
-(`Mutators.cs`) whenever the game finishes loading content.
+(`Mutators.cs`) whenever the game finishes loading content. The game renders a mutator's
+`labels` as header rows, which is the grouping, and skips them when it saves the setup; a saved
+mutator is matched by **name**, so renaming one drops it from setups saved before the rename.
 
-## Feature 1 - full vegetation render (no LODs)
+## Feature 1 - full vegetation render, culled by distance
 
 Ravenfield fades vegetation out very aggressively, and it does so the same way on every machine
 regardless of your graphics settings:
@@ -51,9 +55,10 @@ regardless of your graphics settings:
 | `MapMagic.Chunk.SetSettings` | Feeds MapMagic's own `treeDistance` / `treeBillboardStart` into each terrain chunk. |
 | Unity terrain tree pipeline | Swaps trees for impostor billboards past `treeBillboardDistance`. |
 
-This mod patches all of those so trees and ground cover keep their full-resolution look at range.
+This mod patches all of those, and then owns the distance question itself: full detail where it is
+actually seen, cheaper levels of detail further out, and nothing at all past the draw distance.
 
-### How LODs are actually removed
+### How vegetation is actually drawn
 
 The important finding: **the trees on these maps are ordinary GameObjects with `LODGroup`
 components, not Unity terrain trees.** The terrain in this game reports `treeInstanceCount = 0` and
@@ -68,30 +73,52 @@ Two Unity behaviours matter, and both caught us out:
 2. But `enabled = false` also stops the group **culling** the other levels, so all LOD meshes draw at
    once and appear stacked on top of each other.
 
-The working combination is therefore `ForceLOD(0)` **with the group left enabled**: the object is
-pinned to its highest detail mesh and the remaining levels are culled normally.
+Pinning every object to `ForceLOD(0)` with the group left enabled gives the no-LOD look, but it also
+means the whole level draws at full resolution forever: that is the frame cost these maps show. So
+`VegetationCuller` keeps each object in one of three distance bands around the camera, with 10%
+hysteresis so nothing on a boundary flips every frame:
 
-`MapMagicDemo.LodDisable` still disables groups past `maxDist`, which would re-break this, so its
-distance is pushed out of reach (`maxDist = 1e6`). A scene-wide sweep re-applies `ForceLOD(0)` a few
-times after load because vegetation streams in over several seconds.
+| Band | What happens | Why |
+| --- | --- | --- |
+| **Full** | `ForceLOD(0)` and enabled, inside `Full detail distance` | the no-LOD look, where it is actually seen |
+| **LOD** | `ForceLOD(-1)`, normal Unity switching, out to `Vegetation distance` | the far half of the map draws its cheap meshes instead of its full mesh |
+| **Culled** | every level's renderers switched off | nothing is submitted for it at all; `enabled = false` alone would draw every level |
+
+`MapMagicDemo.LodDisable` is stopped outright (`StopAllCoroutines`, its pass disabled and its
+distance pushed out of reach), because its own `enabled = false` culling is exactly the behaviour
+above that made LOD groups need `ForceLOD` in the first place.
+
+The culler learns about the vegetation once, then grows its list from MapMagic's own object pools as
+they fill, with a 10 s scene check as a safety net. The per-frame work is one distance comparison per
+object against a cached position: no `FindObjectsOfType`, no `Transform` access and no renderer
+access on the hot path, and each object is only touched when it crosses into another band.
+
+The concealment cover boxes (feature 2) come from the same cached bounds, so they are measured once
+per object instead of on every sweep, and they are looked up on a 32 m grid instead of tested one by
+one for every bot sight check.
 
 ### Settings
 
-Written to `BepInEx\config\local.missiongunner.cfg` on first run.
+All of them are on the `AHEADS: Full Vegetation Render` mutator's settings button, saved with the
+match setup, so the draw distances can be tuned per map and per match without editing a file. The
+config file
+keeps the feature's master switch, `[Vegetation] Full vegetation render`, which must be on as well.
 
-| Key | Default | Meaning |
+| Setting | Default | Meaning |
 | --- | --- | --- |
-| `Full vegetation render` | `true` | Master switch. |
-| `Grass distance` | `3000` | Grass/detail draw distance in metres. |
-| `Vegetation distance` | `20000` | Spawned bush/rock/foliage render distance. |
-| `Tree distance` | `20000` | Tree draw distance, and the distance at which billboards would start. |
-| `Keep tree LOD groups` | `false` | Off = no LODs (forced LOD0 everywhere). On = normal distance-based LOD switching, cheaper. |
-| `LOD bias multiplier` | `100` | Only affects terrain trees, which these maps do not use. |
-| `Max full LOD count` | `200000` | Same - terrain trees only. |
-| `Log diagnostics` | `true` | Logs terrain tree counts and how many LODGroups were swept. |
+| `Enabled` | on | The feature's box on the mutator. |
+| `Grass distance (m)` | `3000` | Grass/detail draw distance in metres. Ravenfield's own vegetation draw distance option is ignored. 100 to 20000. |
+| `Full detail distance (m)` | `1000` | How close vegetation keeps its highest-detail mesh. Beyond it, its own cheaper LOD levels take over. 50 to 20000. |
+| `Vegetation distance (m)` | `20000` | Spawned bush/rock/foliage draw distance. Past it objects are culled entirely. 100 to 20000. |
+| `Tree distance (m)` | `20000` | Tree draw distance, and the distance at which billboards would start. 100 to 20000. |
+| `LOD bias multiplier` | `100` | Only affects terrain trees, which these maps do not use. 1 to 1000. |
+| `Max full LOD count` | `200000` | Same - terrain trees only. 150 to 2000000. |
+| `Log diagnostics` | on | Logs terrain tree counts, and once a minute how the vegetation is split across the three bands. |
 
-Because the values are configurable rather than hard-coded, "full render" is the default but the
-performance cost stays under your control.
+Because the values are configurable rather than hard-coded, the full-detail radius and the hard
+cut-off stay under your control. A config file from an older version keeps its
+`Grass distance` / `Vegetation distance` / `Full detail distance` / `Tree distance` keys and the whole
+`[Trees]` section; nothing reads them any more, and the panel's values are what apply.
 
 ## Feature 2 - foliage and vehicle concealment
 
@@ -390,6 +417,9 @@ where it was. Now the fire team rides together or walks together:
 - After 45 s without the player the leader gives the vehicle up (`Forget the Jeep, we move on
   foot!`) and does not take it again for a minute.
 - If the player gets out of the team's vehicle, the team gets out too.
+- Changing seats in the team's vehicle does not make the team get out and back in. The game's
+  take-over path runs on every seat entry - a seat change is one - and kicks the squad that claimed
+  the vehicle out of it, which is the fire team itself when it has no player leader.
 - The fire team is never split by a vehicle. When the game would split it, the team dismounts instead.
 
 A callout is phrased the way a soldier would say it, and each kind of callout has several wordings,
@@ -452,9 +482,10 @@ The chat box clears the moment the player dies, so the next deployment starts em
 ### Squad voices
 
 Squadmates also say their callouts and orders out loud. The mod runs the voice server
-(`voice\MissionGunner.Voice.exe` in the plugin folder) while the `AHEADS: Squad Voices` mutator is
-ticked, so ticking it in the menu starts loading the models before the match does. Picking another
-device in the mutator's settings restarts the server there, and the server exits with the game. The voices are made on this machine:
+(`voice\MissionGunner.Voice.exe` in the plugin folder) while the `Squad Voices` box on the `AHEADS:
+The Brotherhood` mutator is on, so ticking it in the menu starts loading the models before the match
+does. Picking another
+device in the group's settings restarts the server there, and the server exits with the game. The voices are made on this machine:
 - Kokoro speaks the line;
 - OpenVoice gives it the timbre of one of six actors.
 
@@ -481,8 +512,8 @@ line comes over the squad radio, however close the squadmate is: band-limited, a
 with a squelch at each end. Squadmates talk over each other, as in a real firefight: up to 3 lines
 play at once (`Overlapping voices`), each as soon as it is ready.
 
-As on a dual-net headset, two nets play in separate ears, set on the `AHEADS: Squad Voices`
-mutator's settings button:
+As on a dual-net headset, two nets play in separate ears, set in the `Squad Voices` group of the
+`AHEADS: The Brotherhood` mutator's settings:
 
 | Setting | Default | Net |
 | --- | --- | --- |
@@ -720,8 +751,8 @@ Under `[Suppression]`:
 
 ## Feature 12 - the Harp Visor
 
-A combat visor, worn rather than carried. It is not equipment: while the mutator is ticked it is
-simply on, with no slot, no pickup and nothing to press to put it on. It gives the player the two
+A combat visor, worn rather than carried. It is not equipment: while its box on `AHEADS: Vision Pro`
+is on it is simply on, with no slot, no pickup and nothing to press to put it on. It gives the player the two
 things a real one does - a better picture of the field, and a better picture of the squad.
 
 **Spotting.** Every enemy the player can actually see, inside `Spotting range (metres)` (350 m), is
@@ -746,7 +777,7 @@ blue rather than a team colour, so it never reads as a contact.
 
 ### Settings
 
-On the `AHEADS: Harp Visor` mutator:
+In the `Harp Visor` group on the `AHEADS: Vision Pro` mutator:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -764,10 +795,10 @@ Under `[Harp visor]`:
 
 ## Feature 13 - milsim movement
 
-This is part of feature 3, not a feature with a mutator of its own: it and the navigation stabiliser
+This is part of feature 3, not a feature with a switch of its own: it and the navigation stabiliser
 are resolved together by `BotDirector` (see *How a bot's movement is decided*), so they share the
-`AHEADS: Bot Navigation` switch. `[Milsim movement] Enabled` in the config turns the doctrine off
-without turning off the navigation work.
+`Bot Navigation` box on `AHEADS: Bot Mechanics`. `[Milsim movement] Enabled` in the config turns the
+doctrine off without turning off the navigation work.
 
 Vanilla infantry move as individuals: each one runs at its own waypoint at its own speed. A squad
 therefore arrives as a scattered crowd, sprints straight through a firefight, and takes every corner
@@ -814,7 +845,7 @@ it stops where it is and gets low.
 
 ### Settings
 
-On the `AHEADS: Bot Navigation` mutator:
+In the `Bot Navigation` group on the `AHEADS: Bot Mechanics` mutator:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -837,7 +868,7 @@ Under `[Milsim movement]`:
 src\MissionGunner\
   Plugin.cs                         entry point: config binding, Harmony, scene hooks, feature 1
   Patches.cs                        every Harmony patch, each forwarding to its feature
-  Mutators.cs                       the AHEADS mutators: one per feature, and the voice device list
+  Mutators.cs                       the six AHEADS mutators, their groups, and the voice device list
   HudRunner.cs                      per-frame driver for the overlays
   HudStyle.cs                       shared Ravenfield-style look: game font, outlines, team colours
   Phrases.cs                        several wordings of one radio line, never the same twice in a row
@@ -1156,14 +1187,23 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   only writer, and the features are policies it calls. Adding a second postfix to any of them is how
   the walking-in-place, frozen-squad and stranded-squad bugs all happened: two features each decided
   the same thing and disagreed. Add a policy and give it a priority instead.
-- A feature that wants a mutator of its own must own a decision `BotDirector` does not make. Milsim
+- A feature that wants a switch of its own must own a decision `BotDirector` does not make. Milsim
   movement had one, and it was wrong: it is a set of policies the director resolves in the same pass
-  as the navigation smoothing, so two mutators controlled one behaviour and either could be ticked
-  without the other. It is on `AHEADS: Bot Navigation` now.
-- Removing a mutator renames a saved setup's entry. The game matches a saved mutator by **name**
-  (`SerializedMutatorInfo.GetMatchingMutator`), so a setup saved with `AHEADS: Milsim Movement` ticked
-  logs "Could not deserialize Mutator Info with name ..." and drops it. The doctrine is on Bot
-  Navigation, so tick that instead.
+  as the navigation smoothing, so two switches controlled one behaviour and either could be ticked
+  without the other. It is on the `Bot Navigation` box now, which the navigation work shares.
+- Features are grouped into six picker entries (`Mutators.Toggles`), not one per feature, because the
+  picker is a choice of how to play rather than a menu of fourteen switches. Each feature keeps its
+  own tick box on the entry's settings button (`MutatorConfiguration.bools`), under a header naming
+  it (`MutatorConfiguration.labels`, which the game renders as a full-width row and skips when it
+  saves a setup). Ticking the entry switches nothing on by itself; every box starts on, so ticking
+  the entry is still the whole feature set. A merged feature must keep its box id: the game
+  deserialises a saved mutator config **by id** (`ConfigurationData.Deserialize`), and an id that
+  changed loses its saved value.
+- Renaming a mutator renames a saved setup's entry. The game matches a saved mutator by **name**
+  (`SerializedMutatorInfo.GetMatchingMutator`), so a setup saved with `AHEADS: Milsim Movement`,
+  `AHEADS: Compass` or any other pre-merge name ticked logs "Could not deserialize Mutator Info with
+  name ..." and drops it. Set the match up again and tick the merged mutator that now carries it;
+  the config-file settings were never part of the setup and are untouched.
 - The bound cycle is staggered per squad (`Squad.number` spread by the golden ratio). A phase taken
   straight from `Time.time` is the same for every squad in the match, so every squad halted and
   advanced in lockstep - the whole battlefield pulsed, which is what "ridiculously broken" looked
@@ -1180,3 +1220,21 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   makes it walk away from a fight at 3 m/s.
 - The player's own fire team is deliberately not bounded. The player sets the pace, and half of the
   squad stopping while the player walks reads as broken rather than as doctrine.
+- The vegetation draw distances live on the `AHEADS: Full Vegetation Render` mutator, not in the
+  config file, so they follow a match setup. A value has exactly one home: do not add a config key
+  back "for convenience" - the panel would then disagree with it, and the panel is what the player
+  last touched. The same rule is why `EarPro`, `Visor`, `Suppression`, `Milsim` and `Lltb` keep their
+  feel settings on the mutator and only an `Enabled` master switch in the config.
+- Those values are read through `Mutators.Range` / `Mutators.Bool` with the old config defaults as
+  fallbacks, so a feature still behaves before the mutators exist (early start-up, no content loaded
+  yet). `Mutators.Range` returns the fallback on a missing or malformed field; never dereference a
+  `ConfigEntry` that no longer exists.
+- A seat change is a seat entry: `Actor.SwitchSeat` leaves the old seat and enters the new one
+  through `Actor.EnterSeat`, which calls `ActorController.StartSeated`. `FpsActorController`'s
+  version calls `Squad.PlayerSquadTakeOverSquadVehicle`, which calls `Vehicle.KickOutSquad(false)`.
+  Its `allowKickingPlayerSquad` off means "do not take the vehicle off the player's squad", tested as
+  "the claiming squad has a player leader" - and an AI-led fire team has none, so every seat change in
+  its vehicle made the team bail out ("Everybody out!") and `PlayerOrderEnterVehicle` sent it straight
+  back in. The `Vehicle.KickOutSquad` prefix skips the kick when the claiming squad is the player's
+  own; another squad's vehicle and `allowKickingPlayerSquad` on (a trigger emptying the vehicle) are
+  left to the game.

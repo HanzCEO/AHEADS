@@ -25,9 +25,9 @@ namespace MissionGunner
     /// the stressed clip's timbre at the pace and pitch measured from it; Kokoro generates it that
     /// way, nothing is shifted afterwards. <see cref="VoiceStressed"/> off keeps every line calm.
     ///
-    /// The server runs while the "AHEADS: Squad Voices" mutator is ticked, on the device picked in
-    /// its settings (<see cref="SyncVoice"/>); ticking it in the menu starts loading the models
-    /// before the match does.
+    /// The server runs while the "Squad Voices" box on the "AHEADS: The Brotherhood" mutator is
+    /// ticked, on the device picked in its settings (<see cref="SyncVoice"/>); ticking it in the menu
+    /// starts loading the models before the match does.
     /// </summary>
     internal static partial class Lltb
     {

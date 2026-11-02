@@ -12,12 +12,17 @@ namespace MissionGunner
     ///     the AI members, so part of the team drives off and the rest is no longer the team.
     ///   * <c>UpdateVehicleStatus</c> splits off everyone not seated once the vehicle is full - which
     ///     can be the player, who then has a squad of one.
+    ///   * <c>FpsActorController.StartSeated</c> takes the player's squad over the vehicle it is
+    ///     sitting in on every seat entry, a seat change included, and <c>Vehicle.KickOutSquad</c>
+    ///     then exits the claiming squad: with no player leader that is the fire team itself, so it
+    ///     bails out of the vehicle it is mounting and the game orders it straight back in.
     ///   * The vehicle waits for every member, the player included, but nobody says where it is.
     ///
     /// Here the fire team rides together or walks together. A vehicle that cannot seat the whole team,
     /// player included, is refused and the team goes on foot. The leader says where the vehicle is,
     /// reminds the player while it waits, and gives up on it if the player does not come. If the
-    /// player gets out, the team gets out with them. The fire team is never split.
+    /// player gets out, the team gets out with them. The fire team is never split, and changing seats
+    /// in its vehicle does not make it get out.
     /// </summary>
     internal static partial class Lltb
     {
@@ -138,6 +143,41 @@ namespace MissionGunner
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Called from the <c>Vehicle.KickOutSquad</c> prefix. False leaves the claiming squad where
+        /// it is: a squad cannot take a vehicle off itself.
+        ///
+        /// <c>FpsActorController.StartSeated</c> calls <c>Squad.PlayerSquadTakeOverSquadVehicle</c>
+        /// on **every** seat entry, and a seat change is an entry - <c>Actor.SwitchSeat</c> leaves
+        /// the old seat and enters the new one through <c>Actor.EnterSeat</c>. Take-over calls
+        /// <c>Vehicle.KickOutSquad(false)</c>: with <c>allowKickingPlayerSquad</c> off, the game exits
+        /// the squad that claimed the vehicle unless that squad has a player leader. It means "do not
+        /// take the vehicle off the player's squad", but it tests for a player *leader*, and an AI-led
+        /// fire team (<see cref="IsAiLedPlayerSquad"/>) has none - so the claiming squad is the
+        /// player's own and the team is made to bail out of the vehicle it is mounting, the leader
+        /// shouting "Everybody out!", only for <c>PlayerOrderEnterVehicle</c>, called right after, to
+        /// send it back in. The team gets out and back in on every seat change.
+        ///
+        /// Only this squad's own claim is protected: another squad's vehicle is the game's intended
+        /// take-over, and <c>allowKickingPlayerSquad</c> (a trigger emptying the vehicle) is left
+        /// alone.
+        /// </summary>
+        internal static bool AllowKickOutSquad(Vehicle vehicle, bool allowKickingPlayerSquad)
+        {
+            if (allowKickingPlayerSquad || vehicle == null || !IsAiLedPlayerSquad(vehicle.claimingSquad))
+            {
+                return true;
+            }
+
+            if (Diagnostic.Value)
+            {
+                MissionGunnerPlugin.Log.LogInfo(
+                    "lltb: kept the fire team in " + vehicle.name + " instead of kicking it out of its own vehicle");
+            }
+
+            return false;
         }
 
         /// <summary>

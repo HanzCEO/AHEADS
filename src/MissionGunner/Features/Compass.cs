@@ -22,7 +22,7 @@ namespace MissionGunner
     {
         internal static ConfigEntry<bool> Enabled;
 
-        /// <summary>Enabled, and the "AHEADS: Compass" mutator is ticked for this match.</summary>
+        /// <summary>Enabled, and the "Compass" box on the "AHEADS: Vision Pro" mutator is ticked.</summary>
         internal static bool On
         {
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.Compass); }

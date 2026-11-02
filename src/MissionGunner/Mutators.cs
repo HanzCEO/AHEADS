@@ -13,112 +13,76 @@ using UnityEngine;
 namespace MissionGunner
 {
     /// <summary>
-    /// One mutator per feature, named "AHEADS: Feature Name", in the game's own mutator picker. They
-    /// are feature flags and nothing else: a feature runs only in a match its mutator is ticked for
-    /// (and while its own Enabled config entry is on).
+    /// The mod's mutators in the game's own mutator picker: six of them, named "AHEADS: Name".
     ///
-    /// One mutator covers one decision, not one source file. Bot Navigation carries both the
+    /// Several features share one mutator, because they are one way to play rather than six:
+    /// Compass and Harp Visor are what you see (Vision Pro), the four bot behaviour features are how
+    /// the bots move (Bot Mechanics), and the fire team, its radio, the tactics and the platoon net
+    /// are one squad game (The Brotherhood). Ticking one of them in the match setup switches nothing
+    /// on by itself: each feature has its own tick box on the mutator's settings button, under a
+    /// header naming the feature, so the panel reads as a set of groups. Every box starts on, so
+    /// ticking the mutator gives you the whole feature set; a feature switched off there loses its
+    /// place in the match but keeps its settings, which is what an unticked mutator cannot do.
+    ///
+    /// Ravenfield renders <see cref="MutatorConfiguration.labels"/> as a header row above the fields
+    /// it is ordered with, which is the grouping. It skips labels when it saves a setup, so a label
+    /// needs an id it will never be asked to serialize.
+    ///
+    /// One feature covers one decision, not one source file. Bot Navigation carries both the
     /// navigation stabiliser and the milsim movement doctrine, because <see cref="BotDirector"/>
     /// resolves them in a single pass: giving them separate switches let either be ticked without the
-    /// other and made two mutators control one behaviour.
+    /// other and made two switches control one behaviour.
     ///
     /// Ravenfield only knows mutators from content mods, so these are added to
     /// <see cref="ModManager.loadedMutators"/> by hand each time the game finishes loading content,
     /// under a mod of their own (<see cref="ModInformation"/> with directory "MissionGunner") that the
     /// saved setup is matched against, and are saved with the instant action setup like any other
     /// mutator. The prefab the game spawns for an active mutator is an empty, inactive object; the
-    /// features read <see cref="Active"/> instead.
+    /// features read <see cref="Active"/> instead. A saved setup is matched by **name**, so renaming
+    /// a mutator drops it from old setups.
     ///
-    /// Ear Pro carries its own settings (<see cref="EarPro"/>), and so does Suppression
-    /// (<see cref="Suppression"/>): the vignette, the concussion and how long it lasts. The Harp Visor
-    /// carries two (<see cref="Visor"/>): marker size and spotting range. Bot Navigation carries
-    /// three (<see cref="Milsim"/>): bound length, corner check and squad spacing. Squad voices has
-    /// three:
-    /// which ear the
-    /// squad net and the platoon net each play in (<see cref="CommsEar"/>), and where the voice
-    /// server runs. The device dropdown lists
-    /// every GPU this machine has, as GPU A, GPU B, GPU C... in the order Windows (DXGI) lists them,
-    /// each with its name, then the CPU. The list is made afresh at each game start, so a GPU added
-    /// or removed shows up the next time.
+    /// Full Vegetation Render carries every draw distance (<see cref="Vegetation"/>): grass, the
+    /// full-detail radius, the vegetation and tree cut-offs, the terrain-tree LOD knobs and the
+    /// diagnostics switch. Ear Pro carries its own settings (<see cref="EarPro"/>), and so does
+    /// Suppression (<see cref="Suppression"/>): the vignette, the concussion and how long it lasts.
+    /// The Harp Visor carries two (<see cref="Visor"/>): marker size and spotting range. Bot
+    /// Navigation carries three (<see cref="Milsim"/>): bound length, corner check and squad spacing.
+    /// Squad Voices carries three: which ear the squad net and the platoon net each play in
+    /// (<see cref="CommsEar"/>), and where the voice server runs. The device dropdown lists every GPU
+    /// this machine has, as GPU A, GPU B, GPU C... in the order Windows (DXGI) lists them, each with
+    /// its name, then the CPU. The list is made afresh at each game start, so a GPU added or removed
+    /// shows up the next time.
     /// </summary>
     internal static class Mutators
     {
+        /// <summary>The features. Most of them share a mutator; see <see cref="Toggles"/>.</summary>
         internal enum Feature
         {
             Vegetation,
-            Concealment,
+            Compass,
+            HarpVisor,
             BotNavigation,
             RouteVariety,
             RagdollStance,
-            Compass,
+            Concealment,
+            EarPro,
+            Suppression,
             Brotherhood,
             Voices,
             Tactics,
-            EarPro,
-            Platoon,
-            Suppression,
-            HarpVisor
+            Platoon
         }
 
-        private static readonly string[] Names =
+        /// <summary>The mutators in the picker. <see cref="Names"/> is in this order.</summary>
+        private enum Picker
         {
-            "AHEADS: Full Vegetation Render",
-            "AHEADS: Concealment",
-            "AHEADS: Bot Navigation",
-            "AHEADS: Bot Route Variety",
-            "AHEADS: Ragdoll Stance",
-            "AHEADS: Compass",
-            "AHEADS: Long Live The Brotherhood",
-            "AHEADS: Squad Voices",
-            "AHEADS: Squad Tactics",
-            "AHEADS: Ear Pro",
-            "AHEADS: Platoon Coordination",
-            "AHEADS: Suppression",
-            "AHEADS: Harp Visor"
-        };
-
-        private static readonly string[] Descriptions =
-        {
-            "Trees and ground cover keep full detail at any range: no billboards, LOD swaps or culled grass.",
-            "Foliage and vehicle hulls hide you from bots, and bots keep hunting where they last saw you.",
-            "Bots move like a trained section: no re-pathing every frame or zig-zagging up close, squads " +
-                "bound under fire, walk instead of sprinting into a fight, check their corners and keep " +
-                "their spacing.",
-            "Every bot walks its own slightly bent route instead of the same straight line.",
-            "Knocked over while crouched or prone, you and the bots get up in that stance.",
-            "A bearing strip at the top of the screen.",
-            "You spawn with a full fire team that forms up, takes roles from your loadout and calls out threats.",
-            "Your squadmates speak their callouts out loud. Needs Long Live The Brotherhood.",
-            "Both teams take cover under fire, keep squads together, watch the contact, flank for each other " +
-                "and send squads where the enemy has been seen.",
-            "You wear electronic hearing protection like the US Army's TCAPS: quiet sounds are raised, " +
-                "gunfire and blasts are clamped, squad radio plays in your ear and blasts no longer deafen you for long.",
-            "The 2 to 4 squads around you form a platoon: their leaders report contacts, objectives and " +
-                "moves on the platoon net, ask each other for support, and answer when you call for it. " +
-                "Needs Long Live The Brotherhood.",
-            "Rounds passing close darken the edges of your screen, a nearby blast flashes white and " +
-                "leaves a smeared afterimage of the moment it landed, and bots are reluctant to advance " +
-                "into ground that is under fire.",
-            "A combat visor you always wear: enemies you can see are bracketed with their range, your fire " +
-                "team is marked, and the squad's known contacts are shown where they were last seen."
-        };
-
-        private static readonly Color32[] Accents =
-        {
-            new Color32(86, 128, 64, 255),
-            new Color32(60, 96, 72, 255),
-            new Color32(72, 104, 136, 255),
-            new Color32(96, 112, 140, 255),
-            new Color32(140, 104, 64, 255),
-            new Color32(160, 144, 88, 255),
-            new Color32(150, 60, 50, 255),
-            new Color32(120, 80, 140, 255),
-            new Color32(176, 96, 48, 255),
-            new Color32(64, 120, 120, 255),
-            new Color32(110, 120, 60, 255),
-            new Color32(104, 100, 92, 255),
-            new Color32(52, 92, 120, 255)
-        };
+            Vegetation,
+            VisionPro,
+            BotMechanics,
+            EarPro,
+            Suppression,
+            Brotherhood
+        }
 
         private const string DeviceField = "device";
 
@@ -126,12 +90,110 @@ namespace MissionGunner
         internal const string PlatoonCommsField = "platoonComms";
         private static readonly string[] Ears = { "Left ear", "Right ear", "Both ears" };
 
+        /// <summary>
+        /// A feature's place in the picker: which mutator it lives on, the tick box that switches it
+        /// there, and the header that box sits under. <see cref="Label"/> is null for a feature that
+        /// has a mutator of its own, because the picker already shows its name.
+        ///
+        /// The order of the rows is the order of the groups in the panel, and a feature's own
+        /// settings are listed directly under its box, so this table is the whole layout.
+        /// </summary>
+        private sealed class Toggle
+        {
+            internal Feature Feature;
+            internal Picker Picker;
+            internal string Id;
+            internal string Label;
+        }
+
+        private static readonly Toggle[] Toggles =
+        {
+            Row(Feature.Vegetation, Picker.Vegetation, "vegetation", null),
+
+            Row(Feature.Compass, Picker.VisionPro, "compass", "Compass"),
+            Row(Feature.HarpVisor, Picker.VisionPro, "harpVisor", "Harp Visor"),
+
+            Row(Feature.BotNavigation, Picker.BotMechanics, "botNavigation", "Bot Navigation"),
+            Row(Feature.RouteVariety, Picker.BotMechanics, "routeVariety", "Bot Route Variety"),
+            Row(Feature.RagdollStance, Picker.BotMechanics, "ragdollStance", "Ragdoll Stance"),
+            Row(Feature.Concealment, Picker.BotMechanics, "concealment", "Concealment"),
+
+            Row(Feature.EarPro, Picker.EarPro, "earPro", null),
+            Row(Feature.Suppression, Picker.Suppression, "suppression", null),
+
+            Row(Feature.Voices, Picker.Brotherhood, "squadVoices", "Squad Voices"),
+            Row(Feature.Tactics, Picker.Brotherhood, "squadTactics", "Squad Tactics"),
+            Row(Feature.Platoon, Picker.Brotherhood, "platoon", "Platoon Coordination"),
+            Row(Feature.Brotherhood, Picker.Brotherhood, "fireTeam", "Long Live The Brotherhood")
+        };
+
+        private static readonly string[] Names =
+        {
+            "AHEADS: Full Vegetation Render",
+            "AHEADS: Vision Pro",
+            "AHEADS: Bot Mechanics",
+            "AHEADS: Ear Pro",
+            "AHEADS: Suppression",
+            "AHEADS: The Brotherhood"
+        };
+
+        private static readonly string[] Descriptions =
+        {
+            "Trees and ground cover keep full detail close up, drop to cheaper levels of detail with " +
+                "distance, and are culled outright past the draw distance.",
+            "A bearing strip and a combat visor: enemies you can see are bracketed with their range, " +
+                "your fire team is marked, and the squad's known contacts are shown where they were " +
+                "last seen.",
+            "Bots move like a trained section and walk their own routes, knocked-down actors get up in " +
+                "the stance they fell in, and foliage and vehicle hulls hide you from bot eyes.",
+            "You wear electronic hearing protection like the US Army's TCAPS: quiet sounds are raised, " +
+                "gunfire and blasts are clamped, squad radio plays in your ear and blasts no longer " +
+                "deafen you for long.",
+            "Rounds passing close darken the edges of your screen, a nearby blast flashes white and " +
+                "leaves a smeared afterimage of the moment it landed, and bots are reluctant to advance " +
+                "into ground that is under fire.",
+            "You spawn with a full fire team that forms up, takes roles from your loadout and calls out " +
+                "threats, both teams fight as squads, and the squads around you form a platoon that " +
+                "talks on the net. Squad voices needs the fire team."
+        };
+
+        private static readonly Color32[] Accents =
+        {
+            new Color32(86, 128, 64, 255),
+            new Color32(52, 92, 120, 255),
+            new Color32(72, 104, 136, 255),
+            new Color32(64, 120, 120, 255),
+            new Color32(104, 100, 92, 255),
+            new Color32(150, 60, 50, 255)
+        };
+
         private static readonly MethodInfo RegisterMutator = AccessTools.Method(typeof(ModManager), "RegisterMutator");
+
+        // One slot per feature.
+        private static readonly int FeatureCount = Enum.GetValues(typeof(Feature)).Length;
+
+        // Indexed by Feature: which entry a feature belongs to, and which box on it switches the feature.
+        private static readonly int[] PickerOf = new int[FeatureCount];
+        private static readonly string[] ToggleOf = new string[FeatureCount];
+
+        private static readonly bool[] On = new bool[FeatureCount];
+
+        // Indexed by Picker.
+        private static readonly bool[] Ticked = new bool[Names.Length];
 
         private static MutatorEntryData[] _entries;
         private static bool _registered;
-        private static readonly bool[] On = new bool[Names.Length];
+
         private static int _frame = -1;
+
+        static Mutators()
+        {
+            for (int i = 0; i < Toggles.Length; i++)
+            {
+                PickerOf[(int)Toggles[i].Feature] = (int)Toggles[i].Picker;
+                ToggleOf[(int)Toggles[i].Feature] = Toggles[i].Id;
+            }
+        }
 
         private sealed class Gpu
         {
@@ -142,6 +204,11 @@ namespace MissionGunner
 
         private static Thread _probe;
         private static readonly List<Gpu> Gpus = new List<Gpu>();
+
+        private static Toggle Row(Feature feature, Picker picker, string id, string label)
+        {
+            return new Toggle { Feature = feature, Picker = picker, Id = id, Label = label };
+        }
 
         /// <summary>
         /// Lists the GPUs with the voice server's own DXGI order (the order DirectML's device ids
@@ -252,7 +319,10 @@ namespace MissionGunner
             }
         }
 
-        /// <summary>Whether the feature's mutator is ticked for the current match (or the one being set up).</summary>
+        /// <summary>
+        /// Whether the feature runs: its mutator is ticked for this match (or the one being set up)
+        /// and its own box on that mutator is still on.
+        /// </summary>
         internal static bool Active(Feature feature)
         {
             if (!_registered)
@@ -260,18 +330,53 @@ namespace MissionGunner
                 return false;
             }
 
-            if (_frame != Time.frameCount)
+            Refresh();
+            return On[(int)feature];
+        }
+
+        /// <summary>
+        /// Reads the ticked mutators and the boxes once a frame, which is all a match needs: both are
+        /// only changed between matches.
+        /// </summary>
+        private static void Refresh()
+        {
+            if (_frame == Time.frameCount)
             {
-                _frame = Time.frameCount;
-                var game = GameManager.instance;
-                var active = game != null && game.gameInfo != null ? game.gameInfo.activeMutators : null;
-                for (int i = 0; i < _entries.Length; i++)
-                {
-                    On[i] = active != null && active.Contains(_entries[i]);
-                }
+                return;
             }
 
-            return On[(int)feature];
+            _frame = Time.frameCount;
+
+            var game = GameManager.instance;
+            var active = game != null && game.gameInfo != null ? game.gameInfo.activeMutators : null;
+            for (int i = 0; i < _entries.Length; i++)
+            {
+                Ticked[i] = active != null && active.Contains(_entries[i]);
+            }
+
+            for (int i = 0; i < On.Length; i++)
+            {
+                On[i] = Ticked[PickerOf[i]] && Switched((Feature)i);
+            }
+        }
+
+        /// <summary>The feature's own box. On unless it was switched off on its mutator.</summary>
+        private static bool Switched(Feature feature)
+        {
+            try
+            {
+                return Configuration(feature).GetBool(ToggleOf[(int)feature]);
+            }
+            catch (Exception)
+            {
+                return true;
+            }
+        }
+
+        /// <summary>The saved settings of the mutator the feature lives on.</summary>
+        private static ConfigurationData Configuration(Feature feature)
+        {
+            return ModManager.GetMutatorConfiguration(_entries[PickerOf[(int)feature]]);
         }
 
         /// <summary>A slider on the feature's mutator; <paramref name="fallback"/> before the mutators exist.</summary>
@@ -279,7 +384,7 @@ namespace MissionGunner
         {
             try
             {
-                return _registered ? ModManager.GetMutatorConfiguration(_entries[(int)feature]).GetRange(id) : fallback;
+                return _registered ? Configuration(feature).GetRange(id) : fallback;
             }
             catch (Exception)
             {
@@ -292,7 +397,7 @@ namespace MissionGunner
         {
             try
             {
-                return _registered ? ModManager.GetMutatorConfiguration(_entries[(int)feature]).GetBool(id) : fallback;
+                return _registered ? Configuration(feature).GetBool(id) : fallback;
             }
             catch (Exception)
             {
@@ -301,7 +406,7 @@ namespace MissionGunner
         }
 
         /// <summary>
-        /// The stereo pan for a comms net on the Squad voices mutator: -1 the left ear, 1 the right,
+        /// The stereo pan for a comms net on the Squad voices group: -1 the left ear, 1 the right,
         /// 0 both. Dual-net headsets put one radio in each ear so two nets can be told apart.
         /// </summary>
         internal static float CommsEar(string field, int fallback)
@@ -311,7 +416,7 @@ namespace MissionGunner
             {
                 if (_registered)
                 {
-                    index = ModManager.GetMutatorConfiguration(_entries[(int)Feature.Voices]).GetDropdown(field);
+                    index = Configuration(Feature.Voices).GetDropdown(field);
                 }
             }
             catch (Exception)
@@ -322,7 +427,7 @@ namespace MissionGunner
             return index == 0 ? -1f : index == 1 ? 1f : 0f;
         }
 
-        /// <summary>The voice server's --device argument from the Squad voices mutator: an adapter index or "cpu".</summary>
+        /// <summary>The voice server's --device argument from the voice device setting: an adapter index or "cpu".</summary>
         internal static string VoiceDevice()
         {
             if (!_registered)
@@ -333,7 +438,7 @@ namespace MissionGunner
             int index;
             try
             {
-                index = ModManager.GetMutatorConfiguration(_entries[(int)Feature.Voices]).GetDropdown(DeviceField);
+                index = Configuration(Feature.Voices).GetDropdown(DeviceField);
             }
             catch (Exception)
             {
@@ -355,7 +460,7 @@ namespace MissionGunner
             {
                 directoryName = "MissionGunner",
                 title = "AHEADS",
-                description = "Mission Gunner features, one mutator each.",
+                description = "Mission Gunner features.",
                 fileCreatedTime = DateTime.Now
             };
 
@@ -377,70 +482,131 @@ namespace MissionGunner
                 };
             }
 
-            _entries[(int)Feature.Voices].configuration.dropdowns = new[]
+            // Every feature gets a header naming it and its own box, in the order of Toggles, with its
+            // settings directly under the box.
+            for (int p = 0; p < _entries.Length; p++)
             {
-                Ear(SquadCommsField, "Squad comms", 0, 0),
-                Ear(PlatoonCommsField, "Platoon comms", 1, 1),
-                new DropdownConfigurationField
+                var labels = new List<MutatorConfigurationLabel>();
+                var bools = new List<BoolConfigurationField>();
+                var ranges = new List<RangeConfigurationField>();
+                var dropdowns = new List<DropdownConfigurationField>();
+
+                int order = 0;
+                for (int t = 0; t < Toggles.Length; t++)
                 {
-                    id = DeviceField,
-                    displayName = "Voice device",
-                    orderPriority = 2,
-                    value = new DropdownConfigurationField.FieldData { index = DefaultDevice(), labels = DeviceLabels() }
+                    if ((int)Toggles[t].Picker != p)
+                    {
+                        continue;
+                    }
+
+                    if (Toggles[t].Label != null)
+                    {
+                        labels.Add(Label(Toggles[t].Id + "Header", Toggles[t].Label, order));
+                    }
+
+                    bools.Add(Checkbox(Toggles[t].Id, "Enabled", order + 1, true));
+                    Settings(Toggles[t].Feature, order + 2, ranges, bools, dropdowns);
+                    order += 10;
                 }
-            };
 
-            var earPro = _entries[(int)Feature.EarPro].configuration;
-            earPro.ranges = new[]
-            {
-                Slider(EarPro.GainId, "Hear-through gain (dB)", 0, EarPro.DefaultGain, 0f, 18f, true),
-                Slider(EarPro.LimitId, "Output limit (dB below full)", 1, EarPro.DefaultLimit, -40f, 0f, true),
-                Slider(EarPro.RecoveryId, "Recovery after a shot (ms)", 2, EarPro.DefaultRecovery, 20f, 1000f, true),
-                Slider(EarPro.DeafId, "Deafness after a blast (s)", 4, EarPro.DefaultDeafSeconds, 0f, 5f, false)
-            };
-            earPro.bools = new[]
-            {
-                new BoolConfigurationField
-                {
-                    id = EarPro.RadioId,
-                    displayName = "Squad radio in the ear",
-                    orderPriority = 3,
-                    value = EarPro.DefaultRadioInEar
-                }
-            };
+                var configuration = _entries[p].configuration;
+                configuration.labels = labels.Count > 0 ? labels.ToArray() : null;
+                configuration.bools = bools.ToArray();
+                configuration.ranges = ranges.Count > 0 ? ranges.ToArray() : null;
+                configuration.dropdowns = dropdowns.Count > 0 ? dropdowns.ToArray() : null;
+            }
+        }
 
-            var suppression = _entries[(int)Feature.Suppression].configuration;
-            suppression.ranges = new[]
+        /// <summary>
+        /// The settings that used to sit on their own mutator's button, listed under the feature's
+        /// box. <paramref name="order"/> is the first slot after that box.
+        /// </summary>
+        private static void Settings(
+            Feature feature,
+            int order,
+            List<RangeConfigurationField> ranges,
+            List<BoolConfigurationField> bools,
+            List<DropdownConfigurationField> dropdowns)
+        {
+            switch (feature)
             {
-                Slider(Suppression.VignetteId, "Near-miss vignette", 0, Suppression.DefaultVignette, 0f, 1f, false),
-                Slider(Suppression.ConcussionId, "Concussion strength", 1, Suppression.DefaultConcussion, 0f, 1f, false),
-                Slider(Suppression.ConcussionSecondsId, "Afterimage (s)", 2, Suppression.DefaultConcussionSeconds, 0.5f, 8f, false)
-            };
+                // Every draw distance in feature 1, so the frame cost of the vegetation is set per
+                // match on the panel rather than in the config file.
+                case Feature.Vegetation:
+                    ranges.Add(Slider(Vegetation.GrassDistanceId, "Grass distance (m)", order, Vegetation.DefaultGrassDistance, 100f, 20000f, true));
+                    ranges.Add(Slider(Vegetation.FullDetailDistanceId, "Full detail distance (m)", order + 1, Vegetation.DefaultFullDetailDistance, 50f, 20000f, true));
+                    ranges.Add(Slider(Vegetation.VegetationDistanceId, "Vegetation distance (m)", order + 2, Vegetation.DefaultVegetationDistance, 100f, 20000f, true));
+                    ranges.Add(Slider(Vegetation.TreeDistanceId, "Tree distance (m)", order + 3, Vegetation.DefaultTreeDistance, 100f, 20000f, true));
+                    ranges.Add(Slider(Vegetation.LodBiasId, "LOD bias multiplier", order + 4, Vegetation.DefaultLodBias, 1f, 1000f, false));
+                    ranges.Add(Slider(Vegetation.MaxFullLodCountId, "Max full LOD count", order + 5, Vegetation.DefaultMaxFullLodCount, 150f, 2000000f, true));
+                    bools.Add(Checkbox(Vegetation.DiagnosticId, "Log diagnostics", order + 6, Vegetation.DefaultDiagnostic));
+                    break;
 
-            var visor = _entries[(int)Feature.HarpVisor].configuration;
-            visor.ranges = new[]
-            {
-                Slider(Visor.MarkerSizeId, "Marker size", 0, Visor.DefaultMarkerSize, 0.4f, 2.5f, false),
-                Slider(Visor.SpottingRangeId, "Spotting range (m)", 1, Visor.DefaultSpottingRange, 50f, 1200f, true)
-            };
+                case Feature.EarPro:
+                    ranges.Add(Slider(EarPro.GainId, "Hear-through gain (dB)", order, EarPro.DefaultGain, 0f, 18f, true));
+                    ranges.Add(Slider(EarPro.LimitId, "Output limit (dB below full)", order + 1, EarPro.DefaultLimit, -40f, 0f, true));
+                    ranges.Add(Slider(EarPro.RecoveryId, "Recovery after a shot (ms)", order + 2, EarPro.DefaultRecovery, 20f, 1000f, true));
+                    ranges.Add(Slider(EarPro.DeafId, "Deafness after a blast (s)", order + 3, EarPro.DefaultDeafSeconds, 0f, 5f, false));
+                    bools.Add(Checkbox(EarPro.RadioId, "Squad radio in the ear", order + 4, EarPro.DefaultRadioInEar));
+                    break;
 
-            // Movement doctrine now lives on the Bot Navigation mutator: BotDirector resolves both
-            // the navigation smoothing and the milsim policies in one place, so they are one feature
-            // with one switch.
-            var navigation = _entries[(int)Feature.BotNavigation].configuration;
-            navigation.ranges = new[]
-            {
-                Slider(Milsim.BoundSecondsId, "Bound length (s)", 0, Milsim.DefaultBoundSeconds, 1f, 10f, false),
-                Slider(Milsim.CornerPauseId, "Corner check (s)", 1, Milsim.DefaultCornerPause, 0f, 2f, false),
-                Slider(Milsim.SpacingId, "Squad spacing (m)", 2, Milsim.DefaultSpacing, 0f, 10f, false)
-            };
+                case Feature.Suppression:
+                    ranges.Add(Slider(Suppression.VignetteId, "Near-miss vignette", order, Suppression.DefaultVignette, 0f, 1f, false));
+                    ranges.Add(Slider(Suppression.ConcussionId, "Concussion strength", order + 1, Suppression.DefaultConcussion, 0f, 1f, false));
+                    ranges.Add(Slider(Suppression.ConcussionSecondsId, "Afterimage (s)", order + 2, Suppression.DefaultConcussionSeconds, 0.5f, 8f, false));
+                    break;
 
-            // The fire team size is the one Brotherhood setting worth changing from the match setup
-            // rather than the config file, so it is on both.
-            var brotherhood = _entries[(int)Feature.Brotherhood].configuration;
-            brotherhood.ranges = new[]
+                // Movement doctrine is part of Bot Navigation: BotDirector resolves the navigation
+                // smoothing and the milsim policies in one pass, so they are one feature.
+                case Feature.BotNavigation:
+                    ranges.Add(Slider(Milsim.BoundSecondsId, "Bound length (s)", order, Milsim.DefaultBoundSeconds, 1f, 10f, false));
+                    ranges.Add(Slider(Milsim.CornerPauseId, "Corner check (s)", order + 1, Milsim.DefaultCornerPause, 0f, 2f, false));
+                    ranges.Add(Slider(Milsim.SpacingId, "Squad spacing (m)", order + 2, Milsim.DefaultSpacing, 0f, 10f, false));
+                    break;
+
+                case Feature.HarpVisor:
+                    ranges.Add(Slider(Visor.MarkerSizeId, "Marker size", order, Visor.DefaultMarkerSize, 0.4f, 2.5f, false));
+                    ranges.Add(Slider(Visor.SpottingRangeId, "Spotting range (m)", order + 1, Visor.DefaultSpottingRange, 50f, 1200f, true));
+                    break;
+
+                // The fire team size is the one Brotherhood setting worth changing from the match
+                // setup rather than the config file, so it is on both.
+                case Feature.Brotherhood:
+                    ranges.Add(Slider(Lltb.SquadSizeId, "Fire team size", order, Lltb.DefaultSquadSize, 2f, 8f, true));
+                    break;
+
+                case Feature.Voices:
+                    dropdowns.Add(Ear(SquadCommsField, "Squad comms", order, 0));
+                    dropdowns.Add(Ear(PlatoonCommsField, "Platoon comms", order + 1, 1));
+                    dropdowns.Add(new DropdownConfigurationField
+                    {
+                        id = DeviceField,
+                        displayName = "Voice device",
+                        orderPriority = order + 2,
+                        value = new DropdownConfigurationField.FieldData { index = DefaultDevice(), labels = DeviceLabels() }
+                    });
+                    break;
+            }
+        }
+
+        private static MutatorConfigurationLabel Label(string id, string text, int order)
+        {
+            return new MutatorConfigurationLabel
             {
-                Slider(Lltb.SquadSizeId, "Fire team size", 0, Lltb.DefaultSquadSize, 2f, 8f, true)
+                id = id,
+                displayName = text,
+                orderPriority = order
+            };
+        }
+
+        private static BoolConfigurationField Checkbox(string id, string label, int order, bool value)
+        {
+            return new BoolConfigurationField
+            {
+                id = id,
+                displayName = label,
+                orderPriority = order,
+                value = value
             };
         }
 

@@ -35,11 +35,11 @@ namespace MissionGunner
         internal static ConfigEntry<bool> Enabled;
 
         /// <summary>
-        /// Enabled, and the "AHEADS: Bot Navigation" mutator is ticked for this match.
+        /// Enabled, and the "Bot Navigation" box on the "AHEADS: Bot Mechanics" mutator is ticked.
         ///
-        /// The doctrine has no mutator of its own. It and the navigation smoothing are one
+        /// The doctrine has no switch of its own: it and the navigation smoothing are one
         /// subsystem - <see cref="BotDirector"/> resolves both in a single decision - so they share
-        /// one switch rather than making the player tick two boxes for one behaviour.
+        /// one box rather than making the player tick two for one behaviour.
         /// </summary>
         internal static bool On
         {

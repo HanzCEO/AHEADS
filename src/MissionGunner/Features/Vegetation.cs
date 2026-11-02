@@ -1,18 +1,77 @@
 using System;
 using System.Collections.Generic;
-using BepInEx.Configuration;
 using MapMagic;
 using MapMagicDemo;
 using UnityEngine;
 
 namespace MissionGunner
 {
-    /// <summary>Terrain-tree specific settings. These are the ones that actually control tree LODs.</summary>
-    internal static class Tree
+    /// <summary>
+    /// The settings on the "AHEADS: Full Vegetation Render" mutator, read from its saved
+    /// configuration: how far each kind of vegetation is drawn, and the two Unity terrain-tree
+    /// knobs. They are on the mutator rather than in the config file because they are a matter of
+    /// taste per match - how much of the map is worth the frame cost - and because the panel can
+    /// change them without a restart. The config file keeps only the master switch.
+    /// </summary>
+    internal static class Vegetation
     {
-        internal static ConfigEntry<float> LodBias;
-        internal static ConfigEntry<int> MaxFullLodCount;
-        internal static ConfigEntry<bool> Diagnostic;
+        internal const string GrassDistanceId = "grassDistance";
+        internal const string FullDetailDistanceId = "fullDetailDistance";
+        internal const string VegetationDistanceId = "vegetationDistance";
+        internal const string TreeDistanceId = "treeDistance";
+        internal const string LodBiasId = "lodBias";
+        internal const string MaxFullLodCountId = "maxFullLodCount";
+        internal const string DiagnosticId = "logDiagnostics";
+
+        internal const float DefaultGrassDistance = 3000f;
+        internal const float DefaultFullDetailDistance = 1000f;
+        internal const float DefaultVegetationDistance = 20000f;
+        internal const float DefaultTreeDistance = 20000f;
+        internal const float DefaultLodBias = 100f;
+        internal const float DefaultMaxFullLodCount = 200000f;
+        internal const bool DefaultDiagnostic = true;
+
+        /// <summary>How far grass and other terrain details stay drawn, in metres.</summary>
+        internal static float GrassDistance
+        {
+            get { return Mutators.Range(Mutators.Feature.Vegetation, GrassDistanceId, DefaultGrassDistance); }
+        }
+
+        /// <summary>How close vegetation keeps its highest-detail mesh, in metres.</summary>
+        internal static float FullDetailDistance
+        {
+            get { return Mutators.Range(Mutators.Feature.Vegetation, FullDetailDistanceId, DefaultFullDetailDistance); }
+        }
+
+        /// <summary>How far spawned vegetation objects stay drawn before they are culled, in metres.</summary>
+        internal static float VegetationDistance
+        {
+            get { return Mutators.Range(Mutators.Feature.Vegetation, VegetationDistanceId, DefaultVegetationDistance); }
+        }
+
+        /// <summary>How far trees stay drawn, in metres.</summary>
+        internal static float TreeDistance
+        {
+            get { return Mutators.Range(Mutators.Feature.Vegetation, TreeDistanceId, DefaultTreeDistance); }
+        }
+
+        /// <summary>Unity's terrain-tree LOD transition scale. Terrain trees only.</summary>
+        internal static float LodBias
+        {
+            get { return Mutators.Range(Mutators.Feature.Vegetation, LodBiasId, DefaultLodBias); }
+        }
+
+        /// <summary>Per-terrain cap on trees drawn at full detail. Terrain trees only.</summary>
+        internal static int MaxFullLodCount
+        {
+            get { return Mathf.RoundToInt(Mutators.Range(Mutators.Feature.Vegetation, MaxFullLodCountId, DefaultMaxFullLodCount)); }
+        }
+
+        /// <summary>Writes tree counts and the vegetation band split to the log.</summary>
+        internal static bool Diagnostic
+        {
+            get { return Mutators.Bool(Mutators.Feature.Vegetation, DiagnosticId, DefaultDiagnostic); }
+        }
     }
 
     /// <summary>Writes the full-render values onto Unity terrains.</summary>
@@ -62,23 +121,23 @@ namespace MissionGunner
 
             // Grass and other details: restore density the game reduced, and draw far.
             terrain.detailObjectDensity = 1f;
-            terrain.detailObjectDistance = MissionGunnerPlugin.GrassDistance.Value;
+            terrain.detailObjectDistance = Vegetation.GrassDistance;
 
             // Never swap the terrain surface for the low-res basemap.
             terrain.basemapDistance = Far;
 
             // Trees instead of billboards.
-            terrain.treeDistance = MissionGunnerPlugin.TreeDistance.Value;
-            terrain.treeBillboardDistance = MissionGunnerPlugin.TreeDistance.Value;
+            terrain.treeDistance = Vegetation.TreeDistance;
+            terrain.treeBillboardDistance = Vegetation.TreeDistance;
 
             // This is the one that matters for terrain trees. ForceLOD / LODGroup.enabled do nothing
             // to trees - Unity's terrain renderer chooses their LOD itself, and this multiplier scales
             // the whole LOD transition distance.
-            terrain.treeLODBiasMultiplier = Tree.LodBias.Value;
+            terrain.treeLODBiasMultiplier = Vegetation.LodBias;
 
             // The full-LOD budget is a hard per-terrain cap. Leaving it at the authored value means
             // everything past it collapses to the cheapest LOD no matter what the bias says.
-            terrain.treeMaximumFullLODCount = Tree.MaxFullLodCount.Value;
+            terrain.treeMaximumFullLODCount = Vegetation.MaxFullLodCount;
 
             // Grass detail is culled in distance order across per-patch entries; the patch layout is
             // fixed when the level is authored, so the distance setting above is what matters here.
@@ -147,7 +206,7 @@ namespace MissionGunner
 
         private static void LogDiagnostics(Terrain terrain)
         {
-            if (!Tree.Diagnostic.Value || _loggedOnce > 6)
+            if (!Vegetation.Diagnostic || _loggedOnce > 6)
             {
                 return;
             }

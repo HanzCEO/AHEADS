@@ -41,7 +41,7 @@ namespace MissionGunner
     {
         internal static ConfigEntry<bool> Enabled;
 
-        /// <summary>Enabled, and the "AHEADS: Platoon Coordination" mutator is ticked for this match.</summary>
+        /// <summary>Enabled, and the "Platoon Coordination" box on "AHEADS: The Brotherhood" is ticked.</summary>
         internal static bool On
         {
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.Platoon); }

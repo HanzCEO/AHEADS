@@ -30,7 +30,7 @@ namespace MissionGunner
     {
         internal static ConfigEntry<bool> Enabled;
 
-        /// <summary>Enabled, and the "AHEADS: Bot Route Variety" mutator is ticked for this match.</summary>
+        /// <summary>Enabled, and the "Bot Route Variety" box on the "AHEADS: Bot Mechanics" mutator is ticked.</summary>
         internal static bool On
         {
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.RouteVariety); }

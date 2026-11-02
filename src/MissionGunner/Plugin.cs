@@ -21,27 +21,21 @@ namespace MissionGunner
     ///     disables its LODGroup once the camera is further away than maxDist.
     ///   * Unity's own terrain tree pipeline switches to billboards past treeBillboardDistance.
     ///
-    /// This plugin forces the far/cheap stages off so trees and ground cover keep their full
-    /// resolution look at any range.
+    /// This plugin forces the far/cheap stage off inside the full-detail distance, and then hands
+    /// the far field back to the cheap stages instead of drawing the whole level at full detail:
+    /// see <see cref="VegetationCuller"/>.
     /// </summary>
     [BepInPlugin(Guid, "Mission Gunner", Version)]
     public sealed class MissionGunnerPlugin : BaseUnityPlugin
     {
         public const string Guid = "local.missiongunner";
-        public const string Version = "0.6.2";
+        public const string Version = "0.7.0";
 
         internal static ManualLogSource Log;
 
         internal static MissionGunnerPlugin Instance;
 
-        private const float FarDistance = 1e6f;
-
         internal static ConfigEntry<bool> EnableFullVegetationRender;
-        internal static ConfigEntry<float> GrassDistance;
-        internal static ConfigEntry<float> VegetationDistance;
-        internal static ConfigEntry<float> TreeDistance;
-        internal static ConfigEntry<bool> KeepTreeLodGroups;
-        internal static ConfigEntry<int> TreeLodGroupDistance;
 
         /// <summary>Full vegetation render is on, and the "AHEADS: Full Vegetation Render" mutator is ticked.</summary>
         internal static bool FullVegetationOn
@@ -58,59 +52,10 @@ namespace MissionGunner
 
             EnableFullVegetationRender = Config.Bind(
                 "Vegetation", "Full vegetation render", true,
-                "Master switch. Keeps trees and ground cover at full resolution at any range " +
-                "instead of switching to billboards / LOD levels / culled grass.");
-
-            GrassDistance = Config.Bind(
-                "Vegetation", "Grass distance", 3000f,
-                new ConfigDescription(
-                    "How far grass and other terrain details stay drawn, in metres. " +
-                    "Ravenfield's own 'Vegetation draw distance' option is ignored while this plugin is active.",
-                    new AcceptableValueRange<float>(100f, 20000f)));
-
-            VegetationDistance = Config.Bind(
-                "Vegetation", "Vegetation distance", 20000f,
-                new ConfigDescription(
-                    "How far spawned vegetation objects (bushes, rocks, foliage) stay rendered, in metres.",
-                    new AcceptableValueRange<float>(100f, 20000f)));
-
-            TreeDistance = Config.Bind(
-                "Vegetation", "Tree distance", 20000f,
-                new ConfigDescription(
-                    "How far trees stay drawn, in metres. Raised well past the map size so the Unity " +
-                    "billboard swap never reaches the camera.",
-                    new AcceptableValueRange<float>(100f, 20000f)));
-
-            KeepTreeLodGroups = Config.Bind(
-                "Vegetation", "Keep tree LOD groups", false,
-                "Keeps distance-based LOD switching. Leave this OFF for no LODs: every vegetation " +
-                "object is forced to its highest detail LOD permanently. Turning it on is a " +
-                "performance trade - trees still pop to low detail with distance.");
-
-            TreeLodGroupDistance = Config.Bind(
-                "Vegetation", "Tree LOD group distance", 6000,
-                new ConfigDescription(
-                    "Only used when 'Keep tree LOD groups' is on: LODGroups are kept enabled within this range.",
-                    new AcceptableValueRange<int>(100, 20000)));
-
-            Tree.LodBias = Config.Bind(
-                "Trees", "LOD bias multiplier", 100f,
-                new ConfigDescription(
-                    "Scales Unity's terrain-tree LOD transition distance. 1 is vanilla; higher keeps " +
-                    "trees on their high-detail mesh much further away. This is the setting that " +
-                    "actually removes tree LOD popping.",
-                    new AcceptableValueRange<float>(1f, 1000f)));
-
-            Tree.MaxFullLodCount = Config.Bind(
-                "Trees", "Max full LOD count", 200000,
-                new ConfigDescription(
-                    "Hard cap on how many trees per terrain may use full detail. Vanilla ships 150, " +
-                    "so everything past that collapses to the cheapest mesh regardless of distance.",
-                    new AcceptableValueRange<int>(150, 2000000)));
-
-            Tree.Diagnostic = Config.Bind(
-                "Trees", "Log diagnostics", true,
-                "Writes the resulting terrain tree settings and tree counts to the BepInEx log.");
+                "Master switch. Trees and ground cover keep their full-detail meshes close to the " +
+                "camera instead of switching to billboards / LOD levels / culled grass. The draw " +
+                "distances themselves are on the AHEADS: Full Vegetation Render mutator, saved with " +
+                "the match setup.");
 
             Concealment.Enabled = Config.Bind(
                 "Concealment", "Enabled", true,
@@ -365,7 +310,8 @@ namespace MissionGunner
                 "Squad voices", "Enabled", true,
                 "Squadmates speak their chat lines out loud. The voices are made on this machine by " +
                 "the voice server next to the plugin (voice\\MissionGunner.Voice.exe), which runs while " +
-                "the AHEADS: Squad Voices mutator is ticked, on the device picked in its settings.");
+                "the Squad Voices box on the AHEADS: The Brotherhood mutator is ticked, on the device " +
+                "picked in its settings.");
 
             Lltb.VoiceVolume = Config.Bind(
                 "Squad voices", "Volume", 1f,
@@ -472,8 +418,8 @@ namespace MissionGunner
                 "Harp visor", "Enabled", true,
                 "Master switch. A combat visor you always wear: enemies you can see are bracketed " +
                 "with their range, your fire team is marked, and the squad's known contacts are " +
-                "shown where they were last seen. Its feel settings are on the AHEADS: Harp Visor " +
-                "mutator.");
+                "shown where they were last seen. Its feel settings are on the Harp Visor group of " +
+                "the AHEADS: Vision Pro mutator.");
 
             Visor.SpottingRange = Config.Bind(
                 "Harp visor", "Spotting range (metres)", 350f,
@@ -497,8 +443,8 @@ namespace MissionGunner
                 "Milsim movement", "Enabled", true,
                 "Master switch. Bots move like a trained section: squads advance by bounds under " +
                 "fire, walk instead of sprinting into a fight, check their corners and keep their " +
-                "spacing. Its feel settings are on the AHEADS: Bot Navigation mutator, which also " +
-                "switches it on for a match.");
+                "spacing. Its feel settings are on the Bot Navigation group of the AHEADS: Bot " +
+                "Mechanics mutator, which also switches it on for a match.");
 
             Milsim.Bound = Config.Bind(
                 "Milsim movement", "Bound by fire teams", true,
@@ -540,6 +486,7 @@ namespace MissionGunner
             SceneManager.sceneLoaded += OnSceneLoaded;
 
             HudRunner.Create();
+            VegetationRunner.Create();
             Mutators.ProbeGpus(Lltb.VoiceExe);
             Application.quitting += Lltb.StopVoice;
         }
@@ -548,6 +495,7 @@ namespace MissionGunner
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
             HudRunner.Destroy();
+            VegetationRunner.Destroy();
             Application.quitting -= Lltb.StopVoice;
             Lltb.StopVoice();
             _harmony.UnpatchSelf();
@@ -583,6 +531,9 @@ namespace MissionGunner
 
             // Squad callsigns are handed out per squad object; the squads belong to the old level.
             Callsigns.Reset();
+
+            // The vegetation objects registered by the culler belong to the old level.
+            VegetationCuller.Reset();
 
             // Terrain/MapMagic sets its own values while the level builds, so re-apply once it settles.
             TerrainApplier.RequestReapply();
@@ -624,71 +575,26 @@ namespace MissionGunner
             TerrainApplier.ResetDiagnostics();
             TerrainApplier.ApplyAll(true);
 
-            SweepLodGroups();
-        }
-
-        /// <summary>
-        /// Rate-limited sweep for the per-frame patches. MapMagic streams vegetation in over several
-        /// seconds, so a sweep every couple of seconds is plenty and avoids rebuilding the whole
-        /// scene every frame.
-        /// </summary>
-        internal static void SweepLodGroupsThrottled()
-        {
-            if (Time.time < _nextSweep)
-            {
-                return;
-            }
-
-            _nextSweep = Time.time + 2f;
-            SweepLodGroups();
-        }
-
-        private static float _nextSweep;
-
-        /// <summary>
-        /// Independent of any MapMagic layout: walks the whole scene and forces every LODGroup
-        /// outside the Terrain component hierarchy to its highest detail.
-        /// </summary>
-        private static void SweepLodGroups()
-        {
-            if (KeepTreeLodGroups.Value)
-            {
-                return;
-            }
-
-            var groups = UnityEngine.Object.FindObjectsOfType<LODGroup>();
-            int affected = 0;
-
-            for (int i = 0; i < groups.Length; i++)
-            {
-                var group = groups[i];
-                if (group == null)
-                {
-                    continue;
-                }
-
-                group.ForceLOD(0);
-                group.enabled = true;
-                affected++;
-            }
-
-            MissionGunnerPlugin.Log.LogInfo("swept " + affected + " LODGroups to full detail");
-
-            Concealment.RebuildCovers();
+            // Every vegetation object the culler manages is registered here, then refreshed
+            // incrementally as MapMagic streams the rest in.
+            VegetationCuller.ScanScene();
+            VegetationCuller.Tick();
         }
 
         internal static void ConfigureLodDisable(LodDisable lodDisable)
         {
-            // LodDisable disables LODGroups past maxDist, and a disabled group draws every LOD level
-            // at once. The sweep needs the groups left enabled, so push this far out of reach.
-            if (KeepTreeLodGroups.Value)
-            {
-                lodDisable.maxDist = Mathf.Max(VegetationDistance.Value, TreeLodGroupDistance.Value);
-            }
-            else
-            {
-                lodDisable.maxDist = FarDistance;
-            }
+            // This pass disables a LODGroup once the camera is past maxDist, and a disabled group
+            // stops culling its other levels - it draws all of them at once. That is the behaviour
+            // this feature exists to fix, so the pass is switched off while the culler owns the
+            // vegetation.
+            //
+            // Disabling the component does not stop a pass that is already running, so the pool
+            // walk is stopped outright and its distance pushed out of reach in case anything
+            // restarts it. Left at its 500 m default it would fight the distance bands.
+            lodDisable.StopAllCoroutines();
+            lodDisable.processing = false;
+            lodDisable.maxDist = 1e6f;
+            lodDisable.enabled = false;
         }
     }
 }

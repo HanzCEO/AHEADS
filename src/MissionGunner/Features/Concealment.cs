@@ -38,7 +38,7 @@ namespace MissionGunner
     {
         internal static ConfigEntry<bool> Enabled;
 
-        /// <summary>Enabled, and the "AHEADS: Concealment" mutator is ticked for this match.</summary>
+        /// <summary>Enabled, and the "Concealment" box on the "AHEADS: Bot Mechanics" mutator is ticked.</summary>
         internal static bool On
         {
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.Concealment); }
@@ -66,6 +66,25 @@ namespace MissionGunner
 
         private static readonly List<Cover> Covers = new List<Cover>();
 
+        /// <summary>Size of one cover-lookup cell, in metres.</summary>
+        private const float CellSize = 32f;
+
+        /// <summary>
+        /// Cover indices by grid cell. Cells are keyed by a hash, so two distant cells can share a
+        /// list; that only adds a candidate the exact box test then rejects, it can never hide one.
+        /// </summary>
+        private static readonly Dictionary<int, List<int>> Cells = new Dictionary<int, List<int>>();
+        private static readonly Stack<List<int>> FreeCells = new Stack<List<int>>();
+
+        /// <summary>Covers too large to index cell by cell; they are tested on every query.</summary>
+        private static readonly List<int> Big = new List<int>();
+
+        private static readonly List<int> Candidates = new List<int>();
+
+        /// <summary>The query that last tested a cover, so one cover is tested once per query.</summary>
+        private static int[] _seen = new int[0];
+        private static int _query;
+
         /// <summary>Bot actor index -> the last moment it genuinely saw the player.</summary>
         private static readonly Dictionary<int, float> LastSeen = new Dictionary<int, float>();
 
@@ -73,65 +92,20 @@ namespace MissionGunner
         private static int _loggedCovers;
 
         /// <summary>
-        /// Rebuilds the cover boxes. Called after each vegetation sweep, because MapMagic streams
-        /// chunks in over several seconds.
+        /// Rebuilds the cover boxes and their lookup grid. Called when the vegetation culler's set
+        /// of objects changes, because MapMagic streams chunks in over several seconds. The boxes
+        /// are the bounds the culler measured when it registered each object, so this no longer
+        /// searches the scene or reads every renderer.
         /// </summary>
         internal static void RebuildCovers()
         {
             Covers.Clear();
 
-            var groups = UnityEngine.Object.FindObjectsOfType<LODGroup>();
-            for (int i = 0; i < groups.Length; i++)
+            int count = VegetationCuller.EntryCount;
+            for (int i = 0; i < count; i++)
             {
-                var group = groups[i];
-                if (group == null)
-                {
-                    continue;
-                }
-
-                // LOD0 is the full-detail mesh, which the vegetation sweep pins in place. Fall back
-                // to whatever renderers are enabled if the group has only one level.
-                var lods = group.GetLODs();
-                Renderer[] renderers = null;
-
-                if (lods != null && lods.Length > 0)
-                {
-                    renderers = lods[0].renderers;
-                }
-
-                if (renderers == null || renderers.Length == 0)
-                {
-                    renderers = group.GetComponentsInChildren<Renderer>(false);
-                }
-
-                if (renderers.Length == 0)
-                {
-                    continue;
-                }
-
-                bool started = false;
-                var bounds = new Bounds();
-
-                for (int r = 0; r < renderers.Length; r++)
-                {
-                    var renderer = renderers[r];
-                    if (renderer == null)
-                    {
-                        continue;
-                    }
-
-                    if (!started)
-                    {
-                        bounds = renderer.bounds;
-                        started = true;
-                    }
-                    else
-                    {
-                        bounds.Encapsulate(renderer.bounds);
-                    }
-                }
-
-                if (!started || bounds.extents.sqrMagnitude <= 0.0001f)
+                Bounds bounds;
+                if (!VegetationCuller.BoundsAt(i, out bounds))
                 {
                     continue;
                 }
@@ -144,16 +118,195 @@ namespace MissionGunner
 
                 if (Diagnostic.Value && _loggedCovers++ < 6)
                 {
+                    var group = VegetationCuller.GroupAt(i);
                     MissionGunnerPlugin.Log.LogInfo(
-                        "cover '" + group.name + "' halfExtents " +
+                        "cover '" + (group != null ? group.name : "?") + "' halfExtents " +
                         bounds.extents.x.ToString("0.0") + "," + bounds.extents.y.ToString("0.0") + "," +
                         bounds.extents.z.ToString("0.0"));
                 }
             }
 
+            BuildGrid();
+            VegetationCuller.CoversRebuilt();
+
             if (Diagnostic.Value)
             {
                 MissionGunnerPlugin.Log.LogInfo("concealment: tracking " + Covers.Count + " cover boxes");
+            }
+        }
+
+        /// <summary>Places every cover box into each grid cell its footprint touches.</summary>
+        private static void BuildGrid()
+        {
+            foreach (var cell in Cells.Values)
+            {
+                cell.Clear();
+                FreeCells.Push(cell);
+            }
+
+            Cells.Clear();
+            Big.Clear();
+
+            // Every query stamps the covers it has already tested, so the stamp array is exactly
+            // one entry per cover and the counter starts from a clean slate.
+            if (_seen.Length < Covers.Count)
+            {
+                _seen = new int[Covers.Count];
+            }
+            else
+            {
+                Array.Clear(_seen, 0, _seen.Length);
+            }
+
+            _query = 0;
+
+            for (int i = 0; i < Covers.Count; i++)
+            {
+                var cover = Covers[i];
+
+                int minX = Cell(cover.Center.x - cover.Half.x);
+                int maxX = Cell(cover.Center.x + cover.Half.x);
+                int minZ = Cell(cover.Center.z - cover.Half.z);
+                int maxZ = Cell(cover.Center.z + cover.Half.z);
+
+                // Nothing that sits in thousands of cells is a piece of foliage.
+                if ((long)(maxX - minX + 1) * (maxZ - minZ + 1) > 4096)
+                {
+                    Big.Add(i);
+                    continue;
+                }
+
+                for (int x = minX; x <= maxX; x++)
+                {
+                    for (int z = minZ; z <= maxZ; z++)
+                    {
+                        Bucket(x, z).Add(i);
+                    }
+                }
+            }
+        }
+
+        private static int Cell(float position)
+        {
+            return Mathf.FloorToInt(position / CellSize);
+        }
+
+        private static int Key(int x, int z)
+        {
+            unchecked
+            {
+                return x * 73856093 ^ z * 19349663;
+            }
+        }
+
+        private static List<int> Bucket(int x, int z)
+        {
+            int key = Key(x, z);
+
+            List<int> cell;
+            if (Cells.TryGetValue(key, out cell))
+            {
+                return cell;
+            }
+
+            cell = FreeCells.Count > 0 ? FreeCells.Pop() : new List<int>(8);
+            Cells.Add(key, cell);
+            return cell;
+        }
+
+        /// <summary>Starts a candidate set; one <see cref="Hides"/> call is one query.</summary>
+        private static void BeginQuery()
+        {
+            Candidates.Clear();
+
+            if (++_query == int.MaxValue)
+            {
+                Array.Clear(_seen, 0, _seen.Length);
+                _query = 1;
+            }
+        }
+
+        private static void AddCell(int x, int z)
+        {
+            List<int> cell;
+            if (!Cells.TryGetValue(Key(x, z), out cell))
+            {
+                return;
+            }
+
+            for (int i = 0; i < cell.Count; i++)
+            {
+                int cover = cell[i];
+                if (_seen[cover] == _query)
+                {
+                    continue;
+                }
+
+                _seen[cover] = _query;
+                Candidates.Add(cover);
+            }
+        }
+
+        private static void AddBig()
+        {
+            for (int i = 0; i < Big.Count; i++)
+            {
+                int cover = Big[i];
+                if (_seen[cover] == _query)
+                {
+                    continue;
+                }
+
+                _seen[cover] = _query;
+                Candidates.Add(cover);
+            }
+        }
+
+        /// <summary>
+        /// The cell a point stands in holds every box that can contain it: a box is filed under
+        /// every cell of its own footprint.
+        /// </summary>
+        private static void CollectAround(Vector3 point)
+        {
+            AddBig();
+            AddCell(Cell(point.x), Cell(point.z));
+        }
+
+        /// <summary>The cells the sight line's ground projection crosses.</summary>
+        private static void CollectAlong(Vector3 from, Vector3 to)
+        {
+            AddBig();
+
+            float dx = to.x - from.x;
+            float dz = to.z - from.z;
+            int steps = Mathf.Max(1, Mathf.CeilToInt(Mathf.Sqrt(dx * dx + dz * dz) / (CellSize * 0.5f)));
+
+            int lastX = int.MinValue;
+            int lastZ = int.MinValue;
+
+            for (int step = 0; step <= steps; step++)
+            {
+                float t = (float)step / steps;
+                int x = Cell(from.x + dx * t);
+                int z = Cell(from.z + dz * t);
+
+                if (x == lastX && z == lastZ)
+                {
+                    continue;
+                }
+
+                lastX = x;
+                lastZ = z;
+
+                // Half a cell per step can cross into a diagonal cell and skip its two neighbours,
+                // so the ring around each sample is read too.
+                for (int ox = -1; ox <= 1; ox++)
+                {
+                    for (int oz = -1; oz <= 1; oz++)
+                    {
+                        AddCell(x + ox, z + oz);
+                    }
+                }
             }
         }
 
@@ -185,12 +338,17 @@ namespace MissionGunner
                 return true;
             }
 
-            // The common case: the player is standing inside a bush. Test the head and the feet,
-            // because at the edge of the leaves one can be inside while the other is not.
+            // The common case: the player is standing inside a bush. Only the boxes filed under the
+            // player's own grid cell can contain them, so this no longer walks the whole level.
             var feet = player.Position();
-            for (int i = 0; i < Covers.Count; i++)
+            BeginQuery();
+            CollectAround(body);
+            CollectAround(feet);
+
+            for (int i = 0; i < Candidates.Count; i++)
             {
-                if (Contains(Covers[i], body) || Contains(Covers[i], feet))
+                var cover = Covers[Candidates[i]];
+                if (Contains(cover, body) || Contains(cover, feet))
                 {
                     return true;
                 }
@@ -201,10 +359,13 @@ namespace MissionGunner
                 return false;
             }
 
-            // Otherwise foliage may be lying across the line of sight.
-            for (int i = 0; i < Covers.Count; i++)
+            // Otherwise foliage may be lying across the line of sight, so only the boxes along
+            // that line have to be tested.
+            CollectAlong(eye, body);
+
+            for (int i = 0; i < Candidates.Count; i++)
             {
-                if (SegmentHits(Covers[i], eye, body))
+                if (SegmentHits(Covers[Candidates[i]], eye, body))
                 {
                     return true;
                 }

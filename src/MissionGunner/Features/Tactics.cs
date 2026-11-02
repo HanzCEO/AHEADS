@@ -37,7 +37,7 @@ namespace MissionGunner
     {
         internal static ConfigEntry<bool> Enabled;
 
-        /// <summary>Enabled, and the "AHEADS: Squad Tactics" mutator is ticked for this match.</summary>
+        /// <summary>Enabled, and the "Squad Tactics" box on the "AHEADS: The Brotherhood" mutator is ticked.</summary>
         internal static bool On
         {
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.Tactics); }
