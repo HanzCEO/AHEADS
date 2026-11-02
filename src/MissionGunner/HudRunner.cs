@@ -60,6 +60,7 @@ namespace MissionGunner
             Suppression.Tick,
             Visor.Tick,
             NerveSystem.Tick,
+            Fx.Tick,
             Lltb.SyncVoice,
             Lltb.UpdateVoice
         };
@@ -70,6 +71,7 @@ namespace MissionGunner
             Compass.Draw,
             Lltb.Draw,
             Suppression.Draw,
+            Fx.Draw,
             NerveSystem.Draw
         };
 
@@ -92,6 +94,15 @@ namespace MissionGunner
             {
                 Guard(Draws[i]);
             }
+        }
+
+        /// <summary>
+        /// Runs after the camera has moved for the frame, which is what the world-space effects need:
+        /// the explosion quads are built facing the camera and must not lag a frame behind it.
+        /// </summary>
+        private void LateUpdate()
+        {
+            Guard(Fx.LateUpdate);
         }
 
         /// <summary>

@@ -13,9 +13,9 @@ using UnityEngine;
 namespace MissionGunner
 {
     /// <summary>
-    /// The mod's mutators in the game's own mutator picker: seven of them, named "AHEADS: Name".
+    /// The mod's mutators in the game's own mutator picker: eight of them, named "AHEADS: Name".
     ///
-    /// Several features share one mutator, because they are one way to play rather than seven:
+    /// Several features share one mutator, because they are one way to play rather than eight:
     /// Compass and Harp Visor are what you see (Vision Pro), the four bot behaviour features are how
     /// the bots move (Bot Mechanics), and the fire team, its radio, the tactics and the platoon net
     /// are one squad game (The Brotherhood). Ticking one of them in the match setup switches nothing
@@ -42,7 +42,8 @@ namespace MissionGunner
     /// a mutator drops it from old setups.
     ///
     /// Nerve System has a mutator of its own because it is the one feature about what the player
-    /// feels rather than about what the bots do. Everything it will grow into belongs there.
+    /// feels rather than about what the bots do. Everything it will grow into belongs there. FX is
+    /// the other one that is about the player's picture of the battle rather than about the bots.
     ///
     /// Full Vegetation Render carries every draw distance (<see cref="Vegetation"/>): grass, the
     /// full-detail radius, the vegetation and tree cut-offs, the terrain-tree LOD knobs and the
@@ -74,7 +75,8 @@ namespace MissionGunner
             Voices,
             Tactics,
             Platoon,
-            NerveSystem
+            NerveSystem,
+            Explosions
         }
 
         /// <summary>The mutators in the picker. <see cref="Names"/> is in this order.</summary>
@@ -86,7 +88,8 @@ namespace MissionGunner
             EarPro,
             Suppression,
             Brotherhood,
-            NerveSystem
+            NerveSystem,
+            Fx
         }
 
         private const string DeviceField = "device";
@@ -131,7 +134,9 @@ namespace MissionGunner
             Row(Feature.Platoon, Picker.Brotherhood, "platoon", "Platoon Coordination"),
             Row(Feature.Brotherhood, Picker.Brotherhood, "fireTeam", "Long Live The Brotherhood"),
 
-            Row(Feature.NerveSystem, Picker.NerveSystem, "nerveSystem", null)
+            Row(Feature.NerveSystem, Picker.NerveSystem, "nerveSystem", null),
+
+            Row(Feature.Explosions, Picker.Fx, "explosions", null)
         };
 
         private static readonly string[] Names =
@@ -142,7 +147,8 @@ namespace MissionGunner
             "AHEADS: Ear Pro",
             "AHEADS: Suppression",
             "AHEADS: The Brotherhood",
-            "AHEADS: Nerve System"
+            "AHEADS: Nerve System",
+            "AHEADS: FX"
         };
 
         private static readonly string[] Descriptions =
@@ -164,7 +170,10 @@ namespace MissionGunner
                 "threats, both teams fight as squads, and the squads around you form a platoon that " +
                 "talks on the net. Squad voices needs the fire team.",
             "Dying has weight: when you are killed the edges of the screen close in and the world goes " +
-                "black for a moment, instead of cutting the view away."
+                "black for a moment, instead of cutting the view away.",
+            "Explosions are explosions: a white-hot flash, a fireball that rises and cools, a shockwave " +
+                "across the ground, sparks and debris, and smoke that hangs where the blast went off. A " +
+                "close one whites out the screen, shakes the camera and lights the ground."
         };
 
         private static readonly Color32[] Accents =
@@ -175,7 +184,8 @@ namespace MissionGunner
             new Color32(64, 120, 120, 255),
             new Color32(104, 100, 92, 255),
             new Color32(150, 60, 50, 255),
-            new Color32(48, 44, 52, 255)
+            new Color32(48, 44, 52, 255),
+            new Color32(112, 66, 30, 255)
         };
 
         private static readonly MethodInfo RegisterMutator = AccessTools.Method(typeof(ModManager), "RegisterMutator");
@@ -601,6 +611,14 @@ namespace MissionGunner
                 case Feature.NerveSystem:
                     ranges.Add(Slider(NerveSystem.BlackoutSecondsId, "Blackout (s)", order, NerveSystem.DefaultBlackoutSeconds, 0.2f, 3f, false));
                     bools.Add(Checkbox(NerveSystem.StayBlackId, "Stay black until you respawn", order + 1, false));
+                    break;
+
+                // How big and how long the blast is drawn, and how much of it the player feels.
+                case Feature.Explosions:
+                    ranges.Add(Slider(Fx.ScaleId, "Explosion size", order, Fx.DefaultScale, 0.4f, 2.5f, false));
+                    ranges.Add(Slider(Fx.SmokeSecondsId, "Smoke (s)", order + 1, Fx.DefaultSmokeSeconds, 0f, 10f, false));
+                    ranges.Add(Slider(Fx.ShakeId, "Camera shake", order + 2, Fx.DefaultShake, 0f, 2f, false));
+                    bools.Add(Checkbox(Fx.FlashId, "Screen flash up close", order + 3, true));
                     break;
             }
         }

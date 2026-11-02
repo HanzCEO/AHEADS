@@ -9,7 +9,7 @@ mutators you want when you set up a match; a feature runs only in a match its mu
 and only while its own box on that mutator is still on. They are off until you tick them, and the
 game saves them with the rest of the setup, like any mutator.
 
-There are seven mutators. Features that are one way of playing share one of them:
+There are eight mutators. Features that are one way of playing share one of them:
 
 | Mutator | Groups on its settings button |
 | --- | --- |
@@ -20,6 +20,7 @@ There are seven mutators. Features that are one way of playing share one of them
 | `AHEADS: Suppression` | 11 - near misses, concussion, bots that will not walk into fire |
 | `AHEADS: The Brotherhood` | 7 - fire team, squad radio and squad voices, 8 - squad and team tactics, 10 - the platoon net |
 | `AHEADS: Nerve System` | 14 - what the player feels; it starts with dying |
+| `AHEADS: FX` | 15 - explosions |
 
 Ticking a mutator does not switch its features on by itself. Each feature has its own tick box on
 the mutator's settings button, under a header naming it, and every box starts on: tick `AHEADS: Bot
@@ -37,7 +38,9 @@ Long Live The Brotherhood's holds the fire team size. Squad Voices' picks the ea
 GPU C... with its name, in the order Windows lists them, then the CPU. It starts on the GPU with the
 most dedicated memory, and the list is made afresh each time the game starts. Nerve System stands on
 its own because it is not about the bots (feature 14): it holds the blackout length and whether the
-black holds until you respawn. A feature's `Enabled`
+black holds until you respawn. FX stands on its own for the same reason (feature 15): it holds the
+size of an explosion, how long its smoke hangs, how hard it shakes the camera and whether a close one
+whites out the screen. A feature's `Enabled`
 (or `Full vegetation render`) entry in the config is still a master switch: off, its box on the
 mutator does nothing.
 
@@ -1038,13 +1041,68 @@ Under `[Nerve system]` in the config:
 | --- | --- | --- |
 | `Enabled` | `true` | Master switch. |
 
+## Feature 15 - explosion FX
+
+An explosion in Ravenfield is a damage event with a prefab stuck on the projectile. A grenade and a
+tank shell look much the same, the burst is over in a moment, nothing lights the ground, and nothing
+is left behind. This feature draws its own blast over the vanilla one, in layers, each with the timing
+that makes it read as a blast:
+
+| Layer | Lifetime | What it does |
+| --- | --- | --- |
+| Flash | 0.13 s | A white-hot burst at the point of detonation, at full brightness on the first frame. |
+| Core | 0.42 s | Three overlapping quads behind the flash, cooling from white through yellow to orange. |
+| Fireball | 1.15 s | 14 puffs thrown outward and up, expanding and cooling, with a slow flicker so the ball boils. |
+| Shockwave | 0.5 s | A thin ring across the ground, fast at first and then slowing. In the air it is a shell in the camera's plane instead. |
+| Dust | 1.5 s | A second, slower ring of dust along the ground, as wide as the blast is big. |
+| Sparks | 1 s | 26 streaks, stretched along their own velocity, thrown out under gravity and cooling. |
+| Debris | 2.2 s | 12 dark chunks on ballistic arcs that settle on the ground. |
+| Smoke | `Smoke (s)` | 16 puffs that rise, expand, drift on a wind of their own and cool from warm grey to pale grey. |
+
+On top of that, a blast close enough to hurt also whites out the screen for a frame, shakes the camera
+through the game's own `PlayerFpParent.ApplyScreenshake`, and lights the ground through its pooled
+muzzle-flash light.
+
+Two things about the drawing:
+
+- **No shader of its own.** A mod cannot ship a shader asset and a Unity build cannot compile one at
+  run time, so the effects are geometry: quads in one mesh, drawn through the game's own particle
+  shaders (`Particles/Additive` and `Particles/Alpha Blended`, both present in the build) with
+  textures generated in code at level load - a soft glow, a noise-filled smoke puff and a shockwave
+  ring. See *Notes* for why brightness lives in the material tint rather than the vertex colours.
+- **Found through the game's own event.** `ActorManager.OnExplosion` is a public
+  `UnityEvent<ExplosionInfo>` the game invokes in `ActorManager.Explode`, and every path into a blast
+  goes through that method: grenades, rockets, tank shells, C4, destructibles, scripts. Listening
+  there catches all of them without a patch on a method with two overloads.
+
+A blast under water is a column of steam and a ring on the surface rather than a fireball. Vehicle
+wrecks explode through `Vehicle.Explode` and keep their own prefabs.
+
+### Settings
+
+On the `AHEADS: FX` mutator's settings button:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | on | The feature's box on the mutator. |
+| `Explosion size` | `1` | Multiplies every drawn size. 0.4 to 2.5. |
+| `Smoke (s)` | `4.5` | How long a blast's smoke hangs. 0 turns the smoke off. |
+| `Camera shake` | `1` | How hard a nearby blast shakes the camera. 0 turns it off. |
+| `Screen flash up close` | on | Off keeps the white-out off the screen; the world effect is unchanged. |
+
+Under `[Explosion FX]` in the config:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | `true` | Master switch. |
+
 ## Layout
 
 ```
 src\MissionGunner\
   Plugin.cs                         entry point: config binding, Harmony, scene hooks, feature 1
   Patches.cs                        every Harmony patch, each forwarding to its feature
-  Mutators.cs                       the seven AHEADS mutators, their groups, and the voice device list
+  Mutators.cs                       the eight AHEADS mutators, their groups, and the voice device list
   HudRunner.cs                      per-frame driver for the overlays
   HudStyle.cs                       shared Ravenfield-style look: game font, outlines, team colours
   Phrases.cs                        several wordings of one radio line, never the same twice in a row
@@ -1076,6 +1134,7 @@ src\MissionGunner\
     PlayerView.cs                   the local player's camera, and whether he is spectating
     Milsim.cs                       feature 13 - bounding, walk-not-sprint, corners and spacing
     NerveSystem.cs                  feature 14 - the death blackout, and what the player feels
+    Fx.cs                           feature 15 - explosions: flash, fireball, shockwave, smoke
     BotDirector.cs                  the arbiter: one decision per bot, for every movement seam
   MissionGunner.cfg.example         default config template
 build.ps1                           builds every .cs under src\MissionGunner and deploys
@@ -1350,6 +1409,27 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   there is more than one way a player ends up on the death path (`Actor.Damage`, a scripted kill, the
   game over sequence); `dead` is set at the top of `Die`, and `LocalPlayer.actor` is only ever
   replaced when the next controller is created, so the poll sees every death and no respawn as one.
+- The explosion FX listens on `ActorManager.OnExplosion`, not on `ActorManager.Explode`. Both
+  overloads of `Explode` funnel into the one that invokes that `UnityEvent`, and a patch would have to
+  pick one of them - or both - to see every blast. `ActorManager.instance` is rebuilt with each level,
+  so the listener is re-attached whenever the instance changes; the event on a destroyed manager is
+  gone with it and does not need removing.
+- The FX quads are drawn with `Graphics.DrawMesh` against an explicit camera. That is what keeps them
+  out of the first-person view-model camera, which renders the same scene from a different transform:
+  without the camera argument every quad would be drawn twice, once slightly offset.
+- A mesh vertex colour is quantised to bytes and cannot carry a value above 1, so an explosion cannot
+  be made to bloom through its vertex colours. Brightness above white is the material's `_TintColor`
+  instead, and the per-quad colour only carries hue and alpha. The legacy particle shaders multiply
+  their output by two, so the tints here are set to about half of the colour that is wanted.
+- `PlayerFpParent.ApplyScreenshake` clamps both of its arguments (magnitude to 50, iterations to 15)
+  and each iteration is 0.17 s, so passing a bigger number does not shake harder - it just runs a
+  two-and-a-half-second wobble at the maximum. The FX numbers are kept inside that range so the shake
+  is as long as it was meant to be.
+- The FX textures are generated at level load, not on the first grenade. Two of them are 256x256 with
+  four octaves of value noise, a few milliseconds that are invisible during a load and a visible hitch
+  in the middle of a firefight.
+- One mesh per material is rebuilt each frame and its vertex arrays are reused across frames. Several
+  blasts at once with fresh arrays per draw call was megabytes of garbage a second.
 - `FirstSeenCleanup` runs before the marker lists are cleared, not after. Pruning against a list that
   had just been emptied dropped every marker's timestamp every two seconds, so every bracket blinked
   out and faded back in on a two-second cycle.

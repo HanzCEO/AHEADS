@@ -508,6 +508,14 @@ namespace MissionGunner
                 "the view away, and the black lifts after a moment - or holds until the next spawn. " +
                 "The look settings are on the AHEADS: Nerve System mutator.");
 
+            Fx.Enabled = Config.Bind(
+                "Explosion FX", "Enabled", true,
+                "Master switch. Blasts get a flash, a fireball that rises and cools, a shockwave, " +
+                "sparks, debris and smoke that hangs where the explosion went off; a close one " +
+                "whites out the screen, shakes the camera and lights the ground. Drawn on top of the " +
+                "game's own explosion. The size, the smoke and the shake are on the AHEADS: FX " +
+                "mutator.");
+
             Logger.LogInfo("Mission Gunner loaded.");
 
             // PatchAll(Type) only scans that type's nested types, and it silently found none of this
@@ -572,6 +580,7 @@ namespace MissionGunner
             Visor.Reset();
             Milsim.Reset();
             NerveSystem.Reset();
+            Fx.Reset();
             BotDirector.Reset();
 
             // Squad callsigns are handed out per squad object; the squads belong to the old level.
