@@ -412,6 +412,35 @@ namespace MissionGunner
             {
                 Lltb.OnSquadOrder(__instance, order);
                 Platoon.OnSquadOrder(__instance, order);
+                Tactics.OnSquadOrder(__instance, order);
+            }
+        }
+
+        // Squad.RequestNewOrder: a squad that is only waiting - for the player to mount up, for the
+        // lift, for a door - has no leader path, and vanilla reads that after three seconds as "give
+        // it another job". That re-tasks it every few seconds and can land it on the other side of
+        // the map, so it holds the objective it was given for a while instead.
+        [HarmonyPatch(typeof(Squad), "RequestNewOrder")]
+        private static class SquadRequestNewOrderPatch
+        {
+            private static bool Prefix(Squad __instance)
+            {
+                return Tactics.AllowRequestNewOrder(__instance);
+            }
+        }
+
+        // Squad.CanReachSpawnPoint: a land point's vehicle filter says a boat cannot get there, and
+        // CarryOutOrder reads that as "get out" - into the sea, abandoning the boat. A point with a
+        // landing zone is reachable by boat, and MoveToSpawnPoint already sails it ashore.
+        [HarmonyPatch(typeof(Squad), "CanReachSpawnPoint")]
+        private static class SquadCanReachSpawnPointPatch
+        {
+            private static void Postfix(Squad __instance, SpawnPoint target, ref bool __result)
+            {
+                if (!__result)
+                {
+                    __result = Tactics.ReachesByBoat(__instance, target);
+                }
             }
         }
 
@@ -446,9 +475,25 @@ namespace MissionGunner
         [HarmonyPatch(typeof(Squad), "ExitVehicle")]
         private static class SquadExitVehiclePatch
         {
+            private static bool Prefix(Squad __instance)
+            {
+                return Lltb.AllowSquadExit(__instance);
+            }
+
             private static void Postfix(Squad __instance)
             {
                 Lltb.OnSquadExitVehicle(__instance);
+            }
+        }
+
+        // Actor.EnterSeat: the player's own squadmates hold the passenger seats, and a vehicle that
+        // forbids player seat swaps then leaves the driver's seat as the only one they can take.
+        [HarmonyPatch(typeof(Actor), "EnterSeat")]
+        private static class ActorEnterSeatPatch
+        {
+            private static void Prefix(Actor __instance, Seat seat, bool kickOutOccupant)
+            {
+                Lltb.TakeSeatFromSquadmate(__instance, seat, kickOutOccupant);
             }
         }
 

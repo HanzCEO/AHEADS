@@ -196,6 +196,14 @@ namespace MissionGunner
                 return true;
             }
 
+            // A fire team drill is the player's own order and owns this bot's movement until it
+            // ends: a bound back out of contact must not be frozen by the bounding doctrine, by
+            // going to ground under fire, or by a corner.
+            if (Lltb.Drilling(bot))
+            {
+                return true;
+            }
+
             var squad = bot.GetSquad();
             return squad != null && squad.pickingUpPassengers;
         }

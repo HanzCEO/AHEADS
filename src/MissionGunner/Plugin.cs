@@ -182,9 +182,17 @@ namespace MissionGunner
                 "reinforces points the enemy is closing on, counter-attacks a point it just lost, takes " +
                 "empty neutral points, and stops feeding squads one at a time into a point held in strength.");
 
+            Tactics.HoldOrders = Config.Bind(
+                "Squad tactics", "Hold the objective", true,
+                "A squad keeps the objective it was given for two minutes instead of asking for a new " +
+                "one. Vanilla counts three seconds with no leader path as being stuck and re-tasks the " +
+                "squad, which includes simply waiting for the player, for a lift or to mount up, so " +
+                "orders changed every few seconds and a squad in a boat could be sent ashore to look " +
+                "for a ground vehicle.");
+
             Tactics.Diagnostic = Config.Bind(
                 "Squad tactics", "Log diagnostics", false,
-                "Writes flanking moves and lost points to the BepInEx log.");
+                "Writes flanking moves, lost points and orders held to the BepInEx log.");
 
             RouteVariety.Enabled = Config.Bind(
                 "Bot route variety", "Enabled", true,
@@ -305,6 +313,35 @@ namespace MissionGunner
             Lltb.Diagnostic = Config.Bind(
                 "Long Live The Brotherhood", "Log diagnostics", false,
                 "Logs spawn holds, squad composition, role assignment and every callout.");
+
+            Lltb.CommandsEnabled = Config.Bind(
+                "Fire team orders", "Enabled", true,
+                "Master switch for the two drills the player can call. Cover me: the riflemen and the " +
+                "automatic rifleman take cover where they stand and cover the player's move, while the " +
+                "leader and the specialists go with the player. Break contact: the team bounds back " +
+                "out of the fight, one element covering while the other moves.");
+
+            Lltb.CoverKey = Config.Bind(
+                "Fire team orders", "Cover me", new KeyboardShortcut(KeyCode.H),
+                "Leaves the squad's riflemen on overwatch where they are and sends them the way the " +
+                "player is going (the spot under the crosshair, or straight ahead). Press again to " +
+                "recall them.");
+
+            Lltb.BreakKey = Config.Bind(
+                "Fire team orders", "Break contact", new KeyboardShortcut(KeyCode.J),
+                "Runs the break-contact drill: the squad bounds back away from the enemy, one element " +
+                "covering while the other moves, then rallies on the player.");
+
+            Lltb.CoverSeconds = Config.Bind(
+                "Fire team orders", "Riflemen cover for (seconds)", 45f,
+                new ConfigDescription(
+                    "How long the riflemen hold their overwatch after Cover me before they rejoin on " +
+                    "their own. Pressing the key again recalls them at once.",
+                    new AcceptableValueRange<float>(5f, 300f)));
+
+            Lltb.CommandDiagnostic = Config.Bind(
+                "Fire team orders", "Log diagnostics", false,
+                "Logs every drill: who holds where, who bounds where, and when a drill ends.");
 
             Lltb.VoiceEnabled = Config.Bind(
                 "Squad voices", "Enabled", true,

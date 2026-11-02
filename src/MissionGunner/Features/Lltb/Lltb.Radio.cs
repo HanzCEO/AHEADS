@@ -89,6 +89,10 @@ namespace MissionGunner
             // still running this frame.
             EnforceRally();
 
+            // The drills poll their keys on every frame, so a tap cannot fall between two of the
+            // 0.2 s passes below.
+            TickCommands();
+
             if (!On || GameManager.instance == null || Time.time < _nextTick)
             {
                 return;
@@ -421,7 +425,11 @@ namespace MissionGunner
         internal static void OnSquadExitVehicle(Squad squad)
         {
             var leader = SpeakingLeader(squad);
-            if (leader == null || _quietExit)
+
+            // Harmony runs a postfix even when the prefix skipped the original, and a squad that is
+            // still holding a vehicle never got as far as dropping the claim - that is an exit the
+            // mod refused, and nobody left the vehicle, so there is nothing to announce.
+            if (leader == null || _quietExit || squad.HasSquadVehicle())
             {
                 return;
             }

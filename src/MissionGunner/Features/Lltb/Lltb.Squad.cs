@@ -191,6 +191,14 @@ namespace MissionGunner
                 PushChat("Squad", HudStyle.TeamColor(player.team),
                          "Long Live The Brotherhood: " + squad.members.Count + "-man fire team formed. " +
                          "You are " + RoleName(playerRole) + ".");
+
+                // The drills are keys, so the one place they are discoverable in game is here.
+                if (CommandsEnabled.Value)
+                {
+                    PushChat("Squad", HudStyle.TeamColor(player.team),
+                             "Fire team orders: " + CoverKey.Value + " cover me, " +
+                             BreakKey.Value + " break contact.");
+                }
             }
 
             if (rally && changed)
@@ -368,6 +376,11 @@ namespace MissionGunner
 
             // Anything still held from an earlier rally is released first. Clearing the list without
             // releasing would strand those bots with their movement overridden for good.
+            if (_drill != Drill.None)
+            {
+                EndDrill(DrillLine.None);
+            }
+
             ReleaseHeld();
 
             _rallyDeadline = Time.time + RallySeconds.Value + 1f;
@@ -513,7 +526,7 @@ namespace MissionGunner
             for (int i = 0; i < squad.aiMembers.Count; i++)
             {
                 var ai = squad.aiMembers[i];
-                if (ai == null || !ai.isDefaultMovementOverridden || RallyHeld.Contains(ai))
+                if (ai == null || !ai.isDefaultMovementOverridden || RallyHeld.Contains(ai) || Drilling(ai))
                 {
                     continue;
                 }

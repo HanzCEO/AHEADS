@@ -26,12 +26,18 @@ namespace MissionGunner
     ///   5. The AI commander picks orders from fixed priorities. It does not see a point that is
     ///      about to be attacked, does not try to retake a point it just lost, and keeps sending
     ///      squads one after another into a point it knows is held in strength.
+    ///   6. A squad that has had no leader path for three seconds is treated as stuck and re-tasked,
+    ///      so a squad that is only waiting - for the player, for a lift, to mount up - throws its
+    ///      objective away and is handed a new one, over and over. A squad in a boat is worse off:
+    ///      the point's vehicle filter says a watercraft cannot get there, and "cannot get there"
+    ///      makes the squad step out where it is, in open water.
     ///
     /// This class adds those decisions on top of the vanilla AI rather than replacing it:
     /// fire from cover when engaged anywhere on the map, keep the squad together, watch the squad's
-    /// contact, send a nearby squad round the flank of a squad in contact, and adjust the
-    /// commander's order priorities from what the team has actually seen. Everything it uses is
-    /// what the team's bots know: an enemy counts only once a bot on that team has spotted it.
+    /// contact, send a nearby squad round the flank of a squad in contact, adjust the commander's
+    /// order priorities from what the team has actually seen, and keep a squad on the objective it
+    /// was given until it has had a fair go at it. Everything it uses is what the team's bots know:
+    /// an enemy counts only once a bot on that team has spotted it.
     /// </summary>
     internal static class Tactics
     {
@@ -49,6 +55,7 @@ namespace MissionGunner
         internal static ConfigEntry<bool> FlankSupport;
         internal static ConfigEntry<float> FlankRange;
         internal static ConfigEntry<bool> CommanderAwareness;
+        internal static ConfigEntry<bool> HoldOrders;
         internal static ConfigEntry<bool> Diagnostic;
 
         // Squad knowledge.
@@ -70,6 +77,21 @@ namespace MissionGunner
         private const float ThreatRadius = 80f;         // beyond a point's capture range
         private const float CounterattackWindow = 90f;
 
+        // Holding an objective. Vanilla re-tasks a squad that has had no leader path for 3 s, so
+        // the hold has to be long enough to cover waiting for the player, a lift or a landing.
+        private const float HoldSeconds = 120f;
+        private const float ReissueGap = 8f;            // between route re-issues while held
+        private const int MaxReissues = 12;             // per order, so a stuck squad is not hammered
+
+        /// <summary>One squad's current objective, and since when it has had it.</summary>
+        private sealed class Hold
+        {
+            internal Order Order;
+            internal float Since;
+            internal float Reissued;
+            internal int Reissuing;
+        }
+
         private sealed class Intel
         {
             internal Vector3 Contact;
@@ -88,6 +110,7 @@ namespace MissionGunner
         }
 
         private static readonly Dictionary<Squad, Intel> Squads = new Dictionary<Squad, Intel>();
+        private static readonly Dictionary<Squad, Hold> Holds = new Dictionary<Squad, Hold>();
         private static readonly List<Flank> Flanks = new List<Flank>();
         private static readonly Dictionary<Order, int> OrderBonus = new Dictionary<Order, int>();
         private static readonly Dictionary<SpawnPoint, int> LastOwner = new Dictionary<SpawnPoint, int>();
@@ -99,6 +122,7 @@ namespace MissionGunner
         private static MethodInfo _coverTowardsDirection;
         private static MethodInfo _issueMovement;
         private static FieldInfo _lookDirection;
+        private static FieldInfo _scriptedConsumer;
         private static readonly object[] OneArg = new object[1];
         private static NNConstraint _navmesh;
 
@@ -106,10 +130,31 @@ namespace MissionGunner
         private static float _nextSquadPass;
         private static float _nextCommander;
         private static int _logged;
+        private static int _loggedHolds;
+
+        /// <summary>
+        /// <c>TriggerOnSquadRequestsNewOrder.activeConsumer</c>: a map script that decides what a
+        /// squad does when it asks for a new order. Per-assembly access, because the field is in a
+        /// namespace of its own.
+        /// </summary>
+        private static FieldInfo ScriptedConsumer
+        {
+            get
+            {
+                if (_scriptedConsumer == null)
+                {
+                    _scriptedConsumer = AccessTools.Field(
+                        typeof(Ravenfield.Trigger.TriggerOnSquadRequestsNewOrder), "activeConsumer");
+                }
+
+                return _scriptedConsumer;
+            }
+        }
 
         internal static void Reset()
         {
             Squads.Clear();
+            Holds.Clear();
             Flanks.Clear();
             OrderBonus.Clear();
             LastOwner.Clear();
@@ -120,6 +165,7 @@ namespace MissionGunner
             _nextSquadPass = 0f;
             _nextCommander = 0f;
             _logged = 0;
+            _loggedHolds = 0;
         }
 
         /// <summary>Polled from <see cref="HudRunner.Update"/>.</summary>
@@ -303,6 +349,13 @@ namespace MissionGunner
                 return;
             }
 
+            // A drill has put this bot on a cover of its own; sending it to a temporary one would
+            // walk it out of the bound the player ordered.
+            if (Lltb.Drilling(ai))
+            {
+                return;
+            }
+
             if (actor.activeWeapon == null || actor.activeWeapon.IsMeleeWeapon())
             {
                 return;
@@ -411,6 +464,13 @@ namespace MissionGunner
             var squad = ai.squad;
             if (squad == null || squad.HasPlayerLeader() || squad.HasSquadVehicle() || squad.members.Count < 2 ||
                 ai.IsMovingToCover())
+            {
+                return sprint;
+            }
+
+            // A drill may deliberately leave half the team behind while the other half runs back;
+            // keeping the squad together must not turn its bound into a walk.
+            if (Lltb.Drilling(ai))
             {
                 return sprint;
             }
@@ -655,7 +715,12 @@ namespace MissionGunner
             return false;
         }
 
-        private static bool SnapToNavmesh(ref Vector3 point)
+        /// <summary>
+        /// Moves a point onto walkable ground, or refuses it. Shared with the fire team drills
+        /// (<see cref="Lltb"/>), which bound backwards from the contact and must not aim a squadmate
+        /// into a wall or off the map.
+        /// </summary>
+        internal static bool SnapToNavmesh(ref Vector3 point)
         {
             var astar = AstarPath.active;
             if (astar == null)
@@ -698,8 +763,204 @@ namespace MissionGunner
             return OrderBonus.TryGetValue(order, out bonus) ? bonus : 0;
         }
 
+        /// <summary>
+        /// Called from the <c>Squad.AssignOrder</c> postfix: starts the squad's commitment to the
+        /// order it has just been given. See <see cref="AllowRequestNewOrder"/>.
+        /// </summary>
+        internal static void OnSquadOrder(Squad squad, Order order)
+        {
+            if (squad == null)
+            {
+                return;
+            }
+
+            if (!On || !HoldOrders.Value || order == null || order.isIssuedByPlayer)
+            {
+                Holds.Remove(squad);
+                return;
+            }
+
+            Hold hold;
+            if (!Holds.TryGetValue(squad, out hold))
+            {
+                hold = new Hold();
+                Holds[squad] = hold;
+            }
+
+            hold.Order = order;
+            hold.Since = Time.time;
+            hold.Reissued = Time.time;
+            hold.Reissuing = 0;
+        }
+
+        /// <summary>
+        /// Called from the <c>Squad.RequestNewOrder</c> prefix. False keeps the squad on the
+        /// objective it already has.
+        ///
+        /// <see cref="Squad.UpdateOrders"/> treats three seconds with no path on the leader - after
+        /// two movement re-issues - as "this squad is stuck, give it another job". Nothing checks
+        /// whether the squad is simply *waiting*: for the player to mount up, for the lift, for a
+        /// door. So a squad that pauses throws its objective away and asks the commander for a new
+        /// one, which can be anywhere on the map, and it can do that again three seconds later.
+        ///
+        /// The boot-and-boat case is the one that shows: the fire team waits at the boat for the
+        /// player, the commander re-tasks it, its new order names another point, the watercraft
+        /// route takes the squad ashore at whatever landing zone is nearest, and the new order -
+        /// with no vehicle claimed now - has the squad hunting a ground vehicle inland. It reads as
+        /// the commander changing his mind every few seconds.
+        ///
+        /// A squad therefore keeps an order for <see cref="HoldSeconds"/> before the commander may
+        /// re-task it, and while it waits its route is re-issued along the same segment so a squad
+        /// that is not waiting for anything still gets unstuck. A finished order is not affected:
+        /// asking for the next one is exactly what <c>RequestNewOrder</c> is for.
+        /// </summary>
+        internal static bool AllowRequestNewOrder(Squad squad)
+        {
+            try
+            {
+                return HoldsOrder(squad);
+            }
+            catch (Exception e)
+            {
+                // A prefix that throws would break the squad's own update. Failing to hold only
+                // means the commander re-tasks the squad, which is what vanilla does.
+                if (_logged++ < 5)
+                {
+                    MissionGunnerPlugin.Log.LogWarning("tactics: hold: " + e);
+                }
+
+                return true;
+            }
+        }
+
+        private static bool HoldsOrder(Squad squad)
+        {
+            if (!On || !HoldOrders.Value || squad == null)
+            {
+                return true;
+            }
+
+            var order = squad.order;
+            if (order == null || order.isIssuedByPlayer || squad.HasPlayerLeader())
+            {
+                return true;
+            }
+
+            // A finished order is the one thing this call is meant for.
+            if (squad.OrderIsDone())
+            {
+                return true;
+            }
+
+            // A scripted mode may be the one deciding what a squad does next. Its trigger is
+            // called from this method, so blocking the call would block the trigger too.
+            if (ScriptedConsumer != null && ScriptedConsumer.GetValue(null) != null)
+            {
+                return true;
+            }
+
+            Hold hold;
+            if (!Holds.TryGetValue(squad, out hold) || hold.Order != order)
+            {
+                // Given before the feature was on, or by something that did not go through
+                // AssignOrder: count from now.
+                hold = new Hold { Order = order, Since = Time.time, Reissued = Time.time };
+                Holds[squad] = hold;
+            }
+
+            if (Time.time - hold.Since >= HoldSeconds)
+            {
+                return true;
+            }
+
+            // Still committed: give the route another go, along the segment it already had, so a
+            // squad that is not waiting for anything is not left standing. A squad in a fight is
+            // left alone - it is standing still on purpose, and re-issuing a segment takes it out
+            // of cover. The segment is re-used rather than re-planned because a re-plan picks a
+            // fresh landing zone for a watercraft and walks the boat up and down the shore.
+            if (Time.time - hold.Reissued >= ReissueGap && hold.Reissuing++ < MaxReissues &&
+                !squad.IsInCombat())
+            {
+                hold.Reissued = Time.time;
+                squad.ReissueLastMoveSegment();
+            }
+
+            if (Diagnostic.Value && _loggedHolds < 12)
+            {
+                _loggedHolds++;
+                MissionGunnerPlugin.Log.LogInfo(
+                    "tactics: held " + Callsigns.Of(squad) + " on its " + order.type + " order (" +
+                    (Time.time - hold.Since).ToString("0") + " of " + HoldSeconds.ToString("0") + " s)");
+            }
+
+            return false;
+        }
+
+        /// <summary>Drops holds for squads that have gone, or changed order since.</summary>
+        private static void PruneHolds()
+        {
+            if (Holds.Count == 0)
+            {
+                return;
+            }
+
+            Scratch.Clear();
+            foreach (var pair in Holds)
+            {
+                if (pair.Key == null || pair.Key.disbanded || pair.Key.order != pair.Value.Order)
+                {
+                    Scratch.Add(pair.Key);
+                }
+            }
+
+            for (int i = 0; i < Scratch.Count; i++)
+            {
+                Holds.Remove(Scratch[i]);
+            }
+        }
+
+        // ------------------------------------------------------------------ transport
+
+        /// <summary>
+        /// Called from the <c>Squad.CanReachSpawnPoint</c> postfix. False leaves the game's answer
+        /// alone; true says a squad in a boat can reach a point it can land near.
+        ///
+        /// <see cref="Squad.CanReachSpawnPoint"/> asks the *point's own vehicle filter* whether the
+        /// squad's vehicle belongs there, which a watercraft fails for anything inland - even a beach
+        /// the boat can sail right up to. <see cref="Squad.CarryOutOrder"/> reads "cannot reach" as a
+        /// reason to get out: with no vehicle it takes a Roam order from where it last reached, and
+        /// with one it simply calls <c>ExitVehicle</c> - which, for a boat in open water, means the
+        /// squad steps out into the sea, abandons the boat, and then picks up whatever ground
+        /// vehicle is at that spawn point. That is the squad "exiting a boat in the middle of
+        /// nowhere".
+        ///
+        /// The game already has the right answer for a boat: <see cref="Squad.MoveToSpawnPoint"/>
+        /// sails a watercraft to one of the point's landing zones, marks that segment
+        /// <c>exitVehicleOnComplete</c>, and only then puts the squad ashore to walk the rest. So a
+        /// point with a landing zone is reachable by boat, and the squad gets to sail it.
+        /// </summary>
+        internal static bool ReachesByBoat(Squad squad, SpawnPoint target)
+        {
+            if (!On || squad == null || target == null)
+            {
+                return false;
+            }
+
+            var vehicle = squad.squadVehicle;
+            if (vehicle == null || vehicle.dead || !vehicle.IsWatercraft())
+            {
+                return false;
+            }
+
+            // MoveToSpawnPoint's boat branch is what needs the landing zone; without one it would
+            // just re-plan a route the boat cannot walk and the squad would be stuck ashore.
+            return target.landingZones != null && target.landingZones.Count > 0;
+        }
+
         private static void UpdateCommander()
         {
+            PruneHolds();
+
             float now = Time.time;
             var points = ActorManager.instance.spawnPoints;
             if (points == null || OrderManager.instance == null)

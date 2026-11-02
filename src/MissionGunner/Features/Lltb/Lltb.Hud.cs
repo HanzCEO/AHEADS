@@ -76,6 +76,13 @@ namespace MissionGunner
                           " - " + RoleName(_playerRole).ToUpperInvariant() +
                           " - LEADER: " + LeaderName(squad).ToUpperInvariant();
 
+            // The drill a player has called, and how long the riflemen still hold for.
+            string drill = DrillStatus();
+            if (drill != null)
+            {
+                text += " - " + drill;
+            }
+
             HudStyle.Text(rect, text, _statusStyle, Color.white, HudStyle.Outline(scale));
         }
 

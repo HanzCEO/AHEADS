@@ -220,6 +220,39 @@ Rally seconds = 5
 # Setting type: Boolean
 # Default value: false
 Log diagnostics = false
+[Fire team orders]
+
+## Master switch for the two drills the player can call. Cover me: the riflemen and the
+## automatic rifleman take cover where they stand and cover the player's move, while the
+## leader and the specialists go with the player. Break contact: the team bounds back out of
+## the fight, one element covering while the other moves.
+# Setting type: Boolean
+# Default value: true
+Enabled = true
+
+## Leaves the squad's riflemen on overwatch where they are and sends them the way the player
+## is going (the spot under the crosshair, or straight ahead). Press again to recall them.
+# Setting type: KeyboardShortcut
+# Default value: H
+Cover me = H
+
+## Runs the break-contact drill: the squad bounds back away from the enemy, one element
+## covering while the other moves, then rallies on the player.
+# Setting type: KeyboardShortcut
+# Default value: J
+Break contact = J
+
+## How long the riflemen hold their overwatch after Cover me before they rejoin on their own.
+## Pressing the key again recalls them at once.
+# Setting type: Single
+# Default value: 45
+# Acceptable value range: From 5 to 300
+Riflemen cover for (seconds) = 45
+
+## Logs every drill: who holds where, who bounds where, and when a drill ends.
+# Setting type: Boolean
+# Default value: false
+Log diagnostics = false
 [Squad tactics]
 
 ## Master switch for squad and team tactics: cover when engaged, keeping squads together,
@@ -267,7 +300,15 @@ Flanking range (metres) = 250
 # Default value: true
 Commander awareness = true
 
-## Writes flanking moves and lost points to the BepInEx log.
+## A squad keeps the objective it was given for two minutes instead of asking for a new one.
+## Vanilla counts three seconds with no leader path as being stuck and re-tasks the squad,
+## which includes simply waiting for the player, for a lift or to mount up, so orders changed
+## every few seconds and a squad in a boat could be sent ashore to look for a ground vehicle.
+# Setting type: Boolean
+# Default value: true
+Hold the objective = true
+
+## Writes flanking moves, lost points and orders held to the BepInEx log.
 # Setting type: Boolean
 # Default value: false
 Log diagnostics = false

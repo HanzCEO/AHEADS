@@ -19,10 +19,12 @@ namespace MissionGunner
     ///   * The vehicle waits for every member, the player included, but nobody says where it is.
     ///
     /// Here the fire team rides together or walks together. A vehicle that cannot seat the whole team,
-    /// player included, is refused and the team goes on foot. The leader says where the vehicle is,
-    /// reminds the player while it waits, and gives up on it if the player does not come. If the
-    /// player gets out, the team gets out with them. The fire team is never split, and changing seats
-    /// in its vehicle does not make it get out.
+    /// player included, is refused and the team goes on foot - but a vehicle the player has already
+    /// got into is theirs, whatever the seat count says, and the team rides what fits. The leader says
+    /// where the vehicle is, reminds the player while it waits, and gives up on it if the player does
+    /// not come. If the player gets out, the team gets out with them. The fire team is never split by a
+    /// vehicle except for members who do not fit once the player is aboard, and it is never made to
+    /// abandon a boat the player is sitting in. Changing seats does not make it get out either.
     /// </summary>
     internal static partial class Lltb
     {
@@ -76,6 +78,7 @@ namespace MissionGunner
         private static bool _quietExit;
         private static Vehicle _refusedVehicle;
         private static float _refusedUntil;
+        private static Vehicle _loggedSeats;
 
         private static void ResetVehicles()
         {
@@ -84,6 +87,7 @@ namespace MissionGunner
             _onFootPending = false;
             _refusedVehicle = null;
             _refusedUntil = 0f;
+            _loggedSeats = null;
         }
 
         /// <summary>The player's squad, while an AI leads it.</summary>
@@ -107,6 +111,22 @@ namespace MissionGunner
 
             bool refused = vehicle == _refusedVehicle && Time.time < _refusedUntil;
             int seats = SeatsFor(squad, vehicle);
+
+            if (PlayerAboard(vehicle))
+            {
+                // The player is already in it: their decision wins over the arithmetic. Mounting is
+                // what the game has just ordered; refusing here dropped the claim and sent the team
+                // off on foot while the player sat in a boat nobody was crewing.
+                if (Diagnostic.Value && _loggedSeats != vehicle)
+                {
+                    _loggedSeats = vehicle;
+                    MissionGunnerPlugin.Log.LogInfo(
+                        "lltb: mounting " + vehicle.name + " with the player aboard (" + seats +
+                        " seats for " + squad.members.Count + ")");
+                }
+
+                return true;
+            }
 
             if (refused || seats < squad.members.Count)
             {
@@ -183,6 +203,14 @@ namespace MissionGunner
         /// <summary>
         /// Called from the <c>Squad.SplitSquad</c> prefix. False keeps the fire team whole; it gets out
         /// of the vehicle instead, on the next tick (the caller is still using the vehicle).
+        ///
+        /// The exception is a squad that is already aboard with the player. The game splits a full
+        /// vehicle's unseated members off ("Splitting squad because some members are stranded"), which
+        /// happens while the last of the team is still walking to it, and it happens every time the
+        /// team outnumbers the seats. Dismounting everyone for that dumped the player's own boat
+        /// ("No room for all of us, we go on foot!") the moment they took a seat, so when the player
+        /// is aboard the stranded members are split off instead and follow on foot. The player keeps
+        /// the vehicle they got into.
         /// </summary>
         internal static bool AllowSquadSplit(Squad squad)
         {
@@ -192,12 +220,75 @@ namespace MissionGunner
                 return true;
             }
 
+            var vehicle = squad.squadVehicle;
+
+            if (vehicle != null && !vehicle.dead && !vehicle.burning && PlayerAboard(vehicle))
+            {
+                if (Diagnostic.Value)
+                {
+                    MissionGunnerPlugin.Log.LogInfo(
+                        "lltb: split off the members of " + vehicle.name + " that did not fit, keeping the player aboard");
+                }
+
+                return true;
+            }
+
             if (Diagnostic.Value)
             {
                 MissionGunnerPlugin.Log.LogInfo("lltb: kept the fire team together instead of splitting it");
             }
 
             _onFootPending = true;
+            return false;
+        }
+
+        /// <summary>
+        /// Called from the <c>Squad.ExitVehicle</c> prefix. False leaves the fire team where it is: it
+        /// does not abandon a boat the player is sitting in, out on the water.
+        ///
+        /// Every way the game dismounts a squad comes through here - a route the vehicle cannot walk
+        /// (<c>CarryOutOrder</c>), a leader finishing a segment, a full vehicle splitting its stranded
+        /// members, a take-over by someone else. Several of them decided to dismount for reasons that
+        /// had nothing to do with the player wanting out, and each of them emptied the boat the player
+        /// had just boarded and left the squad swimming, hunting a ground vehicle.
+        ///
+        /// Only a watercraft in water is held back. A boat that has been beached is meant to be left -
+        /// that is what <c>MoveToSpawnPoint</c> plans with its landing zones - and a land vehicle that
+        /// stops being useful puts the squad on solid ground, which is what the player can already see
+        /// and act on. The player's own way out is unaffected: it arrives as
+        /// <see cref="GoOnFoot"/>, which sets <see cref="_quietExit"/>, and so does a wreck.
+        /// </summary>
+        internal static bool AllowSquadExit(Squad squad)
+        {
+            if (!IsAiLedPlayerSquad(squad))
+            {
+                return true;
+            }
+
+            var vehicle = squad.squadVehicle;
+            if (vehicle == null || vehicle.dead || vehicle.burning)
+            {
+                return true;
+            }
+
+            // Our own dismount: the player left it, or the team gave it up.
+            if (_quietExit || !PlayerAboard(vehicle))
+            {
+                return true;
+            }
+
+            // Ashore, or not a boat: getting out is the sensible thing and nothing is lost.
+            if (!vehicle.IsWatercraft() || !vehicle.IsInWater())
+            {
+                return true;
+            }
+
+            if (Diagnostic.Value)
+            {
+                MissionGunnerPlugin.Log.LogInfo(
+                    "lltb: kept the fire team aboard " + vehicle.name + " instead of leaving the player alone at sea");
+            }
+
             return false;
         }
 
@@ -314,6 +405,52 @@ namespace MissionGunner
         {
             var player = LocalPlayer.actor;
             return player != null && player.IsSeated() && player.seat != null && player.seat.vehicle == vehicle;
+        }
+
+        /// <summary>
+        /// Called from the <c>Actor.EnterSeat</c> prefix: gives the player the seat they aimed at
+        /// even when a squadmate is sitting in it.
+        ///
+        /// <c>Actor.EnterSeat</c> refuses an occupied seat when the vehicle's
+        /// <c>allowPlayerSeatSwap</c> is off - which is how a small vehicle like a boat is usually
+        /// authored - even though the player's own use ray asks to kick the occupant out. So once the
+        /// fire team has boarded, every passenger seat is "taken" and the only seat the player can
+        /// get into is the driver's, whichever one they aimed at. It reads as the game forcing the
+        /// player to drive.
+        ///
+        /// A squadmate standing up is the right answer: the player's choice of seat comes first in
+        /// their own vehicle, and the bot takes another free seat, or walks.
+        /// </summary>
+        internal static bool TakeSeatFromSquadmate(Actor actor, Seat seat, bool kickOutOccupant)
+        {
+            if (!kickOutOccupant || actor == null || seat == null || LocalPlayer.actor != actor)
+            {
+                return false;
+            }
+
+            var vehicle = seat.vehicle;
+            var occupant = seat.occupant;
+            if (vehicle == null || vehicle.allowPlayerSeatSwap || occupant == null || occupant == actor ||
+                occupant.dead || !occupant.aiControlled)
+            {
+                return false;
+            }
+
+            var squad = LocalPlayer.controller != null ? LocalPlayer.controller.playerSquad : null;
+            if (squad == null || occupant.controller == null || !squad.members.Contains(occupant.controller))
+            {
+                return false;
+            }
+
+            if (Diagnostic.Value)
+            {
+                MissionGunnerPlugin.Log.LogInfo(
+                    "lltb: moved a squadmate out of " + vehicle.name + "'s seat " + vehicle.seats.IndexOf(seat) +
+                    " for the player");
+            }
+
+            occupant.LeaveSeat(false);
+            return true;
         }
 
         /// <summary>", bearing 120, 40 meters" from the player, who is the one who has to walk there.</summary>

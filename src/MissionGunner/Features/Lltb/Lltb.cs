@@ -166,6 +166,7 @@ namespace MissionGunner
             _lastOrderSpoken = -999f;
             ResetThreats();
             ResetVehicles();
+            ResetCommands();
             _nextTick = 0f;
 
             // A new level starts a new deployment generation.

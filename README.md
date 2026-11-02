@@ -412,6 +412,9 @@ whoever was not seated (possibly the player), and the vehicle waited for the pla
 where it was. Now the fire team rides together or walks together:
 
 - A vehicle that cannot seat the whole team, player included, is refused; the team goes on foot.
+- A vehicle the player has already got into is theirs, whatever the seat count says. The team rides
+  what fits and the members who do not fit follow on foot, instead of everyone being dumped out of
+  the vehicle the player just boarded.
 - The leader gives the vehicle's bearing and range from the player, and reminds the player every
   15 s while it waits (`Waiting on you, the Jeep, bearing 120, 30 meters!`).
 - After 45 s without the player the leader gives the vehicle up (`Forget the Jeep, we move on
@@ -420,7 +423,17 @@ where it was. Now the fire team rides together or walks together:
 - Changing seats in the team's vehicle does not make the team get out and back in. The game's
   take-over path runs on every seat entry - a seat change is one - and kicks the squad that claimed
   the vehicle out of it, which is the fire team itself when it has no player leader.
-- The fire team is never split by a vehicle. When the game would split it, the team dismounts instead.
+- The player gets the seat they aim at, even with a squadmate in it. `Actor.EnterSeat` refuses an
+  occupied seat when the vehicle's `allowPlayerSeatSwap` is off, which is how small vehicles are
+  authored, so a boarded fire team used to leave the driver's seat as the only one the player could
+  take - whichever one they pointed at. The squadmate stands up instead.
+- The fire team is never split by a vehicle except for members who do not fit once the player is
+  aboard: those are split off and walk, and the player keeps the vehicle.
+- The fire team is never made to abandon a boat the player is sitting in. A watercraft in water that
+  the game decides to dismount - a route it cannot walk, a leader finishing a segment, a take-over -
+  keeps its crew; a boat that has been beached is left as planned.
+- Command is not an exit order either: a squad keeps its objective for two minutes, so a pause in a
+  boat no longer gets it re-tasked across the map (see *One objective at a time*).
 
 A callout is phrased the way a soldier would say it, and each kind of callout has several wordings,
 picked at random with no immediate repeat, so a long firefight does not say one sentence over and
@@ -464,6 +477,79 @@ since the game re-plans squad orders often; the squad still follows every order.
 
 The chat box clears the moment the player dies, so the next deployment starts empty. The squad bar
 (`FIRE TEAM 3/4 - RIFLEMAN - LEADER: STORK`) sits directly on top of it, bottom-left of the screen.
+
+### Fire team orders
+
+Two orders a fire team leader gives that the game's command wheel has no entry for. They are the
+player's to give, so they are a key rather than a commander decision:
+
+| Key | Default | Order |
+| --- | --- | --- |
+| `Cover me` | `H` | *"I'm going [somewhere], riflemen stay and cover me!"* |
+| `Break contact` | `J` | *"Break contact!"* - the drill |
+
+**Cover me** leaves the squad's base of fire - the rifleman and automatic rifleman roles - on
+overwatch where they stand, while the leader and the specialists go on with the player. Aim the
+crosshair at the objective before pressing: the call names it, and the riflemen take cover facing the
+squad's fight - the enemy a squadmate has actually seen, or the ground the player is moving into when
+nothing has been seen - so their cover is on the side the player is advancing from.
+
+> **You:** I'm going Harbor, riflemen stay and cover me!
+>
+> **Stork:** Copy, we've got you covered!
+
+They hold for `Riflemen cover for` seconds and then rejoin on their own, or at once if the key is
+pressed again (`On me, rally up!`). The squad bar reads `COVERING 32s` while they are out there.
+
+When the player is a rifleman themselves there is no rifleman left among the bots - the remaining
+roles are the leader, the grenadier and the automatic rifleman - so the first follower takes the job
+instead. A key that does nothing because of a loadout choice would just read as broken.
+
+**Break contact** is the drill, not a retreat:
+
+> **You:** Break contact!
+>
+> **Stork:** Copy, break contact! First team, set!
+>
+> **Mole:** Set!
+>
+> **Stork:** On!
+>
+> ...
+>
+> **Mole:** Set!
+>
+> **Stork:** Contact broken! On me!
+
+The squad splits into two elements. The first gets set in cover facing the enemy and covers; the
+second bounds eighteen metres back and takes cover in turn; then they swap, twice each. The leader
+bounds with the first element - a covering element with no leader has nobody to call the next bound.
+The bounds go away from the nearest enemy the squad has seen or been shot by, or, with no contact,
+straight back from where the player is facing. Two bounds each is one drill, and it ends with the
+team rallied on the player:
+
+> **Stork:** Contact broken! On me!
+
+Pressing the key again stops the drill where it stands and rallies instead. Boarding a vehicle,
+dying, or losing the fire team also ends it - the drill never fights the vehicle logic.
+
+Both orders use the game's own movement override, the switch the spawn rally uses to hold a team in
+its ring: while it is set the bot ignores every path request except the ones the drill issues itself.
+That is what stops the squad's follower logic from walking a rifleman off his cover, and what stops
+the bounding doctrine or the going-to-ground reaction from freezing an element halfway through a
+bound. It is a lease with an expiry, and the rally's stranded-bot safety net knows about it, so a
+drill that fails halfway cannot leave a squadmate frozen for the rest of the match.
+
+The two drills live in the config's `[Fire team orders]` section rather than on a mutator: they are
+key binds and a drill length, not a way of playing the match.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | `true` | Master switch for both drills. |
+| `Cover me` | `H` | Leaves the riflemen on overwatch. |
+| `Break contact` | `J` | Runs the break drill. |
+| `Riflemen cover for (seconds)` | `45` | How long the riflemen hold before rejoining. Pressing the key again recalls them at once. |
+| `Log diagnostics` | `false` | Logs every drill: who holds where, who bounds where, and when it ends. |
 
 ### Settings
 
@@ -546,12 +632,51 @@ the team's bots know: an enemy counts only once a bot on that team has spotted i
 | Watch the contact | A bot without a target looks at random spawn points | Stationary squadmates watch the squad's last contact, fanned 12 degrees apart, for 20 s |
 | Flanking support | Squads never help each other | A squad in a firefight gets one nearby squad (within 250 m, on an attack or move order, not fighting itself) sent to a point 45 m beside the enemy, on the side it is already on. It returns to its own order when it arrives, finds the enemy, or after 60 s. |
 | Commander | Fixed order priorities | Defend +1 per spotted enemy near the point (up to 3); attack +2 on a point lost in the last 90 s; attack +1 on a neutral point with no enemy seen; attack -2 on a point where the spotted enemies outnumber the squads already going there by more than 2 |
+| One objective at a time | A squad with no leader path for 3 s after two movement re-issues is "stuck": it drops its order and asks for a new one | It keeps the order it was given for two minutes, and its route is re-issued along the same segment meanwhile |
+| Boats | A land point's vehicle filter stops a boat, and the squad dismounts into the water and looks for a ground vehicle | A point with a landing zone is reachable by boat, and `MoveToSpawnPoint` sails it ashore as it already means to |
 
 Each squad joining an order lowers its priority by the squad's size, so the commander adjustments
 are nudges of a similar size, not overrides. Orders the player gives are never changed.
 
 When the player's squad is in contact and another squad comes round the flank, its leader says so on
 the radio. When the player's squad has an AI leader and is the one sent, the leader says where.
+
+### One objective at a time
+
+Waiting is not being stuck, but the game cannot tell them apart. `Squad.UpdateOrders` gives a squad
+two movement re-issues, then treats three seconds with no path on the leader as a failure: it drops
+the order and calls `RequestNewOrder`, which asks the commander for something else. A squad that is
+waiting for the player to mount up, for a lift, or for a landing therefore throws its objective away,
+is handed one that can be anywhere on the map, and can do it again three seconds later.
+
+In a boat it is unmistakable. The fire team waits alongside for the player, the commander re-tasks
+it, the new order names a point inland, `Squad.MoveToSpawnPoint` sends a watercraft ashore at a
+landing zone and marks the segment `exitVehicleOnComplete`, so the squad beaches the boat, dismounts
+and drops the claim - and the new order, with no vehicle now, has it looking for a ground vehicle.
+It reads as the commander changing his mind every few seconds.
+
+A squad now keeps an order for two minutes. A finished order still gets the next one immediately -
+that is what `RequestNewOrder` is for - and the hold is dropped for a player-issued order, for a squad
+the player leads, and while a map script is deciding (`TriggerOnSquadRequestsNewOrder`), because a
+scripted mode is entitled to its own answer. While held, the route is re-issued along the segment it
+already had at most every 8 s (12 times per order), except while the squad is in a fight - it is
+standing still on purpose there, and re-issuing a segment takes it out of cover. The segment is reused
+rather than re-planned, because a re-planned watercraft route picks a fresh landing zone and walks the
+boat up and down the shore.
+
+### Boats stay in the water
+
+Re-tasking is not the only way a squad ends up dismounting in open water. `Squad.CanReachSpawnPoint`
+asks the *point's* vehicle filter whether the squad's vehicle belongs there, and a watercraft fails it
+for anything inland - including a beach it can sail right up to. `Squad.CarryOutOrder` reads "cannot
+reach" as a reason to get out: with a vehicle it calls `ExitVehicle` on the spot, and with none it
+takes a Roam order from the spawn point it last reached, which hands it whatever ground vehicle is
+parked there. A squad in a boat therefore steps out into the sea and goes looking for a truck.
+
+The game already has the right answer for a boat: `Squad.MoveToSpawnPoint` sails a watercraft to one of
+the point's landing zones, marks that segment `exitVehicleOnComplete`, and only then puts the squad
+ashore to walk the rest of the way. A point that has a landing zone is therefore reachable by boat, and
+the answer to `CanReachSpawnPoint` says so. Points with no shore are still out of reach, as before.
 
 ### Settings
 
@@ -566,7 +691,8 @@ Under `[Squad tactics]`:
 | `Flanking support` | `true` | Send a nearby squad round the flank of a squad in contact. |
 | `Flanking range (metres)` | `250` | How far a squad may be from the enemy to be sent. |
 | `Commander awareness` | `true` | Order priorities follow what the team has seen. |
-| `Log diagnostics` | `false` | Log flanking moves and lost points. |
+| `Hold the objective` | `true` | A squad keeps its order for two minutes instead of being re-tasked as soon as it stops moving. |
+| `Log diagnostics` | `false` | Log flanking moves, lost points and orders held. |
 
 ## Feature 9 - ear pro
 
@@ -886,6 +1012,7 @@ src\MissionGunner\
       Lltb.Squad.cs                   forming the squad, rally, leadership, candidates
       Lltb.Roles.cs                   role detection and role loadouts
       Lltb.Radio.cs                   tick, leader orders, chat
+      Lltb.Commands.cs                fire team orders: cover me, and the break-contact drill
       Lltb.Threats.cs                 the squad's picture of the enemy, and what is worth reporting
       Lltb.Vehicles.cs                the fire team rides together or walks together
       Lltb.Hud.cs                     deploy status, squad bar, chat box
@@ -926,7 +1053,8 @@ not know, and they disagreed about whether it was moving. Now each feature is a 
 answers a question, and `BotDirector` resolves the answers once per bot per frame, in a fixed order:
 
 1. **Exempt** - a scripted path, cover move, player order, vehicle entry, repair trip or smoke
-   deployment is one-shot and runs to its end untouched.
+   deployment is one-shot and runs to its end untouched. So does a bot a fire team drill is holding
+   or bounding.
 2. **Suppressed** - rounds are cracking past; the bot goes to ground. (feature 11)
 3. **Bounding** - this element is covering while the other bounds. (feature 13)
 4. **Corner** - a bend in the route, checked before it is rounded. (feature 13)
@@ -1071,6 +1199,23 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   member. The override must always be released - `ReleaseRally` runs on player death and on scene
   load, otherwise a death during the rally would freeze the squad's movement for the rest of the
   match.
+- `isDefaultMovementOverridden` is how a bot is taken off its own movement decisions entirely:
+  `Goto`, `GotoCheckCachedTargetNode`, `GotoDirect`, `GotoAndEnterVehicle`, `CancelPath`,
+  `RecalculatePath` and `LeaveVehicle` all return early while it is set - unless the call passes
+  `isMovementOverride: true`, which is why the rally and the drills use `Goto(point, true)`. It stops
+  new path requests, not the path the bot is already walking, so a cover move has to be issued
+  *before* the override is set; issued after, the game drops it.
+- The fire team drills (`Lltb.Commands.cs`) are the override's second owner, so `EnforceRally` - which
+  releases any overridden member of the player's squad it does not recognise - must leave them alone
+  (`Lltb.Drilling`). Without that check the rally's safety net releases every drilled bot on the next
+  0.2 s tick and a drill dies the moment it starts. The drills also lease the override with an expiry
+  instead of trusting their own state machine to finish.
+- `AiActorController.FindCoverTowards(direction)` takes the direction fire comes *from*
+  (`CoverManager.GetCoverPositionAgainstDirection`), not the direction to shoot in: pass the enemy
+  position minus the bot's position.
+- A drill starts by refusing to run during the spawn rally, and `BeginRally` ends a drill that is
+  already running. The two share the same override, so the rally would otherwise steal every bot the
+  drill is holding.
 - `Squad.AddMember` is prefixed to enforce the fire-team size. `Squad` constructors call
   `AddMember`, but during the player's solo-squad construction `FpsActorController.playerSquad`
   still points at the previous squad, so the prefix correctly treats it as a different squad.
@@ -1238,3 +1383,34 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   back in. The `Vehicle.KickOutSquad` prefix skips the kick when the claiming squad is the player's
   own; another squad's vehicle and `allowKickingPlayerSquad` on (a trigger emptying the vehicle) are
   left to the game.
+- "The squad is stuck" and "the squad is waiting" are the same signal to the game: no leader path for
+  3 s. Do not fix a squad that stands still by re-tasking it - re-tasking is what produced the order
+  churn, and a new order names a new point, which for a watercraft means a new landing zone. Give the
+  squad its route again instead. `Squad.ReissueLastMoveSegment` re-uses the segment it already had, so
+  the boat does not walk up and down the shore; `IssueMovement` re-plans the whole route, and for a
+  watercraft re-plans the landing zone with it.
+- A vehicle is claimed from a spawn point, not from where the squad is: `Squad.FindSquadVehicle`
+  asks the *order's source point* for a vehicle. So a squad that loses its claim is handed whatever
+  that point has, which is how a squad that beached a boat ends up hunting a ground vehicle inland.
+- `Squad.CanReachSpawnPoint` is not about distance: it asks the target's vehicle filter whether the
+  squad's vehicle may go there, so a boat fails it for every inland point, shore or no shore.
+  `CarryOutOrder` then either exits the vehicle on the spot or takes a Roam order, which is why the
+  `CanReachSpawnPoint` postfix is the right place to give a boat the landing zones it can reach
+  rather than teaching `CarryOutOrder` about water. Never answer true for a boat and a point with no
+  landing zone: `MoveToSpawnPoint`'s boat branch needs one, and without it the squad is stuck.
+- `FpsActorController.StartSeated` orders the player's squad into the vehicle through
+  `Squad.PlayerOrderEnterVehicle`, which is **not** `Squad.EnterVehicle` and so never reaches the
+  seat-count check: the fire team boards a vehicle that cannot hold it. The "stranded" split then
+  fires, and dismounting everyone for it emptied the player's own boat. Boarding that comes from the
+  player's seat must be handled where the split is decided (the player being aboard means split off
+  the extras, not dismount), not only where the commander claims a vehicle.
+- Seat entry is the player's: `FpsActorController.UseButtonHeld` calls
+  `Actor.EnterSeat(useRayHoverSeat, kickOutOccupant: true, ignoreLock: false)`, and the seat is
+  whatever the use ray last hovered on layer 11. `Seat.IsDriverSeat` is simply "I am `seats[0]`", so
+  there is no separate driver-seat rule to defeat - the fix for "the game makes me drive" is that an
+  occupied seat must not silently refuse the player, which is what `allowPlayerSeatSwap == false`
+  does.
+- Every dismount funnels through `Squad.ExitVehicle`, and Harmony runs a postfix even when the prefix
+  skipped the original. A refused exit leaves `squadVehicle` set - `DropSquadVehicleClaim` is the last
+  thing the vanilla method does - so the postfix tests `HasSquadVehicle()` before announcing anything,
+  or a blocked exit still says "Everybody out!".

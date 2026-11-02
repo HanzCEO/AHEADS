@@ -458,6 +458,13 @@ namespace MissionGunner
                 return current;
             }
 
+            // A fire team drill owns this bot's movement. Breaking contact is the one time a squad
+            // should be running, and a bound back that walks is not a bound.
+            if (Lltb.Drilling(bot))
+            {
+                return current;
+            }
+
             var squad = bot.GetSquad();
 
             // A follower that has fallen out of the squad runs to catch up, even under fire. This is
