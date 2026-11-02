@@ -576,7 +576,7 @@ The Brotherhood` mutator is on, so ticking it in the menu starts loading the mod
 does. Picking another
 device in the group's settings restarts the server there, and the server exits with the game. The voices are made on this machine:
 - Kokoro speaks the line;
-- OpenVoice gives it the timbre of one of six actors.
+- OpenVoice gives it the timbre of one of ten actors.
 
 Each actor was recorded calm and stressed, and has a voice for each. Contact and incoming-fire
 reports use the stressed voice, orders the calm one, with nothing in between. The stressed voice is
@@ -587,7 +587,9 @@ pitch-shifted afterwards.
 Building the voices runs on the CPU: the export venv has a CPU-only torch and onnxruntime, and the
 pitch calibration has to measure the same chain the server runs. The 27 candidate Kokoro base voices
 are measured once and kept in `voice\build\models\bases.json`, and that is most of a run, so adding
-a recording takes about two minutes instead of ten. `--rebuild-bases` measures them again.
+a recording takes about two minutes instead of ten. `--rebuild-bases` measures them again. Each
+recording is used whole, so pass `--seconds` past the longest take: the default cuts at 10 s, and
+cutting a longer take short changes both the measured pitch and the reference embedding.
 
 The server runs on the device picked in the mutator, by default the GPU with the most dedicated
 memory; a GPU that is no longer there falls back to that one too. The LSTMs in Kokoro run on the CPU,
