@@ -64,7 +64,6 @@ namespace MissionGunner
 
         private static GUIStyle _tagStyle;
         private static GUIStyle _nameStyle;
-        private static GUIStyle _chromeStyle;
         private static float _styleScale = -1f;
 
         internal static float MarkerSize
@@ -299,52 +298,9 @@ namespace MissionGunner
 
             _markerSize = Mathf.Max(MarkerSize, 0.1f);
 
-            DrawChrome(scale);
             DrawSpotted(camera, scale);
             DrawTeam(camera, player, scale);
             DrawContacts(camera, scale);
-        }
-
-        private static void DrawChrome(float scale)
-        {
-            float inset = 26f * scale;
-            float arm = 44f * scale;
-            float thickness = 2f * scale;
-            var colour = VisorColor;
-            colour.a = 0.34f;
-
-            var corners = new[]
-            {
-                new Vector2(inset, inset),
-                new Vector2(Screen.width - inset, inset),
-                new Vector2(inset, Screen.height - inset),
-                new Vector2(Screen.width - inset, Screen.height - inset)
-            };
-
-            var previous = GUI.color;
-            GUI.color = colour;
-            for (int i = 0; i < corners.Length; i++)
-            {
-                float x = corners[i].x;
-                float y = corners[i].y;
-                float dx = i % 2 == 0 ? 1f : -1f;
-                float dy = i < 2 ? 1f : -1f;
-
-                float left = dx > 0f ? x : x - arm;
-                float top = dy > 0f ? y : y - thickness;
-                float side = dx > 0f ? x : x - thickness;
-                float tall = dy > 0f ? y : y - arm;
-
-                GUI.DrawTexture(new Rect(left, top, arm, thickness), Texture2D.whiteTexture);
-                GUI.DrawTexture(new Rect(side, tall, thickness, arm), Texture2D.whiteTexture);
-            }
-
-            GUI.color = previous;
-
-            // Top right, clear of the compass in the middle and the squad bar bottom left.
-            HudStyle.Text(new Rect(Screen.width - 300f * scale, 76f * scale, 276f * scale, 22f * scale),
-                          "HARP VISOR", _chromeStyle, new Color(1f, 1f, 1f, 0.72f),
-                          HudStyle.Outline(scale));
         }
 
         private static void DrawSpotted(Camera camera, float scale)
@@ -643,7 +599,6 @@ namespace MissionGunner
             _styleScale = scale;
             _tagStyle = HudStyle.Label(15f * scale, TextAnchor.UpperCenter);
             _nameStyle = HudStyle.Label(15f * scale, TextAnchor.UpperLeft);
-            _chromeStyle = HudStyle.Label(15f * scale, TextAnchor.MiddleRight);
         }
     }
 }

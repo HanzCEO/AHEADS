@@ -15,11 +15,16 @@ namespace MissionGunner
     /// moment before opening again - or holds until the next spawn is taken up, if that is the death
     /// the player wants.
     ///
-    /// The overlay is IMGUI, like the rest of the mod's, so it needs no camera, prefab or shader, and
-    /// it keeps running through the frames a death actually consists of. It is deliberately not
-    /// gated on <c>IngameUI.IsVisible()</c>: <c>IngameUI.ShowUI</c> answers false while the player is
-    /// dead, which is precisely when this has to draw. Being dead is also the one time the game's own
-    /// canvas being off costs nothing, so there is no HUD to disagree with.
+    /// The overlay is drawn by the player's own camera, not by IMGUI, and that is the point. OnGUI
+    /// draws over every canvas the game has, which for a dead player is the one canvas that matters:
+    /// the spawn countdown and the loadout screen the player has to read and click while waiting to
+    /// respawn. A quad drawn in the camera's pass is under all of them, so the world goes dark and the
+    /// respawn UI stays on top of it, exactly like the game's own screen effects.
+    ///
+    /// It is deliberately not gated on <c>IngameUI.IsVisible()</c>: <c>IngameUI.ShowUI</c> answers
+    /// false while the player is dead, which is precisely when this has to draw. Being dead is also
+    /// the one time the game's own canvas being off costs nothing, so there is no HUD to disagree
+    /// with.
     ///
     /// Death is found by watching <see cref="LocalPlayer"/>.actor.dead rather than by patching
     /// <c>Actor.Die</c>: the field is set inside <c>Die</c> before anything else happens, the dead
@@ -88,6 +93,10 @@ namespace MissionGunner
         private static Texture2D _texture;
         private static Color32[] _pixels;
         private static float _textureAt = -1f;
+
+        private static Mesh _mesh;
+        private static Material _material;
+        private static readonly Vector3[] _vertices = new Vector3[4];
 
         /// <summary>Back to clear, for a new level or a feature switched off mid-fade.</summary>
         internal static void Reset()
@@ -183,16 +192,20 @@ namespace MissionGunner
             }
         }
 
-        /// <summary>Draws the blackout. Called from <see cref="HudRunner"/>'s OnGUI, last, over everything.</summary>
-        internal static void Draw()
+        /// <summary>
+        /// Draws the fade. Called from <see cref="HudRunner"/>'s LateUpdate, after the camera has
+        /// moved for the frame: the quad is built in front of the camera, so it has to be the camera
+        /// this frame, not last frame's.
+        /// </summary>
+        internal static void LateUpdate()
         {
             if (!On || _phase == Phase.Idle)
             {
                 return;
             }
 
-            // Not IngameUI.IsVisible(): that canvas is off while the player is dead, and this is
-            // drawn exactly then. The pause menu is the one screen it must not cover.
+            // The pause menu and the spectator view are the two screens this must not darken. The
+            // respawn UI is not one of them: it is a canvas, and a canvas draws over the camera.
             if (GameManager.instance == null || PlayerView.Spectating() || GameManager.IsPaused())
             {
                 return;
@@ -204,33 +217,135 @@ namespace MissionGunner
                 return;
             }
 
-            var screen = new Rect(0f, 0f, Screen.width, Screen.height);
-            var previous = GUI.color;
+            var camera = PlayerView.Current();
+            if (camera == null)
+            {
+                return;
+            }
+
+            var material = FadeMaterial();
+            var mesh = FadeMesh();
+            if (material == null || mesh == null)
+            {
+                return;
+            }
 
             // Fast to start and then steady: the light going out, not a dissolve.
             float eased = 1f - Mathf.Pow(1f - p, 2f);
+            material.mainTexture = Vignette(eased);
 
-            // The last part of the fade is a flat black over the centre the ring has not reached yet,
-            // so the screen always ends truly black rather than at a very dark edge.
-            float flat = Mathf.Clamp01((eased - 0.55f) / 0.45f);
-            if (flat > 0.002f)
+            // A quad just past the near plane, sized to the frustum. Everything the camera draws is
+            // behind it, and every canvas the game draws is in front of it - which is the whole
+            // reason it is not an IMGUI texture.
+            float distance = Mathf.Max(camera.nearClipPlane * 1.05f, 0.02f);
+            float halfHeight = distance * Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            float halfWidth = halfHeight * camera.aspect;
+
+            var transform = camera.transform;
+            Vector3 centre = transform.position + transform.forward * distance;
+            Vector3 right = transform.right * (halfWidth * 1.05f);
+            Vector3 up = transform.up * (halfHeight * 1.05f);
+
+            _vertices[0] = centre - right - up;
+            _vertices[1] = centre - right + up;
+            _vertices[2] = centre + right + up;
+            _vertices[3] = centre + right - up;
+
+            mesh.SetVertices(_vertices);
+            mesh.bounds = new Bounds(centre, new Vector3(Mathf.Abs(halfWidth), Mathf.Abs(halfHeight), 0.05f) * 2f);
+
+            Graphics.DrawMesh(mesh, Matrix4x4.identity, material, 0, camera, 0, null, false, false);
+        }
+
+        /// <summary>The quad, built once: it is in world space and re-positioned in front of the camera each frame.</summary>
+        private static Mesh FadeMesh()
+        {
+            if (_mesh != null)
             {
-                GUI.color = new Color(0f, 0f, 0f, flat);
-                GUI.DrawTexture(screen, Texture2D.whiteTexture);
+                return _mesh;
             }
 
-            if (eased < 0.999f)
+            try
             {
-                GUI.color = new Color(1f, 1f, 1f, 1f);
-                GUI.DrawTexture(screen, Vignette(eased));
+                _mesh = new Mesh { hideFlags = HideFlags.DontUnloadUnusedAsset };
+                _mesh.MarkDynamic();
+                _mesh.vertices = new Vector3[4];
+                _mesh.uv = new[]
+                {
+                    new Vector2(0f, 0f),
+                    new Vector2(0f, 1f),
+                    new Vector2(1f, 1f),
+                    new Vector2(1f, 0f)
+                };
+                _mesh.colors = new[] { Color.white, Color.white, Color.white, Color.white };
+                _mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            }
+            catch (System.Exception e)
+            {
+                MissionGunnerPlugin.Log.LogWarning("nerve system: could not build the fade quad: " + e.Message);
+                _mesh = null;
             }
 
-            GUI.color = previous;
+            return _mesh;
         }
 
         /// <summary>
-        /// The closing ring: transparent in the middle, black at the edges, with the clear centre
-        /// shrinking from past the corners (nothing dark at all) to nothing (all black).
+        /// A material from the game's own particle shaders, which are the only transparent ones this
+        /// build is known to have. The legacy particle shaders multiply their output by two, so the
+        /// tint is halved to keep the alpha that is asked for; the texture is black, so premultiplying
+        /// for the sprite fallback changes nothing.
+        /// </summary>
+        private static Material FadeMaterial()
+        {
+            if (_material != null)
+            {
+                return _material;
+            }
+
+            string[] names =
+            {
+                "Particles/Alpha Blended", "Legacy Shaders/Particles/Alpha Blended", "Sprites/Default",
+                "UI/Default"
+            };
+
+            for (int i = 0; i < names.Length; i++)
+            {
+                var shader = Shader.Find(names[i]);
+                if (shader == null)
+                {
+                    continue;
+                }
+
+                _material = new Material(shader) { hideFlags = HideFlags.DontUnloadUnusedAsset };
+                if (_material.HasProperty("_TintColor"))
+                {
+                    _material.SetColor("_TintColor", new Color(0.5f, 0.5f, 0.5f, 0.5f));
+                }
+
+                if (_material.HasProperty("_Color"))
+                {
+                    _material.SetColor("_Color", Color.white);
+                }
+
+                _material.mainTexture = Texture2D.whiteTexture;
+
+                MissionGunnerPlugin.Log.LogInfo(
+                    "nerve system: the death fade is drawn under the game's UI, through the \"" + names[i] + "\" shader.");
+                return _material;
+            }
+
+            MissionGunnerPlugin.Log.LogWarning("nerve system: no transparent shader to fade with.");
+            return null;
+        }
+
+        /// <summary>
+        /// The closing ring and the flat black of the last part of the fade, in one texture: the
+        /// screen always ends truly black rather than at a very dark edge, and the centre is the last
+        /// thing to go.
+        ///
+        /// Both are baked into one alpha because they are the same black, and two quads would be
+        /// drawn in an order this code cannot control: they share a position, so the transparent
+        /// queue is free to sort them either way round.
         /// </summary>
         private static Texture2D Vignette(float coverage)
         {
@@ -250,6 +365,7 @@ namespace MissionGunner
 
             float inner = Mathf.Lerp(1.45f, 0.05f, coverage);
             float outer = inner + 0.9f;
+            float flat = Mathf.Clamp01((coverage - 0.55f) / 0.45f);
 
             for (int y = 0; y < TextureSize; y++)
             {
@@ -259,8 +375,11 @@ namespace MissionGunner
                     float v = (y + 0.5f) / TextureSize * 2f - 1f;
                     float r = Mathf.Sqrt(u * u + v * v);
 
-                    float alpha = Mathf.Clamp01((r - inner) / (outer - inner));
-                    alpha = alpha * alpha * (3f - 2f * alpha);
+                    float ring = Mathf.Clamp01((r - inner) / (outer - inner));
+                    ring = ring * ring * (3f - 2f * ring);
+
+                    // Two black layers over the same pixel: union of their coverage.
+                    float alpha = 1f - (1f - flat) * (1f - ring);
 
                     _pixels[y * TextureSize + x] = new Color32(0, 0, 0, (byte)Mathf.RoundToInt(alpha * 255f));
                 }

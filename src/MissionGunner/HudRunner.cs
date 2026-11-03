@@ -61,6 +61,7 @@ namespace MissionGunner
             Visor.Tick,
             NerveSystem.Tick,
             Fx.Tick,
+            Inventory.Tick,
             Lltb.SyncVoice,
             Lltb.UpdateVoice
         };
@@ -72,7 +73,7 @@ namespace MissionGunner
             Lltb.Draw,
             Suppression.Draw,
             Fx.Draw,
-            NerveSystem.Draw
+            Inventory.Draw
         };
 
         private static readonly Dictionary<string, bool> Logged = new Dictionary<string, bool>();
@@ -103,6 +104,7 @@ namespace MissionGunner
         private void LateUpdate()
         {
             Guard(Fx.LateUpdate);
+            Guard(NerveSystem.LateUpdate);
         }
 
         /// <summary>

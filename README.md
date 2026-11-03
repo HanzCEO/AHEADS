@@ -9,7 +9,7 @@ mutators you want when you set up a match; a feature runs only in a match its mu
 and only while its own box on that mutator is still on. They are off until you tick them, and the
 game saves them with the rest of the setup, like any mutator.
 
-There are eight mutators. Features that are one way of playing share one of them:
+There are nine mutators. Features that are one way of playing share one of them:
 
 | Mutator | Groups on its settings button |
 | --- | --- |
@@ -21,6 +21,7 @@ There are eight mutators. Features that are one way of playing share one of them
 | `AHEADS: The Brotherhood` | 7 - fire team, squad radio and squad voices, 8 - squad and team tactics, 10 - the platoon net |
 | `AHEADS: Nerve System` | 14 - what the player feels; it starts with dying |
 | `AHEADS: FX` | 15 - explosions |
+| `AHEADS: Inventory System` | 16 - dropping, picking up, and what the dead leave behind |
 
 Ticking a mutator does not switch its features on by itself. Each feature has its own tick box on
 the mutator's settings button, under a header naming it, and every box starts on: tick `AHEADS: Bot
@@ -40,7 +41,8 @@ most dedicated memory, and the list is made afresh each time the game starts. Ne
 its own because it is not about the bots (feature 14): it holds the blackout length and whether the
 black holds until you respawn. FX stands on its own for the same reason (feature 15): it holds the
 size of an explosion, how long its smoke hangs, how hard it shakes the camera and whether a close one
-whites out the screen. A feature's `Enabled`
+whites out the screen. The Inventory System stands on its own because it is about the player's kit
+(feature 16): it holds the one key and how long dropped kit stays. A feature's `Enabled`
 (or `Full vegetation render`) entry in the config is still a master switch: off, its box on the
 mutator does nothing.
 
@@ -157,11 +159,11 @@ callers before Harmony can touch it.
 
 The sight ray deliberately drops the vehicle layer whenever either party is seated:
 
-``
+`
 CAN_SEE_RAY_NO_VEHICLE_MASK      = 8388609   // layers 0, 23
 CAN_SEE_RAY_INCLUDE_VEHICLE_MASK = 8392705   // layers 0, 12, 23
 int mask = (a.IsSeated() || b.IsSeated()) ? NO_VEHICLE : INCLUDE_VEHICLE;
-``
+`
 
 So vanilla lets a bot see straight through a tank the moment you climb in - the hull is only treated
 as an obstacle while *nobody* is seated. The mod reuses `Seat.enclosed`, which the game already uses
@@ -906,7 +908,12 @@ post-processing stack rather than anything laid over the top of it:
   smear is at its longest right after the blast and pulls in as the world comes back, over
   `Afterimage` seconds.
 - **Dark edges.** A vignette that fades with the concussion, on top of the burn-in.
-- **Shake.** The camera is knocked about.
+- **Shake.** The camera is knocked about, by `Camera shake` of the full amount (40% by default) - and
+  not at all with you strapped into a vehicle. A vehicle camera is mounted to the hull, so shaking it
+  does not read as being hit, it reads as the game coming apart; and a vehicle's own gun puts an
+  explosion into the ground every time it fires, so a player in a tank was being shaken by their own
+  minigun. Inside armour the blast is felt through the hull: the flash and the afterimage, not the
+  camera. `Camera shake` at 0 is no shake at all.
 - **What counts as close.** A blast's reach comes from its own size, not from one number for every
   explosion: the game's damage radius decides it, and `Concussion radius` is only a ceiling on that. A
   grenade reaches about 8 m, a rocket about 10 m, a shell about 12 m. Overpressure falls away faster
@@ -973,6 +980,7 @@ On the `AHEADS: Suppression` mutator's settings button, saved with the match set
 | `Chromatic aberration` | `0.85` | How far the colour channels come apart at full suppression. 0 turns it off. |
 | `Saturation shift` | `0.85` | How far a blast drains the colour, and a near miss lifts it. 0 turns both off. |
 | `Concussion strength` | `0.7` | How hard a blast right on top of you hits. 0 turns the concussion off. |
+| `Camera shake` | `0.4` | How much of that concussion moves the camera. 1 is the old full amount, 0 is none. Never applies while seated in a vehicle. |
 | `Afterimage (s)` | `4` | How long the flash and the burnt-in afterimage take to clear. 0.5 to 8. |
 
 Under `[Suppression]`:
@@ -1009,8 +1017,10 @@ where they were last seen with broken, dimmer ticks, and fade out over 20 s, so 
 "there is a man there" and "there was a man there" is the shape of the marker. A contact already
 covered by an enemy you can see is not drawn twice.
 
-The visor's own furniture - the corner brackets and the `HARP VISOR` label - is drawn in a cold optic
-blue rather than a team colour, so it never reads as a contact.
+There is no frame and no label. The visor used to draw four corner brackets and a `HARP VISOR` caption
+on the screen itself, and both are gone: they were furniture the player never read, and they sat on
+top of the picture for the whole match. What is left is the information - brackets, squadmarks and
+last-known contacts.
 
 ### Settings
 
@@ -1117,19 +1127,22 @@ a long black by design.
 
 Two things make it work:
 
-- **It is drawn while the HUD is off.** `IngameUI.ShowUI` answers false while the player is dead, so
-  the game's own canvas is disabled at the exact moment this has to draw. The overlay is IMGUI and
-  independent of that canvas - the same reason the visor is not gated on `IngameUI.IsVisible()` - and
-  it is skipped while paused, so the pause menu is never covered.
+- **It is drawn under the game's UI, not over it.** The fade is a quad drawn by the player's own
+  camera, at the near plane, so the world goes dark and everything the game draws on a canvas stays
+  on top of it. This mattered: the overlay used to be IMGUI, and IMGUI draws over every canvas, so a
+  dead player's spawn countdown and loadout screen were under the black - the one screen they have to
+  read and click. A camera-drawn quad is the layer just above the world and just below the UI, which
+  is where a screen effect belongs. It is skipped while paused and while spectating.
 - **Death is polled, not hooked.** `LocalPlayer.actor.dead` is set inside `Actor.Die` before anything
   else happens, and a dead actor is never cleared from `LocalPlayer` (only the next spawn replaces
   it), so watching the field cannot miss a death or mistake a respawn for one. A hook would have to
   name one overload of `Actor.Die`; the poll sees every way into it.
 
 The blackout is a shrinking ring plus a flat black that finishes it, so the fade always ends truly
-black rather than at a very dark edge. The ring is a 72x72 texture rebuilt for each frame of a fade
-and stretched to the window: cheap enough to do without a shader, and smooth once bilinear filtering
-takes it to full screen.
+black rather than at a very dark edge. Both are baked into one 72x72 texture, rebuilt for each frame
+of a fade and stretched over the camera's frustum: cheap enough to do without a shader, smooth once
+bilinear filtering takes it to full screen, and one draw rather than two that a transparent queue is
+free to order either way round.
 
 ### Settings
 
@@ -1163,11 +1176,13 @@ that makes it read as a blast:
 | Dust | 1.5 s | A second, slower ring of dust along the ground, as wide as the blast is big. |
 | Sparks | 1 s | 26 streaks, stretched along their own velocity, thrown out under gravity and cooling. |
 | Debris | 2.2 s | 12 dark chunks on ballistic arcs that settle on the ground. |
+| Impact cloud | `Smoke (s)` | 7 dense puffs at the point of impact plus 16 of dust rolling out flat along the ground: what the blast hit, and the last thing to fade. An airburst gets none. |
 | Smoke | `Smoke (s)` | 16 puffs that rise, expand, drift on a wind of their own and cool from warm grey to pale grey. |
 
 On top of that, a blast close enough to hurt also whites out the screen for a frame, shakes the camera
 through the game's own `PlayerFpParent.ApplyScreenshake`, and lights the ground through its pooled
-muzzle-flash light.
+muzzle-flash light. Not while the player is seated in a vehicle: a vehicle camera is mounted to the
+hull, and a vehicle's own gun puts an explosion into the ground every time it fires.
 
 Two things about the drawing:
 
@@ -1202,13 +1217,71 @@ Under `[Explosion FX]` in the config:
 | --- | --- | --- |
 | `Enabled` | `true` | Master switch. |
 
+## Feature 16 - inventory system
+
+There is no inventory, and this feature does not add one. Ravenfield already has the model: five slots
+- primary, secondary and three gear slots - and every weapon has its own loaded and spare ammunition.
+What it does not have is a way to put something down or pick something up, so the kit you spawn with is
+the kit you die with, and every weapon on the battlefield vanishes with the man carrying it. Three
+things fix that:
+
+| Action | How | What happens |
+| --- | --- | --- |
+| **Drop** | the key (`F`), with nothing pickable under the crosshair | The weapon, gear or equipment in your hands goes on the ground in front of you, with the ammunition it has left, and the slot is freed. |
+| **Pick up** | the key (`F`), with a dropped item under the crosshair | The item comes up with the ammunition it went down with, and what was in your hands takes its place on the ground. It is a swap, not a third slot. |
+| **Loot the dead** | nothing - it happens by itself | A bot that dies leaves everything it was carrying where it fell, spread over about a metre. |
+
+The prompt under the crosshair (`F   PICK UP   M1 CARBINE`) is the only thing this draws.
+
+Three rules keep the key from fighting the game:
+
+- **Near a vehicle the key is not ours.** `F` is the game's own use key, and near a vehicle it means
+  "get in". Inside 9 m of any vehicle the drop half does nothing, so someone running for the driver's
+  seat does not lose their rifle on the way. The pick-up half still works, because aiming at a weapon
+  on the ground is unambiguous.
+- **Seated, the key does nothing.** Strapped into a vehicle your hands are on the vehicle; the slots
+  are not yours to change.
+- **A swap never creates a slot.** Picking something up while holding something drops the held one, so
+  five items is still five items.
+
+**What a dropped item is.** The game's own weapon prefab, stripped exactly the way the game's blueprint
+pickups strip it (`WeaponPickup`: `CullFpsObjects`, then keep the third-person transform), which throws
+away the animator, the first-person parts and every script on it. It is built on approach rather than
+at spawn: a squad's death can leave twenty-five items, and instantiating twenty-five weapon prefabs in
+one frame is a visible hitch for something the player cannot see yet. The item sits on the ground
+whatever its pivot is - the lowest point of everything it draws is put at ground level.
+
+**Ammunition is the item's, not a fresh loadout.** A rifle picked up off a corpse is exactly as loaded
+as the man who dropped it, down to the half magazine. The game's own blueprint pickups write to the
+shared weapon configuration asset instead, which every copy of that weapon in the match reads from; this
+sets the instance's own counters, which is the only place they belong.
+
+### Settings
+
+On the `AHEADS: Inventory System` mutator's settings button:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | on | The feature's box on the mutator. |
+| `Drop / pick up key` | `F` | The one key. `G`, `H`, `J`, `K`, `B`, `V`, `N`, `M`, `T`, `Y`, `U`, `I`, `O`, `P`, `L`, `X`, `C`, `R`, `Z`, `Q`, `E` are the alternatives. |
+| `Items last (s)` | `90` | How long dropped kit stays on the ground before it is cleaned up. 10 to 300. |
+
+Under `[Inventory system]` in the config:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | `true` | Master switch. |
+
+At most 100 items are kept; dropping a hundred and first removes the oldest. A new level clears them
+all.
+
 ## Layout
 
-``
+`
 src\MissionGunner\
   Plugin.cs                         entry point: config binding, Harmony, scene hooks, feature 1
   Patches.cs                        every Harmony patch, each forwarding to its feature
-  Mutators.cs                       the eight AHEADS mutators, their groups, and the voice device list
+  Mutators.cs                       the nine AHEADS mutators, their groups, and the voice device list
   HudRunner.cs                      per-frame driver for the overlays
   HudStyle.cs                       shared Ravenfield-style look: game font, outlines, team colours
   Phrases.cs                        several wordings of one radio line, never the same twice in a row
@@ -1228,7 +1301,7 @@ src\MissionGunner\
       Lltb.Radio.cs                   tick, leader orders, chat
       Lltb.Commands.cs                fire team orders: cover me, and the break-contact drill
       Lltb.Threats.cs                 the squad's picture of the enemy, and what is worth reporting
-Lltb.Status.cs                  the squad's reports about itself: casualties, dry weapons, all present
+      Lltb.Status.cs                  the squad's reports about itself: casualties, dry weapons, all present
       Lltb.Vehicles.cs                the fire team rides together or walks together
       Lltb.Hud.cs                     deploy status, squad bar, chat box
       Lltb.Voice.cs                   squad voices: voice per bot, radio playback
@@ -1243,10 +1316,11 @@ Lltb.Status.cs                  the squad's reports about itself: casualties, dr
     Milsim.cs                       feature 13 - bounding, walk-not-sprint, corners and spacing
     NerveSystem.cs                  feature 14 - the death blackout, and what the player feels
     Fx.cs                           feature 15 - explosions: flash, fireball, shockwave, smoke
+    Inventory.cs                    feature 16 - dropping and picking up kit, and what the dead leave
     BotDirector.cs                  the arbiter: one decision per bot, for every movement seam
   MissionGunner.cfg.example         default config template
 build.ps1                           builds every .cs under src\MissionGunner and deploys
-``
+`
 
 A new feature goes in its own file under `Features\`, with its Harmony hooks added to `Patches.cs`.
 `build.ps1` picks up new files on its own.
@@ -1289,18 +1363,18 @@ postfix to any of those four methods; that is exactly how the conflicts above we
 
 ## Building
 
-``powershell
+`powershell
 .\build.ps1
-``
+`
 
 Compiles against the game's own assemblies and copies the result to
 `BepInEx\plugins\MissionGunner`. Close the game first, or the script will wait for the file lock.
 
 Point it at a different install if needed:
 
-``powershell
+`powershell
 .\build.ps1 -GameDir "D:\SteamLibrary\steamapps\common\Ravenfield"
-``
+`
 
 The script also builds the squad voice server, `voice\server\*.cs`, into
 `voice\build\server\MissionGunner.Voice.exe`. That needs Visual Studio or its Build Tools, found with
@@ -1705,3 +1779,21 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 - `Milsim.IsCovering` exempted every squad with a player leader, which made the player's own team the
   only squad on the map that walked through a firefight in formation. The player is the exception - they
   are not an `aiMember` and so are never held - not the squad.
+
+- IMGUI draws over every canvas the game has, and a canvas draws over everything the camera draws. The
+  death fade therefore has to be camera-drawn: as an IMGUI texture it covered the spawn countdown and
+  the loadout screen, which is the one UI a dead player has to read and click. Anything that must sit
+  under the game's UI is a quad in the camera's pass at its near plane, not `OnGUI`.
+- `Actor.Die` drops all five weapon slots itself, destroying the weapon objects, so a postfix cannot
+  read what a bot was carrying. The kit is read in a prefix and the items are spawned in the postfix,
+  which also runs after the actor has left its seat - a bot killed in a vehicle does not drop its rifle
+  inside the hull.
+- `Actor.DropWeapon` destroys the weapon but leaves the destroyed object in `weapons[slot]`. A
+  switch in the same frame unholsters it, so a slot being dropped on purpose must be set to null by
+  hand.
+- The game's own `WeaponPickup` writes spare ammunition into `weapon.configuration.spareAmmo`, which
+  is the shared ScriptableObject every copy of that weapon in the match reads from. Only the instance's
+  own `ammo`/`spareAmmo` may be set; the configuration is not per weapon.
+- A dropped item's model is the game's weapon prefab stripped the way `WeaponPickup` strips it, and it
+  is built when the player comes within 80 m rather than when it is dropped: a squad's death can leave
+  twenty-five items, and twenty-five weapon prefabs in one frame is a hitch for something not on screen.

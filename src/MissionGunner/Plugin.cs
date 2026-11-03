@@ -518,6 +518,13 @@ namespace MissionGunner
                 "game's own explosion. The size, the smoke and the shake are on the AHEADS: FX " +
                 "mutator.");
 
+            Inventory.Enabled = Config.Bind(
+                "Inventory system", "Enabled", true,
+                "Master switch. One key drops the weapon, gear or equipment in your hands and picks " +
+                "up what you are aiming at, and a bot that dies leaves everything it was carrying " +
+                "where it fell. The key and how long dropped kit stays are on the AHEADS: Inventory " +
+                "System mutator.");
+
             Logger.LogInfo("Mission Gunner loaded.");
 
             // PatchAll(Type) only scans that type's nested types, and it silently found none of this
@@ -583,6 +590,7 @@ namespace MissionGunner
             Milsim.Reset();
             NerveSystem.Reset();
             Fx.Reset();
+            Inventory.Reset();
             BotDirector.Reset();
 
             // Squad callsigns are handed out per squad object; the squads belong to the old level.

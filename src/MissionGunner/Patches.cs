@@ -510,6 +510,26 @@ namespace MissionGunner
             }
         }
 
+        // Actor.Die: a dead bot's kit is left where it fell, which is where the player's usable
+        // weapons come from once a match is under way.
+        [HarmonyPatch(typeof(Actor), "Die")]
+        private static class ActorDiePatch
+        {
+            // The kit has to be read before the game's own death routine, which drops all five slots
+            // and destroys the weapons; a postfix would find nothing but destroyed components.
+            private static void Prefix(Actor __instance, out Inventory.DeathDrop __state)
+            {
+                __state = Inventory.CaptureDeath(__instance);
+            }
+
+            // Laid on the ground after the actor has left its vehicle, so a bot killed in a seat does
+            // not drop its rifle inside the hull.
+            private static void Postfix(Actor __instance, Inventory.DeathDrop __state)
+            {
+                Inventory.SpawnDeathDrop(__instance, __state);
+            }
+        }
+
         // Actor.Damage: an AI squadmate that is hit reports the shooter. This is what gives a
         // "taking fire" callout a real range when the shooter is known.
         [HarmonyPatch(typeof(Actor), "Damage")]

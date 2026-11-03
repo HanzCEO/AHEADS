@@ -25,6 +25,10 @@ namespace MissionGunner
     ///     ballistic arcs that settle on the ground.
     ///   * Smoke. The part that gives an explosion its weight: slow, expanding, drifting, and the
     ///     only layer still there a second later. It is what makes the blast leave something behind.
+    ///   * Impact cloud. The dirt the blast itself throws: a dense knot at the point of impact with a
+    ///     skirt of dust rolling out flat along the ground. It is what makes a blast read as having
+    ///     hit something rather than as a ball of fire appearing beside it, and it is the last thing
+    ///     to fade. An airburst gets none of it.
     ///   * Flash, shake, light. A close blast whites out the screen for a frame, shakes the camera
     ///     through <see cref="PlayerFpParent"/>, and lights the ground through the game's own muzzle
     ///     flash light, so the scene is lit by the explosion instead of only decorated by it.
@@ -112,6 +116,8 @@ namespace MissionGunner
         // quads that share one seed and one age.
         private const int FirePuffs = 14;
         private const int SmokePuffs = 16;
+        private const int ImpactPuffs = 16;
+        private const int ImpactCorePuffs = 7;
         private const int SparkCount = 26;
         private const int DebrisPieces = 12;
         private const int SteamPuffs = 16;
@@ -281,7 +287,9 @@ namespace MissionGunner
         private static float Life(Blast blast)
         {
             float smoke = SmokeSeconds;
-            float longest = smoke > 0.05f ? smoke * 1.3f + 0.5f : 0f;
+            float longest = smoke > 0.05f
+                ? Mathf.Max(smoke * 1.3f + 0.5f, ImpactLife() * 1.5f)
+                : 0f;
             return Mathf.Max(DebrisSeconds, Mathf.Max(SteamSeconds + 0.8f, longest)) + 0.2f;
         }
 
@@ -421,6 +429,16 @@ namespace MissionGunner
                 return;
             }
 
+            // A vehicle camera is mounted to the hull, not carried in the player's head. Inside
+            // armour the blast is felt through the vehicle, and a vehicle's own gun puts an
+            // explosion into the ground at the player's own feet every time it fires - shaking the
+            // camera for that reads as the game coming apart.
+            var player = LocalPlayer.actor;
+            if (player != null && player.IsSeated())
+            {
+                return;
+            }
+
             var parent = PlayerFpParent.instance;
             if (parent == null)
             {
@@ -431,14 +449,16 @@ namespace MissionGunner
             // tank shell across the street is a rumble. ApplyScreenshake clamps both values itself
             // (50 and 15) and each iteration is 0.17 s, so the numbers are kept inside that range
             // rather than passed over the top and cut back down to a two-and-a-half-second wobble.
+            // The magnitude is about half what it used to be: the old numbers threw the camera
+            // across a street for a blast at the far edge of its own reach.
             float near = 1f - Mathf.Clamp01(distance / (FlashNear * 2f));
-            float magnitude = Mathf.Clamp((22f + 90f * blast.Power) * near * near * strength, 0f, 50f);
+            float magnitude = Mathf.Clamp((12f + 50f * blast.Power) * near * near * strength, 0f, 50f);
             if (magnitude < 3f)
             {
                 return;
             }
 
-            int iterations = Mathf.RoundToInt(Mathf.Lerp(4f, 10f, near));
+            int iterations = Mathf.RoundToInt(Mathf.Lerp(3f, 8f, near));
             try
             {
                 parent.ApplyScreenshake(magnitude, iterations);
@@ -518,6 +538,7 @@ namespace MissionGunner
                     Shockwave(blast, age, size);
                     Sparks(blast, age, size);
                     Debris(blast, age, size);
+                    Impact(blast, age, size);
                     Smoke(blast, age, size);
                 }
             }
@@ -686,6 +707,102 @@ namespace MissionGunner
                 var colour = new Color(0.17f, 0.15f, 0.13f, 0.9f * Mathf.Pow(1f - t, 0.7f));
                 Billboard(SmokeQuads, position, half, colour, Noise(i, blast.Seed, 35) * 6.2831853f + time * 2f);
             }
+        }
+
+        /// <summary>
+        /// The smoke the impact itself throws: the flat, fast, ground-hugging cloud a shell kicking
+        /// into dirt or a wall leaves behind. The rising smoke above it is the fireball cooling; this
+        /// is the part that makes a blast look like it hit something.
+        ///
+        /// It is a knot of dense puffs at the point of impact with a skirt of finer dust rolling out
+        /// along the ground. It stays low - nothing here climbs more than about half the blast
+        /// radius - so it reads as dirt and dust rather than as more fire. An airburst has no ground
+        /// to strike and gets none of it.
+        /// </summary>
+        private static void Impact(Blast blast, float age, float size)
+        {
+            float life = ImpactLife();
+            if (life <= 0.05f || blast.Height > 2.5f)
+            {
+                return;
+            }
+
+            float ground = blast.Ground.y;
+
+            // The knot: what the blast actually hit. Dense and warm at once, it swells and lifts
+            // slowly, and it is what the eye reads as "that shell landed there".
+            for (int i = 0; i < ImpactCorePuffs; i++)
+            {
+                float delay = 0.02f + 0.10f * Noise(i, blast.Seed, 71);
+                float t = Over(age, delay, delay + life * (0.85f + 0.25f * Noise(i, blast.Seed, 72)));
+                if (t <= 0f || t >= 1f)
+                {
+                    continue;
+                }
+
+                Vector3 direction = Ball(i, blast.Seed, 0.55f);
+                Vector3 centre = blast.Point + direction * (size * 0.20f * Ease(t, 0.6f));
+                centre.y = Mathf.Max(centre.y, ground + size * (0.05f + 0.44f * Ease(t, 1.5f)) + 0.15f);
+
+                float half = size * Mathf.Lerp(0.30f + 0.10f * Noise(i, blast.Seed, 73),
+                                               0.78f + 0.34f * Noise(i, blast.Seed, 74), Ease(t, 0.5f));
+
+                Color colour = Color.Lerp(new Color(0.63f, 0.56f, 0.46f), new Color(0.52f, 0.50f, 0.46f),
+                                          Mathf.Pow(t, 0.6f));
+                colour.a = 0.62f * Mathf.Min(1f, t / 0.06f) * Mathf.Pow(1f - t, 1.7f);
+
+                Billboard(SmokeQuads, centre, half, colour, Noise(i, blast.Seed, 75) * 6.2831853f
+                                                                  + (t * life) * 0.5f);
+            }
+
+            // The skirt: the ground being swept. Thrown out flat and fast, thinning as it goes, so
+            // the cloud has a wide base instead of standing on a stalk.
+            for (int i = 0; i < ImpactPuffs; i++)
+            {
+                float delay = 0.02f + 0.18f * Noise(i, blast.Seed, 76);
+                float t = Over(age, delay, delay + life * (0.70f + 0.45f * Noise(i, blast.Seed, 77)));
+                if (t <= 0f || t >= 1f)
+                {
+                    continue;
+                }
+
+                float angle = Noise(i, blast.Seed, 78) * 6.2831853f;
+                var sideways = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+
+                // A shell throws its dust much further than a grenade: the reach comes from the
+                // blast's own size, not from a fixed number of metres per second.
+                float reach = size * (0.35f + (1.15f + 1.15f * blast.Power) * Ease(t, 1.8f)) *
+                              (0.7f + 0.6f * Noise(i, blast.Seed, 79));
+
+                Vector3 centre = blast.Ground
+                                 + sideways * reach
+                                 + Vector3.up * (size * (0.06f + 0.30f * Ease(t, 1.3f)))
+                                 + blast.Wind * (t * life * 0.7f);
+
+                float half = size * Mathf.Lerp(0.18f + 0.08f * Noise(i, blast.Seed, 80),
+                                               0.60f + 0.30f * Noise(i, blast.Seed, 81), Ease(t, 0.6f));
+
+                var colour = new Color(0.70f, 0.64f, 0.54f);
+                colour.a = 0.45f * Mathf.Min(1f, t / 0.08f) * Mathf.Pow(1f - t, 2f);
+
+                Billboard(SmokeQuads, centre, half, colour, Noise(i, blast.Seed, 82) * 6.2831853f);
+            }
+        }
+
+        /// <summary>
+        /// How long the impact cloud hangs. It is the last thing of a blast still visible, so it
+        /// follows the smoke setting rather than a constant of its own: turning smoke off turns the
+        /// impact cloud off with it.
+        /// </summary>
+        private static float ImpactLife()
+        {
+            float smoke = SmokeSeconds;
+            if (smoke <= 0.05f)
+            {
+                return 0f;
+            }
+
+            return Mathf.Clamp(smoke * 0.95f, 0.8f, 4.5f);
         }
 
         /// <summary>

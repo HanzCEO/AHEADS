@@ -21,9 +21,11 @@ namespace MissionGunner
     ///     sustained fire keeps it up.
     ///   * Concussion. A blast inside <see cref="ConcussionRadius"/> concusses you: the screen
     ///     flashes white, holds the frame it happened on as a blurred, smeared afterimage, and the
-    ///     camera is knocked about. Hearing is left to the game's own deafened mix, which a blast
-    ///     already triggers; this feature only makes the visual half of it something you can feel.
-    ///     A second blast while the first is still burning in deepens it instead of restarting it.
+    ///     camera is knocked about - less than it used to be, and not at all with the player strapped
+    ///     into a vehicle, where the camera is mounted to the hull. Hearing is left to the game's own
+    ///     deafened mix, which a blast already triggers; this feature only makes the visual half of
+    ///     it something you can feel. A second blast while the first is still burning in deepens it
+    ///     instead of restarting it.
     ///   * Reluctance. Bots do not start an advance into ground enemy rounds have been crossing.
     ///     Each round leaves a short ray along the direction it is going, kept for
     ///     <see cref="RayMemory"/> seconds; a bot's path destination within <see cref="BotRadius"/>
@@ -51,10 +53,12 @@ namespace MissionGunner
         internal const string VignetteId = "vignette";
         internal const string ConcussionId = "concussion";
         internal const string ConcussionSecondsId = "concussionSeconds";
+        internal const string ShakeId = "screenshake";
 
         internal const float DefaultVignette = 0.55f;
         internal const float DefaultConcussion = 0.7f;
         internal const float DefaultConcussionSeconds = 4f;
+        internal const float DefaultShake = 0.4f;
 
         /// <summary>How dark the screen edges go at full suppression, 0 to 1.</summary>
         internal static float VignetteStrength
@@ -72,6 +76,17 @@ namespace MissionGunner
         internal static float ConcussionSeconds
         {
             get { return Mutators.Range(Mutators.Feature.Suppression, ConcussionSecondsId, DefaultConcussionSeconds); }
+        }
+
+        /// <summary>
+        /// How hard a nearby blast rocks the camera, 0 to 1. The camera is the player's head, and a
+        /// shell going off two streets away should not throw it about; this is the one part of the
+        /// concussion the player can turn down on its own, because it is the part that reads as a
+        /// broken camera rather than as being hit.
+        /// </summary>
+        internal static float Shake
+        {
+            get { return Mutators.Range(Mutators.Feature.Suppression, ShakeId, DefaultShake); }
         }
 
         internal static ConfigEntry<float> NearMissRadius;
@@ -463,17 +478,56 @@ namespace MissionGunner
                 _suppressFrame = Time.frameCount;
             }
 
-            var fps = LocalPlayer.controller;
-            if (fps != null && fps.fpParent != null)
-            {
-                fps.fpParent.ApplyScreenshake(2f + 12f * strength, 1 + Mathf.CeilToInt(3f * strength));
-            }
+            ShakeCamera(strength);
 
             if (Diagnostic.Value)
             {
                 MissionGunnerPlugin.Log.LogInfo(
                     "suppression: concussed at " + strength.ToString("0.00") + " for " +
                     seconds.ToString("0.0") + "s");
+            }
+        }
+
+        /// <summary>
+        /// Knocks the camera about, unless the player is strapped into a vehicle.
+        ///
+        /// A vehicle camera is mounted to the hull, not carried in the player's head: shaking it
+        /// there does not read as being hit, it reads as the game coming apart, and a vehicle's own
+        /// gun puts an explosion into the ground every time it fires, so the player in a tank seat
+        /// was being shaken by their own minigun. Inside armour the blast is felt through the hull,
+        /// which is the flash and the afterimage, not the camera.
+        /// </summary>
+        private static void ShakeCamera(float strength)
+        {
+            float amount = Shake;
+            if (amount <= 0.001f)
+            {
+                return;
+            }
+
+            var player = LocalPlayer.actor;
+            if (player == null || player.IsSeated())
+            {
+                return;
+            }
+
+            var fps = LocalPlayer.controller;
+            if (fps == null || fps.fpParent == null)
+            {
+                return;
+            }
+
+            try
+            {
+                // Half of what this used to be at every distance - the old 2 + 12 * strength was
+                // already a hard shove at the edge of a blast's reach - and now a setting, because
+                // "how much the camera moves" is a taste, not a simulation.
+                float magnitude = (1f + 6f * strength) * amount;
+                int iterations = 1 + Mathf.CeilToInt(1.6f * strength * amount);
+                fps.fpParent.ApplyScreenshake(magnitude, iterations);
+            }
+            catch (Exception)
+            {
             }
         }
 

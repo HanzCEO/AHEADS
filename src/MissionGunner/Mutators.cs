@@ -13,9 +13,9 @@ using UnityEngine;
 namespace MissionGunner
 {
     /// <summary>
-    /// The mod's mutators in the game's own mutator picker: eight of them, named "AHEADS: Name".
+    /// The mod's mutators in the game's own mutator picker: nine of them, named "AHEADS: Name".
     ///
-    /// Several features share one mutator, because they are one way to play rather than eight:
+    /// Several features share one mutator, because they are one way to play rather than one apiece:
     /// Compass and Harp Visor are what you see (Vision Pro), the four bot behaviour features are how
     /// the bots move (Bot Mechanics), and the fire team, its radio, the tactics and the platoon net
     /// are one squad game (The Brotherhood). Ticking one of them in the match setup switches nothing
@@ -43,13 +43,16 @@ namespace MissionGunner
     ///
     /// Nerve System has a mutator of its own because it is the one feature about what the player
     /// feels rather than about what the bots do. Everything it will grow into belongs there. FX is
-    /// the other one that is about the player's picture of the battle rather than about the bots.
+    /// the other one that is about the player's picture of the battle rather than about the bots,
+    /// and the Inventory System is the other one about the player's kit rather than about the game's.
     ///
     /// Full Vegetation Render carries every draw distance (<see cref="Vegetation"/>): grass, the
     /// full-detail radius, the vegetation and tree cut-offs, the terrain-tree LOD knobs and the
     /// diagnostics switch. Ear Pro carries its own settings (<see cref="EarPro"/>), and so does
     /// Suppression (<see cref="Suppression"/>): the vignette, the chromatic aberration and saturation
-    /// shift of the picture, the concussion and how long it lasts.
+    /// shift of the picture, the concussion, how long it lasts and how hard it moves the camera. The
+    /// Inventory System carries two, the one key and how long dropped kit stays: the key is a
+    /// dropdown because the game's mutator panels have no key field.
     /// The Harp Visor carries two (<see cref="Visor"/>): marker size and spotting range. Bot
     /// Navigation carries three (<see cref="Milsim"/>): bound length, corner check and squad spacing.
     /// Squad Voices carries three: which ear the squad net and the platoon net each play in
@@ -77,7 +80,8 @@ namespace MissionGunner
             Tactics,
             Platoon,
             NerveSystem,
-            Explosions
+            Explosions,
+            Inventory
         }
 
         /// <summary>The mutators in the picker. <see cref="Names"/> is in this order.</summary>
@@ -90,7 +94,8 @@ namespace MissionGunner
             Suppression,
             Brotherhood,
             NerveSystem,
-            Fx
+            Fx,
+            Inventory
         }
 
         private const string DeviceField = "device";
@@ -137,7 +142,9 @@ namespace MissionGunner
 
             Row(Feature.NerveSystem, Picker.NerveSystem, "nerveSystem", null),
 
-            Row(Feature.Explosions, Picker.Fx, "explosions", null)
+            Row(Feature.Explosions, Picker.Fx, "explosions", null),
+
+            Row(Feature.Inventory, Picker.Inventory, "inventory", null)
         };
 
         private static readonly string[] Names =
@@ -149,7 +156,8 @@ namespace MissionGunner
             "AHEADS: Suppression",
             "AHEADS: The Brotherhood",
             "AHEADS: Nerve System",
-            "AHEADS: FX"
+            "AHEADS: FX",
+            "AHEADS: Inventory System"
         };
 
         private static readonly string[] Descriptions =
@@ -175,7 +183,10 @@ namespace MissionGunner
                 "black for a moment, instead of cutting the view away.",
             "Explosions are explosions: a white-hot flash, a fireball that rises and cools, a shockwave " +
                 "across the ground, sparks and debris, and smoke that hangs where the blast went off. A " +
-                "close one whites out the screen, shakes the camera and lights the ground."
+                "close one whites out the screen, shakes the camera and lights the ground.",
+            "Kit changes hands: put the weapon in your hands on the ground with one key and pick up " +
+                "what you are aiming at, and a bot that dies leaves everything it was carrying where " +
+                "it fell. Nothing is carried in an inventory - the five slots are the inventory."
         };
 
         private static readonly Color32[] Accents =
@@ -187,7 +198,8 @@ namespace MissionGunner
             new Color32(104, 100, 92, 255),
             new Color32(150, 60, 50, 255),
             new Color32(48, 44, 52, 255),
-            new Color32(112, 66, 30, 255)
+            new Color32(112, 66, 30, 255),
+            new Color32(86, 84, 60, 255)
         };
 
         private static readonly MethodInfo RegisterMutator = AccessTools.Method(typeof(ModManager), "RegisterMutator");
@@ -428,6 +440,19 @@ namespace MissionGunner
             }
         }
 
+        /// <summary>A dropdown's index on the feature's mutator; <paramref name="fallback"/> before the mutators exist.</summary>
+        internal static int Dropdown(Feature feature, string id, int fallback)
+        {
+            try
+            {
+                return _registered ? Configuration(feature).GetDropdown(id) : fallback;
+            }
+            catch (Exception)
+            {
+                return fallback;
+            }
+        }
+
         /// <summary>
         /// The stereo pan for a comms net on the Squad voices group: -1 the left ear, 1 the right,
         /// 0 both. Dual-net headsets put one radio in each ear so two nets can be told apart.
@@ -578,7 +603,8 @@ namespace MissionGunner
                     ranges.Add(Slider(Suppression.AberrationId, "Chromatic aberration", order + 1, Suppression.DefaultAberration, 0f, 1f, false));
                     ranges.Add(Slider(Suppression.SaturationId, "Saturation shift", order + 2, Suppression.DefaultSaturation, 0f, 1f, false));
                     ranges.Add(Slider(Suppression.ConcussionId, "Concussion strength", order + 3, Suppression.DefaultConcussion, 0f, 1f, false));
-                    ranges.Add(Slider(Suppression.ConcussionSecondsId, "Afterimage (s)", order + 4, Suppression.DefaultConcussionSeconds, 0.5f, 8f, false));
+                    ranges.Add(Slider(Suppression.ShakeId, "Camera shake", order + 4, Suppression.DefaultShake, 0f, 1f, false));
+                    ranges.Add(Slider(Suppression.ConcussionSecondsId, "Afterimage (s)", order + 5, Suppression.DefaultConcussionSeconds, 0.5f, 8f, false));
                     break;
 
                 // Movement doctrine is part of Bot Navigation: BotDirector resolves the navigation
@@ -624,6 +650,15 @@ namespace MissionGunner
                     ranges.Add(Slider(Fx.ShakeId, "Camera shake", order + 2, Fx.DefaultShake, 0f, 2f, false));
                     bools.Add(Checkbox(Fx.FlashId, "Screen flash up close", order + 3, true));
                     break;
+
+                // The two things the player has to decide: which key does it, and how long a dropped
+                // weapon is worth walking back for. The key is a dropdown rather than a key field
+                // because the game's mutator panels have no key field; it saves an index, so
+                // `Inventory.KeyLabels` only ever grows.
+                case Feature.Inventory:
+                    dropdowns.Add(Choice(Inventory.KeyId, "Drop / pick up key", order, Inventory.KeyLabels, 0));
+                    ranges.Add(Slider(Inventory.LifetimeId, "Items last (s)", order + 1, Inventory.DefaultLifetime, 10f, 300f, true));
+                    break;
             }
         }
 
@@ -650,12 +685,23 @@ namespace MissionGunner
 
         private static DropdownConfigurationField Ear(string id, string label, int order, int ear)
         {
+            return Choice(id, label, order, Ears, ear);
+        }
+
+        /// <summary>A dropdown over a fixed list of labels. The saved value is the index.</summary>
+        private static DropdownConfigurationField Choice(
+            string id, string label, int order, string[] options, int index)
+        {
             return new DropdownConfigurationField
             {
                 id = id,
                 displayName = label,
                 orderPriority = order,
-                value = new DropdownConfigurationField.FieldData { index = ear, labels = (string[])Ears.Clone() }
+                value = new DropdownConfigurationField.FieldData
+                {
+                    index = index,
+                    labels = (string[])options.Clone()
+                }
             };
         }
 
