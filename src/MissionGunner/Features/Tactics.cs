@@ -66,11 +66,21 @@ namespace MissionGunner
 
         // Flanking.
         private const float FlankMinRange = 50f;
-        private const float FlankOffset = 45f;          // sideways from the enemy, along the front
-        private const float FlankSetBack = 15f;         // short of the enemy, on our side
+        private const float FlankMinOffset = 80f;       // sideways from the enemy, along the front
+        private const float FlankMaxOffset = 200f;
+        private const float FlankSetBackMin = 20f;      // short of the enemy, on our side
+        private const float FlankSetBackMax = 70f;
         private const float FlankTimeout = 60f;
         private const float FlankArrived = 12f;
+        private const float FlankHold = 30f;            // set and suppress before going back to its own order
+        private const float FlankBoggedDown = 20f;      // engaged this long without reaching the point: give up
         private const float FlankCooldown = 45f;        // per supported squad
+
+        // Intel. A sighting is remembered for this long, not for one 3 s pass: a real picture decays
+        // over minutes, and a commander that forgets where it saw three enemies the moment nobody
+        // is looking at them cannot reinforce anything.
+        private const float IntelMemory = 40f;
+        private const int VehicleWeight = 4;            // a crewed vehicle is worth several riflemen
 
         // Commander.
         private const float CommanderInterval = 3f;
@@ -107,6 +117,8 @@ namespace MissionGunner
             internal Order Order;
             internal Vector3 Point;
             internal float Until;
+            internal bool Arrived;
+            internal float EngagedSince;
         }
 
         private static readonly Dictionary<Squad, Intel> Squads = new Dictionary<Squad, Intel>();
@@ -116,7 +128,18 @@ namespace MissionGunner
         private static readonly Dictionary<SpawnPoint, int> LastOwner = new Dictionary<SpawnPoint, int>();
         private static readonly Dictionary<SpawnPoint, float> LostAt = new Dictionary<SpawnPoint, float>();
         private static readonly List<Squad> Scratch = new List<Squad>();
-        private static readonly HashSet<Actor>[] Known = { new HashSet<Actor>(), new HashSet<Actor>() };
+        private static readonly List<Actor> ScratchActors = new List<Actor>();
+
+        /// <summary>
+        /// What each team has seen, and when: enemy -> the last time a bot on that team had eyes on
+        /// it. Cleared only by death or by age (<see cref="IntelMemory"/>), so the commander keeps a
+        /// picture across passes instead of starting from nothing every three seconds.
+        /// </summary>
+        private static readonly Dictionary<Actor, float>[] SeenAt =
+        {
+            new Dictionary<Actor, float>(),
+            new Dictionary<Actor, float>()
+        };
 
         private static MethodInfo _coverTowardsPosition;
         private static MethodInfo _coverTowardsDirection;
@@ -131,6 +154,7 @@ namespace MissionGunner
         private static float _nextCommander;
         private static int _logged;
         private static int _loggedHolds;
+        private static int _loggedDefend;
 
         /// <summary>
         /// <c>TriggerOnSquadRequestsNewOrder.activeConsumer</c>: a map script that decides what a
@@ -159,13 +183,14 @@ namespace MissionGunner
             OrderBonus.Clear();
             LastOwner.Clear();
             LostAt.Clear();
-            Known[0].Clear();
-            Known[1].Clear();
+            SeenAt[0].Clear();
+            SeenAt[1].Clear();
             _nextTick = 0f;
             _nextSquadPass = 0f;
             _nextCommander = 0f;
             _logged = 0;
             _loggedHolds = 0;
+            _loggedDefend = 0;
         }
 
         /// <summary>Polled from <see cref="HudRunner.Update"/>.</summary>
@@ -297,7 +322,7 @@ namespace MissionGunner
 
                     if (ai.target.team >= 0 && ai.target.team < 2 && ai.target.team != squad.team)
                     {
-                        Known[squad.team].Add(ai.target);
+                        SeenAt[squad.team][ai.target] = now;
                     }
                 }
                 else if (!located && ai.IsTakingFire())
@@ -563,7 +588,16 @@ namespace MissionGunner
             Vector3 helperPosition = helper.Leader().actor.Position();
             fromLeft = Vector3.Dot(helperPosition - from, left) >= 0f;
 
-            Vector3 point = contact - front * FlankSetBack + left * (fromLeft ? FlankOffset : -FlankOffset);
+            // A flank has to actually be one. Forty-five metres sideways is inside the enemy's own
+            // fight: the helper walked into the same firefight from a slightly different angle and
+            // stopped being a supporting element. The hook now scales with the range - about a third
+            // of the distance to the contact, never less than eighty metres - and is set back from
+            // the enemy line so the squad is not walking past it to get there.
+            float distance = Vector3.Distance(from, contact);
+            float offset = Mathf.Clamp(distance * 0.35f, FlankMinOffset, FlankMaxOffset);
+            float setback = Mathf.Clamp(distance * 0.15f, FlankSetBackMin, FlankSetBackMax);
+
+            Vector3 point = contact - front * setback + left * (fromLeft ? offset : -offset);
             if (!SnapToNavmesh(ref point))
             {
                 return false;
@@ -650,9 +684,10 @@ namespace MissionGunner
                 var helper = flank.Helper;
                 var leader = helper != null && !helper.disbanded ? helper.Leader() as AiActorController : null;
 
-                // The squad's own life moved on: it died, got a new order, or found the enemy.
-                if (leader == null || leader.actor == null || leader.actor.dead || helper.order != flank.Order ||
-                    helper.AnyMemberHasSpottedTarget())
+                // The squad's own life moved on: it died, or it was given a different order. Seeing
+                // the enemy is not a reason to abandon a flank any more - that is what the flank is
+                // for - but being pinned short of the point for too long is.
+                if (leader == null || leader.actor == null || leader.actor.dead || helper.order != flank.Order)
                 {
                     Flanks.RemoveAt(i);
                     continue;
@@ -660,7 +695,47 @@ namespace MissionGunner
 
                 Vector3 delta = leader.actor.Position() - flank.Point;
                 delta.y = 0f;
-                if (delta.magnitude > FlankArrived && now < flank.Until)
+
+                if (!flank.Arrived && delta.magnitude <= FlankArrived)
+                {
+                    // On the flank: hold and suppress for a while instead of turning straight round
+                    // and walking back. A supporting element that arrives and leaves immediately
+                    // gave the pinned squad nothing.
+                    flank.Arrived = true;
+                    flank.Until = now + FlankHold;
+
+                    if (Diagnostic.Value)
+                    {
+                        MissionGunnerPlugin.Log.LogInfo(
+                            "tactics: squad " + helper.number + " is set on the flank of squad " +
+                            flank.Supported.number + ", holding " + FlankHold + " s");
+                    }
+                }
+
+                if (!flank.Arrived)
+                {
+                    if (helper.IsInCombat() || helper.AnyMemberHasSpottedTarget())
+                    {
+                        if (flank.EngagedSince <= 0f)
+                        {
+                            flank.EngagedSince = now;
+                        }
+                        else if (now - flank.EngagedSince >= FlankBoggedDown)
+                        {
+                            // It has been fighting its way there for twenty seconds and is still
+                            // not on the flank: it has become part of the problem, not the answer.
+                            Flanks.RemoveAt(i);
+                            Resume(helper);
+                            continue;
+                        }
+                    }
+                    else
+                    {
+                        flank.EngagedSince = 0f;
+                    }
+                }
+
+                if (now < flank.Until)
                 {
                     continue;
                 }
@@ -989,13 +1064,13 @@ namespace MissionGunner
                 LastOwner[point] = point.owner;
             }
 
-            // Known holds every enemy spotted since the last pass, so an enemy counts for one pass
-            // (3 s) after it was last seen.
+            // Intel outlives the pass that collected it: an enemy counts for as long as a bot has
+            // seen it recently, not for one three-second window.
+            PruneIntel(now);
+
             OrderBonus.Clear();
             if (!CommanderAwareness.Value)
             {
-                Known[0].Clear();
-                Known[1].Clear();
                 return;
             }
 
@@ -1026,9 +1101,33 @@ namespace MissionGunner
                     }
                 }
             }
+        }
 
-            Known[0].Clear();
-            Known[1].Clear();
+        /// <summary>Forgets enemies nobody has seen for <see cref="IntelMemory"/>, and the dead.</summary>
+        private static void PruneIntel(float now)
+        {
+            for (int team = 0; team < 2; team++)
+            {
+                var seen = SeenAt[team];
+                if (seen.Count == 0)
+                {
+                    continue;
+                }
+
+                ScratchActors.Clear();
+                foreach (var pair in seen)
+                {
+                    if (pair.Key == null || pair.Key.dead || now - pair.Value > IntelMemory)
+                    {
+                        ScratchActors.Add(pair.Key);
+                    }
+                }
+
+                for (int i = 0; i < ScratchActors.Count; i++)
+                {
+                    seen.Remove(ScratchActors[i]);
+                }
+            }
         }
 
         private static int Evaluate(Order order, float now)
@@ -1045,13 +1144,37 @@ namespace MissionGunner
             }
 
             var target = order.target;
-            int enemies = KnownEnemiesNear(team, target);
+            int enemies = KnownEnemiesNear(team, target, now);
 
             if (order.type == Order.OrderType.Defend)
             {
                 // Early warning: reinforce a point the enemy is seen closing on, before vanilla's
                 // under-attack bonus kicks in once the capture has already started.
-                return Mathf.Min(enemies, 3);
+                //
+                // The bonus has to be able to actually win. A defend order's base priority is 0
+                // next to an attack order's 4 (6 for an unsafe target), so returning Mathf.Min(
+                // enemies, 3) here could never outrank even one attack order: the branch was dead
+                // code. A known enemy on ground we hold is now worth more than taking more ground.
+                if (enemies <= 0)
+                {
+                    return 0;
+                }
+
+                int defend = 3 + Mathf.Min(enemies, 3) * 2; // 5, 7, 9
+                if (target.owner == team)
+                {
+                    defend += 2;                            // it is ours: losing it is the alarm
+                }
+
+                if (Diagnostic.Value && _loggedDefend < 8)
+                {
+                    _loggedDefend++;
+                    MissionGunnerPlugin.Log.LogInfo(
+                        "tactics: defend " + target.shortName + " worth " + defend + " (" + enemies +
+                        " enemies known" + (target.owner == team ? ", ours" : "") + ")");
+                }
+
+                return defend;
             }
 
             if (order.type != Order.OrderType.Attack)
@@ -1084,24 +1207,55 @@ namespace MissionGunner
             return bonus;
         }
 
-        private static int KnownEnemiesNear(int team, SpawnPoint point)
+        /// <summary>
+        /// How much enemy strength the team knows is on or near a point.
+        ///
+        /// An enemy counts while it has been seen within <see cref="IntelMemory"/>, so the picture
+        /// survives the pass that took it. A crewed vehicle counts once, at
+        /// <see cref="VehicleWeight"/>, rather than as one rifleman per man inside it: an APC with
+        /// three men in it is not three riflemen, and counting it as such is what let the commander
+        /// feed a squad into armour on the arithmetic that it was only slightly outnumbered.
+        /// </summary>
+        private static int KnownEnemiesNear(int team, SpawnPoint point, float now)
         {
             float radius = point.GetCaptureRange() + ThreatRadius;
             float radiusSqr = radius * radius;
             Vector3 center = point.transform.position;
             int count = 0;
 
-            foreach (var enemy in Known[team])
+            HashSet<Vehicle> vehicles = null;
+
+            foreach (var pair in SeenAt[team])
             {
-                if (enemy == null || enemy.dead)
+                var enemy = pair.Key;
+                if (enemy == null || enemy.dead || now - pair.Value > IntelMemory)
                 {
                     continue;
                 }
 
-                if ((enemy.Position() - center).ToGround().sqrMagnitude <= radiusSqr)
+                if ((enemy.Position() - center).ToGround().sqrMagnitude > radiusSqr)
                 {
-                    count++;
+                    continue;
                 }
+
+                var vehicle = enemy.IsSeated() && enemy.seat != null ? enemy.seat.vehicle : null;
+                if (vehicle != null)
+                {
+                    if (vehicles == null)
+                    {
+                        vehicles = new HashSet<Vehicle>();
+                    }
+
+                    if (!vehicles.Add(vehicle))
+                    {
+                        continue; // already counted for this vehicle
+                    }
+
+                    count += VehicleWeight;
+                    continue;
+                }
+
+                count++;
             }
 
             return count;

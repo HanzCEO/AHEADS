@@ -49,7 +49,8 @@ namespace MissionGunner
         {
             None,
             Cover,
-            Break
+            Break,
+            Peel
         }
 
         /// <summary>The line a drill says as it ends, if any.</summary>
@@ -76,30 +77,50 @@ namespace MissionGunner
         private const float AimRange = 800f;
         private const float NameRange = 40f;          // how close a point has to be to be named
         private const float BoundStep = 18f;          // metres between two bounds
+        private const float BoundLateral = 6f;        // each bound is offset to a side, so the route is not a straight line
+        private const int MaxBounds = 6;              // hard limit: six bounds is a long way out of a fight
         private const float BoundArrived = 3f;
         private const float MinPhase = 0.8f;          // no phase is shorter than this
         private const float SetSeconds = 1.6f;        // a covering element gets set
         private const float BoundSeconds = 6f;        // a bound that is not done by then is left
-        private const float BreakSeconds = 26f;       // hard end of the whole drill
+        private const float BreakSeconds = 80f;       // hard end of the whole drill, a safety net and nothing else
+        private const float BreakQuiet = 2.5f;        // fire has to have lifted this long to call contact broken
+        private const float CoverStillSeconds = 3.5f; // the player standing still this long ends the move
+        private const float CoverArrived = 10f;       // or reaching the spot under the crosshair
+        private const float PeelSeconds = 20f;        // hard end of the recall
+        private const float PeelBoundSeconds = 5f;
         private const float TickGap = 0.2f;
 
         private static readonly List<FieldCommand> Commands = new List<FieldCommand>();
         private static readonly List<AiActorController> Holders = new List<AiActorController>();
         private static readonly List<AiActorController> First = new List<AiActorController>();
         private static readonly List<AiActorController> Second = new List<AiActorController>();
+        private static readonly List<Vector3> BreakPoints = new List<Vector3>();
 
         private static Drill _drill;
         private static Squad _drillSquad;
         private static float _drillUntil;
         private static float _nextDrillTick;
         private static int _drillSerial;
+        private static int _drillStrength;
 
         private static int _breakPhase;
         private static float _breakPhaseStart;
         private static Vector3 _breakThreat;
-        private static Vector3 _breakP1;
-        private static Vector3 _breakP2;
-        private static Vector3 _breakP3;
+        private static int _breakBounds;
+        private static float _breakQuietSince;
+
+        private static bool _coverMarked;
+        private static bool _coverMarkFar;
+        private static bool _coverMoved;
+        private static Vector3 _coverMark;
+        private static Vector3 _coverStart;
+        private static Vector3 _coverLastPlayer;
+        private static float _coverStillSince;
+
+        private static int _peelPhase;
+        private static float _peelPhaseStart;
+        private static Vector3 _peelThreat;
 
         private static string _drillStatus;
         private static int _loggedCommands;
@@ -157,18 +178,43 @@ namespace MissionGunner
             "We're clear! On me, rally up!",
             "That's it, we're clear! On me!");
 
+        private static readonly PhraseSet BreakAllPresent = new PhraseSet(
+            "Contact broken, all present! On me!",
+            "We're clear, everybody's up! On me!",
+            "Contact broken, squad's whole! On me!");
+
+        private static readonly PhraseSet BreakShort = new PhraseSet(
+            "Contact broken, we're down {0}! On me!",
+            "We're clear, {0} missing! On me!",
+            "Contact broken, {0} unaccounted for!");
+
         private static void ResetCommands()
         {
             ReleaseCommands();
             Holders.Clear();
             First.Clear();
             Second.Clear();
+            BreakPoints.Clear();
             _drill = Drill.None;
             _drillSquad = null;
             _drillUntil = 0f;
             _nextDrillTick = 0f;
+            _drillSerial = 0;
+            _drillStrength = 0;
             _breakPhase = 0;
             _breakPhaseStart = 0f;
+            _breakBounds = 0;
+            _breakQuietSince = 0f;
+            _coverMarked = false;
+            _coverMarkFar = false;
+            _coverMoved = false;
+            _coverMark = Vector3.zero;
+            _coverStart = Vector3.zero;
+            _coverLastPlayer = Vector3.zero;
+            _coverStillSince = 0f;
+            _peelPhase = 0;
+            _peelPhaseStart = 0f;
+            _peelThreat = Vector3.zero;
             _drillStatus = null;
         }
 
@@ -250,11 +296,16 @@ namespace MissionGunner
             if (_drill == Drill.Cover)
             {
                 TickCover();
+                return;
             }
-            else
+
+            if (_drill == Drill.Break)
             {
                 TickBreak();
+                return;
             }
+
+            TickPeel();
         }
 
         // ------------------------------------------------------------------ cover me
@@ -269,7 +320,9 @@ namespace MissionGunner
         {
             if (_drill == Drill.Cover)
             {
-                EndDrill(DrillLine.Regroup);
+                // Recalled: the riflemen do not just stand up and walk back in a crowd. They come
+                // back by bounds, half the base of fire covering while the other half moves.
+                BeginPeel();
                 return;
             }
 
@@ -315,8 +368,21 @@ namespace MissionGunner
             _drill = Drill.Cover;
             _drillSquad = squad;
             _drillSerial++;
+            _drillStrength = squad.members.Count;
             _drillUntil = Time.time + Mathf.Clamp(CoverSeconds.Value, 5f, 300f);
             _drillStatus = "COVERING";
+
+            // The drill ends on the signal that matters - the move being over - rather than on a
+            // clock. A base of fire pulled off overwatch while the player is still going forward is
+            // the one failure "cover me" exists to prevent, so the configured time is only a
+            // safety net for a move that never settles.
+            _coverMarked = aimed;
+            _coverMark = objective;
+            _coverMarkFar = aimed && Vector3.Distance(player.Position(), mark) > CoverArrived * 2f;
+            _coverMoved = false;
+            _coverStart = player.Position();
+            _coverLastPlayer = player.Position();
+            _coverStillSince = Time.time;
 
             for (int i = 0; i < Holders.Count; i++)
             {
@@ -344,9 +410,186 @@ namespace MissionGunner
                 return;
             }
 
-            if (Time.time >= _drillUntil)
+            if (CoverMoveIsOver() || Time.time >= _drillUntil)
+            {
+                BeginPeel();
+            }
+        }
+
+        /// <summary>
+        /// Whether the move the riflemen are covering has finished: the player has reached the spot
+        /// they named, or has been standing still long enough that there is no move left to cover.
+        /// </summary>
+        private static bool CoverMoveIsOver()
+        {
+            var player = LocalPlayer.actor;
+            if (player == null || player.dead)
+            {
+                return true;
+            }
+
+            Vector3 at = player.Position();
+            if ((at - _coverLastPlayer).ToGround().sqrMagnitude > 2.25f)
+            {
+                // 1.5 m of movement: still on the move, start the still timer over.
+                _coverLastPlayer = at;
+                _coverStillSince = 0f;
+            }
+
+            if (!_coverMoved && (at - _coverStart).ToGround().magnitude >= 5f)
+            {
+                // The move has actually begun. Until it has, standing still means the assault has
+                // not started yet, not that it is over - the player says "cover me" from where they
+                // are, and often shoots from there for a while before they go.
+                _coverMoved = true;
+            }
+
+            if (_coverStillSince <= 0f)
+            {
+                _coverStillSince = Time.time;
+            }
+
+            if (_coverMoved && Time.time - _coverStillSince >= CoverStillSeconds)
+            {
+                return true;
+            }
+
+            return _coverMarkFar && (at - _coverMark).ToGround().magnitude <= CoverArrived;
+        }
+
+        /// <summary>
+        /// Brings the base of fire back by bounds instead of releasing it all at once. The first
+        /// element bounds to the player while the second stays set and covers, then they swap; only
+        /// then is every bot handed back to its own AI. Without this the riflemen stood up together
+        /// at the end of a drill and walked back across the ground they had been covering.
+        /// </summary>
+        private static void BeginPeel()
+        {
+            var player = LocalPlayer.actor;
+            if (player == null || player.dead || Holders.Count == 0)
             {
                 EndDrill(DrillLine.Regroup);
+                return;
+            }
+
+            First.Clear();
+            Second.Clear();
+            for (int i = 0; i < Holders.Count; i++)
+            {
+                if (i % 2 == 0)
+                {
+                    First.Add(Holders[i]);
+                }
+                else
+                {
+                    Second.Add(Holders[i]);
+                }
+            }
+
+            // One element has to stay and cover, even when there is only one holder.
+            if (First.Count == 0)
+            {
+                First.Add(Holders[0]);
+            }
+
+            _drill = Drill.Peel;
+            _peelPhase = 1;
+            _peelPhaseStart = Time.time;
+            _drillUntil = Time.time + PeelSeconds;
+            _drillStatus = "REGROUPING";
+
+            // What the covering half faces while the other half moves: the squad's fight, or the
+            // ground the player came from when nothing has been seen.
+            Vector3 threat;
+            if (!ThreatPosition(_drillSquad, player.Position(), out threat))
+            {
+                threat = player.Position() + Forward() * 40f;
+            }
+
+            _peelThreat = threat;
+
+            // Second holds and covers while First moves; then they swap.
+            CoverElementToward(Second, _peelThreat, _drillUntil);
+            BoundElement(First, PeelPoint(0), _drillUntil);
+
+            if (CommandDiagnostic.Value)
+            {
+                MissionGunnerPlugin.Log.LogInfo("lltb: recalling the base of fire by bounds");
+            }
+        }
+
+        private static void TickPeel()
+        {
+            float now = Time.time;
+            Prune(First);
+            Prune(Second);
+
+            if (First.Count == 0 && Second.Count == 0)
+            {
+                EndDrill(DrillLine.None);
+                return;
+            }
+
+            if (now >= _drillUntil)
+            {
+                EndDrill(DrillLine.Regroup);
+                return;
+            }
+
+            Reissue(First);
+            Reissue(Second);
+
+            if (now - _peelPhaseStart < MinPhase)
+            {
+                return;
+            }
+
+            if (_peelPhase == 1)
+            {
+                if (now - _peelPhaseStart < PeelBoundSeconds && !AllArrived(First))
+                {
+                    return;
+                }
+
+                // First is back. Now the covering element moves, and the element that has just
+                // arrived at the player is the one watching its back.
+                BoundElement(Second, PeelPoint(1), _drillUntil);
+                _peelPhase = 2;
+                _peelPhaseStart = now;
+                return;
+            }
+
+            if (now - _peelPhaseStart < PeelBoundSeconds && !AllArrived(Second))
+            {
+                return;
+            }
+
+            EndDrill(DrillLine.Regroup);
+        }
+
+        /// <summary>A spot just behind the player, fanned out so a returning element does not stack up on them.</summary>
+        private static Vector3 PeelPoint(int slot)
+        {
+            var player = LocalPlayer.actor;
+            Vector3 center = player != null ? player.Position() : _peelThreat;
+            float angle = (slot * 90f + 180f) * Mathf.Deg2Rad;
+            var point = center + new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle)) * 2.5f;
+            point.y = center.y;
+            return Tactics.SnapToNavmesh(ref point) ? point : center;
+        }
+
+        /// <summary>Cover from a given world point rather than a direction, for the recall.</summary>
+        private static void CoverElementToward(List<AiActorController> element, Vector3 threat, float until)
+        {
+            for (int i = 0; i < element.Count; i++)
+            {
+                var ai = element[i];
+                if (!Usable(ai))
+                {
+                    continue;
+                }
+
+                HoldAtCover(ai, threat - ai.actor.Position(), until);
             }
         }
 
@@ -480,9 +723,35 @@ namespace MissionGunner
             away = away.normalized;
 
             _breakThreat = threat;
-            _breakP1 = NextBound(player.Position(), away);
-            _breakP2 = NextBound(_breakP1, away);
-            _breakP3 = NextBound(_breakP2, away);
+            _drillStrength = squad.members.Count;
+            BreakPoints.Clear();
+
+            // The bounds are a plan, not a single leap: each one steps further out and a little to
+            // alternating sides, so the withdrawal is not a straight line back down the enemy's
+            // sights. Six bounds is about a hundred metres of ground, far enough to be out of a
+            // rifle fight if the map allows it.
+            Vector3 from = player.Position();
+            Vector3 lateral = Vector3.Cross(Vector3.up, away);
+            for (int i = 0; i < MaxBounds; i++)
+            {
+                Vector3 point = from + away * (BoundStep * (i + 1)) +
+                                lateral * ((i % 2 == 0 ? 1f : -1f) * BoundLateral);
+                if (!Tactics.SnapToNavmesh(ref point))
+                {
+                    point = from + away * (BoundStep * (i + 1));
+                    if (!Tactics.SnapToNavmesh(ref point))
+                    {
+                        break;
+                    }
+                }
+
+                BreakPoints.Add(point);
+            }
+
+            if (BreakPoints.Count == 0)
+            {
+                return;
+            }
 
             _drill = Drill.Break;
             _drillSquad = squad;
@@ -491,6 +760,8 @@ namespace MissionGunner
             _drillStatus = "BREAKING CONTACT";
             _breakPhase = 1;
             _breakPhaseStart = Time.time;
+            _breakBounds = 0;
+            _breakQuietSince = 0f;
 
             // First element gets set: it is the one that covers the first bound.
             for (int i = 0; i < First.Count; i++)
@@ -505,7 +776,8 @@ namespace MissionGunner
             {
                 MissionGunnerPlugin.Log.LogInfo(
                     "lltb: break contact - first team " + First.Count + ", second team " + Second.Count +
-                    ", bound " + Mathf.RoundToInt(Vector3.Distance(player.Position(), _breakP3)) +
+                    ", " + BreakPoints.Count + " bounds, " +
+                    Mathf.RoundToInt(Vector3.Distance(player.Position(), BreakPoints[BreakPoints.Count - 1])) +
                     " m away from the contact");
             }
         }
@@ -538,76 +810,106 @@ namespace MissionGunner
                 return;
             }
 
-            switch (_breakPhase)
+            if (_breakPhase == 1)
             {
-                case 1:
-                    if (since < SetSeconds)
-                    {
-                        return;
-                    }
+                if (since < SetSeconds)
+                {
+                    return;
+                }
 
-                    SayElement(First, "set:1", SetCall.Pick());
-                    SayLeader("on:1", OnCall.Pick());
-                    BoundElement(Second, _breakP1, _drillUntil);
-                    NextPhase(2);
-                    break;
-
-                case 2:
-                    if (since < BoundSeconds && !AllArrived(Second))
-                    {
-                        return;
-                    }
-
-                    CoverElement(Second);
-                    SayElement(Second, "set:2", SetCall.Pick());
-                    SayLeader("on:2", OnOtherCall.Pick());
-                    BoundElement(First, _breakP2, _drillUntil);
-                    NextPhase(3);
-                    break;
-
-                case 3:
-                    if (since < BoundSeconds && !AllArrived(First))
-                    {
-                        return;
-                    }
-
-                    CoverElement(First);
-                    SayElement(First, "set:3", SetCall.Pick());
-                    SayLeader("on:3", OnCall.Pick());
-                    BoundElement(Second, _breakP3, _drillUntil);
-                    NextPhase(4);
-                    break;
-
-                default:
-                    if (since < BoundSeconds && !AllArrived(Second))
-                    {
-                        return;
-                    }
-
-                    CoverElement(Second);
-                    SayElement(Second, "set:4", SetCall.Pick());
+                // The first element is set; the second bounds.
+                SayElement(First, "set:1", SetCall.Pick());
+                SayLeader("on:1", OnCall.Pick());
+                if (!IssueBound(Second))
+                {
                     EndDrill(DrillLine.BreakDone);
-                    break;
+                    return;
+                }
+
+                NextPhase(2);
+                return;
             }
+
+            // The element that bounded during the phase before this one.
+            var moved = _breakPhase % 2 == 0 ? First : Second;
+            if (since < BoundSeconds && !AllArrived(moved))
+            {
+                return;
+            }
+
+            CoverElement(moved);
+            SayElement(moved, "set:" + _breakPhase, SetCall.Pick());
+
+            // Out of contact is what ends a break, not a clock. Two bounds with the fire lifted is
+            // a break; bounds that are still drawing fire carry on, because the squad is still in
+            // the beaten zone however far it has come.
+            if ((_breakBounds >= 2 && Quiet(now)) || _breakBounds >= BreakPoints.Count)
+            {
+                EndDrill(DrillLine.BreakDone);
+                return;
+            }
+
+            var next = moved == First ? Second : First;
+            if (!IssueBound(next))
+            {
+                EndDrill(DrillLine.BreakDone);
+                return;
+            }
+
+            SayLeader("on:" + _breakPhase, _breakPhase % 2 == 0 ? OnOtherCall.Pick() : OnCall.Pick());
+            NextPhase(_breakPhase + 1);
+        }
+
+        /// <summary>Sends one element to the next bound in the withdrawal.</summary>
+        private static bool IssueBound(List<AiActorController> element)
+        {
+            if (_breakBounds >= BreakPoints.Count)
+            {
+                return false;
+            }
+
+            BoundElement(element, BreakPoints[_breakBounds], _drillUntil);
+            _breakBounds++;
+            return true;
+        }
+
+        /// <summary>
+        /// Whether the fire has lifted: no member of the squad has been shot at for
+        /// <see cref="BreakQuiet"/>. This is the end condition of a break, because a squad that has
+        /// stopped taking fire has broken contact and one that has not, has not.
+        /// </summary>
+        private static bool Quiet(float now)
+        {
+            var squad = _drillSquad;
+            bool taking = squad != null && squad.IsTakingFire();
+
+            for (int i = 0; !taking && squad != null && i < squad.aiMembers.Count; i++)
+            {
+                var ai = squad.aiMembers[i];
+                if (ai != null && ai.actor != null && !ai.actor.dead && ai.IsTakingFire())
+                {
+                    taking = true;
+                }
+            }
+
+            if (taking)
+            {
+                _breakQuietSince = 0f;
+                return false;
+            }
+
+            if (_breakQuietSince <= 0f)
+            {
+                _breakQuietSince = now;
+            }
+
+            return now - _breakQuietSince >= BreakQuiet;
         }
 
         private static void NextPhase(int phase)
         {
             _breakPhase = phase;
             _breakPhaseStart = Time.time;
-        }
-
-        /// <summary>A bound of one step away from the contact, or the same spot if the map ends.</summary>
-        private static Vector3 NextBound(Vector3 from, Vector3 away)
-        {
-            Vector3 point = from + away * BoundStep;
-            if (Tactics.SnapToNavmesh(ref point))
-            {
-                return point;
-            }
-
-            point = from + away * (BoundStep * 0.5f);
-            return Tactics.SnapToNavmesh(ref point) ? point : from;
         }
 
         private static void CoverElement(List<AiActorController> element)
@@ -879,33 +1181,61 @@ namespace MissionGunner
         private static void EndDrill(DrillLine line)
         {
             bool wasBreak = _drill == Drill.Break;
+            bool wasPeel = _drill == Drill.Peel;
             int serial = _drillSerial;
 
             // The speaker has to be picked before the state is cleared: it is the squad, not the
             // drill, that says the last line.
             var speaker = line != DrillLine.None ? DrillSpeaker(_drillSquad) : null;
 
+            // A break ends with a headcount, the way one does: the squad either has everybody or it
+            // does not, and the leader is the one who has to say which.
+            string message = null;
+            if (line == DrillLine.BreakDone)
+            {
+                int strength = _drillStrength;
+                int now = _drillSquad != null ? _drillSquad.members.Count : strength;
+                int missing = Mathf.Max(0, strength - now);
+
+                message = missing > 0 ? BreakShort.Format(missing)
+                    : strength > 0 ? BreakAllPresent.Pick()
+                    : BreakDone.Pick();
+            }
+            else if (line == DrillLine.Regroup)
+            {
+                message = RegroupCall.Pick();
+            }
+
             ReleaseCommands();
             Holders.Clear();
             First.Clear();
             Second.Clear();
+            BreakPoints.Clear();
 
             _drill = Drill.None;
             _drillSquad = null;
             _drillUntil = 0f;
             _breakPhase = 0;
+            _breakBounds = 0;
+            _breakQuietSince = 0f;
+            _drillStrength = 0;
+            _peelPhase = 0;
+            _coverMarked = false;
+            _coverMoved = false;
+            _coverStillSince = 0f;
             _drillStatus = null;
 
             if (speaker != null)
             {
                 SayAsLeader(speaker,
                             "drill:" + serial + (line == DrillLine.BreakDone ? ":done:break" : ":done:cover"),
-                            line == DrillLine.BreakDone ? BreakDone.Pick() : RegroupCall.Pick());
+                            message);
             }
 
             if (CommandDiagnostic.Value)
             {
-                MissionGunnerPlugin.Log.LogInfo("lltb: " + (wasBreak ? "break contact" : "cover me") +
+                string what = wasBreak ? "break contact" : wasPeel ? "recall" : "cover me";
+                MissionGunnerPlugin.Log.LogInfo("lltb: " + what +
                                                 " finished; the squad is free to move again");
             }
         }

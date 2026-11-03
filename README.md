@@ -1,4 +1,4 @@
-# Mission Gunner
+﻿# Mission Gunner
 
 A BepInEx mod for Ravenfield.
 
@@ -157,11 +157,11 @@ callers before Harmony can touch it.
 
 The sight ray deliberately drops the vehicle layer whenever either party is seated:
 
-```
+``
 CAN_SEE_RAY_NO_VEHICLE_MASK      = 8388609   // layers 0, 23
 CAN_SEE_RAY_INCLUDE_VEHICLE_MASK = 8392705   // layers 0, 12, 23
 int mask = (a.IsSeated() || b.IsSeated()) ? NO_VEHICLE : INCLUDE_VEHICLE;
-```
+``
 
 So vanilla lets a bot see straight through a tank the moment you climb in - the hull is only treated
 as an obstacle while *nobody* is seated. The mod reuses `Seat.enclosed`, which the game already uses
@@ -316,9 +316,9 @@ The facing comes from the controller rather than `actor.transform.eulerAngles.y`
 only writes the actor transform's yaw when the body turns to walk. A player standing still and
 looking around never rotates it, which made the strip look frozen.
 
-Unity's world axes are used directly: `+Z` is north (`0°`), `+X` is east (`90°`). The strip shows
-`±60°` around the tracked heading, with a hairline tick every `1°`, a taller tick every `5°` and
-`15°`, a label every `45°`, and a red centre marker for the exact facing. It is drawn with IMGUI, so
+Unity's world axes are used directly: `+Z` is north (`0Â°`), `+X` is east (`90Â°`). The strip shows
+`Â±60Â°` around the tracked heading, with a hairline tick every `1Â°`, a taller tick every `5Â°` and
+`15Â°`, a label every `45Â°`, and a red centre marker for the exact facing. It is drawn with IMGUI, so
 it needs no prefab, canvas or camera reference and works on maps that replace the stock HUD.
 
 ### Settings
@@ -343,6 +343,18 @@ four-man fire team; then the player spawns with those bots, and the squad is giv
 The player's accepted loadout is read after spawning, so the choice is made in the normal loadout
 screen. The other three roles are assigned to the three bots, one each. If the player is not the Team
 Leader, the AI with the Team Leader role is installed as the squad leader; otherwise the player leads.
+
+A squad has **one leader**, not one per four men. Above four the team stops being a single fire team
+and becomes a squad of two: the slots are laid out the way a squad is organised - leader, then
+grenadier, automatic rifleman and rifleman round again - and the player takes one of those slots. A
+seven-man team is therefore a leader plus two fire teams of three, not a leader and a second Team
+Leader with a leader's kit and nobody to lead.
+
+A squadmate's own weapon is left alone when it already does the job its role asks for, which is
+almost always: the game's own loadout for the bot is the faction's and the era's. Only a bot whose
+weapon genuinely does not fit the role is re-equipped, and the replacement is the best weapon for the
+job that is also most like what it already had - so a Raven rifleman is never handed an Eagle support
+weapon because it scored higher in a list of every gun in the game.
 
 ### Spawn hold
 
@@ -484,6 +496,23 @@ since the game re-plans squad orders often; the squad still follows every order.
 The chat box clears the moment the player dies, so the next deployment starts empty. The squad bar
 (`FIRE TEAM 3/4 - RIFLEMAN - LEADER: STORK`) sits directly on top of it, bottom-left of the screen.
 
+### What the squad says about itself
+
+A fire team spends about as much radio time on its own people as on the enemy, and that is what makes
+it read as people rather than as a contact-reporting service. Three friendly reports join the callouts:
+
+| Report | Said when |
+| --- | --- |
+| **Man down** | a squadmate that was on its feet is not any more: `Man down, Mole is hit!` |
+| **Winchester** | a squadmate's weapon has nothing loaded and nothing spare: `Winchester, no ammo!` |
+| **All present** | the fight goes quiet for 12 s after the squad was in one: `Squad's whole, all present!` |
+
+A dead bot drops out of the squad's own member list, so a casualty is detected as a member that is
+gone since the last pass, and its name is kept for exactly that. None of these cut in: they queue
+behind anything the enemy is doing, give way to a waiting contact report, and are dropped rather than
+said late - a net that interrupts a contact call with "I'm out of ammo" is worse than one that says
+nothing.
+
 ### Fire team orders
 
 Two orders a fire team leader gives that the game's command wheel has no entry for. They are the
@@ -504,8 +533,13 @@ nothing has been seen - so their cover is on the side the player is advancing fr
 >
 > **Stork:** Copy, we've got you covered!
 
-They hold for `Riflemen cover for` seconds and then rejoin on their own, or at once if the key is
-pressed again (`On me, rally up!`). The squad bar reads `COVERING 32s` while they are out there.
+They hold while the move lasts, and come back when it is over: the player has reached the spot they
+named, or has been standing still for a few seconds out in the open. The configured `Riflemen cover
+for` is only the longest they will wait for a move that never settles. They come back **by bounds** -
+one element moves to the player while the other stays set and covers, then they swap - so nobody
+stands up and walks back across the ground the squad was just covering. Pressing the key again
+recalls them the same way. The squad bar reads `COVERING 32s` while they are out there, and
+`REGROUPING` while they come back.
 
 When the player is a rifleman themselves there is no rifleman left among the bots - the remaining
 roles are the leader, the grenadier and the automatic rifleman - so the first follower takes the job
@@ -528,13 +562,22 @@ instead. A key that does nothing because of a loadout choice would just read as 
 > **Stork:** Contact broken! On me!
 
 The squad splits into two elements. The first gets set in cover facing the enemy and covers; the
-second bounds eighteen metres back and takes cover in turn; then they swap, twice each. The leader
-bounds with the first element - a covering element with no leader has nobody to call the next bound.
-The bounds go away from the nearest enemy the squad has seen or been shot by, or, with no contact,
-straight back from where the player is facing. Two bounds each is one drill, and it ends with the
-team rallied on the player:
+second bounds eighteen metres back and takes cover in turn; then they swap. The leader bounds with
+the first element - a covering element with no leader has nobody to call the next bound. The bounds go
+away from the nearest enemy the squad has seen or been shot by, or, with no contact, straight back
+from where the player is facing. Each bound steps out and a little to alternating sides, so the route
+is a withdrawal rather than a straight line back down the enemy's sights.
 
-> **Stork:** Contact broken! On me!
+The drill ends when the **fire lifts**, not when a clock runs out. After two bounds the squad checks
+whether anyone is still being shot at; if nobody is, contact is broken. If the enemy is still
+shooting, the squad keeps bounding - up to six bounds, about a hundred metres of ground - and the
+hard limit is a safety net, not the plan. That is the difference between breaking contact and walking
+away from a fight that is still going on:
+
+> **Stork:** Contact broken, all present! On me!
+
+The headcount is part of the report: if the squad came back short, the leader says so instead
+(`Contact broken, we're down 1!`).
 
 Pressing the key again stops the drill where it stands and rallies instead. Boarding a vehicle,
 dying, or losing the fire team also ends it - the drill never fights the vehicle logic.
@@ -554,7 +597,7 @@ key binds and a drill length, not a way of playing the match.
 | `Enabled` | `true` | Master switch for both drills. |
 | `Cover me` | `H` | Leaves the riflemen on overwatch. |
 | `Break contact` | `J` | Runs the break drill. |
-| `Riflemen cover for (seconds)` | `45` | How long the riflemen hold before rejoining. Pressing the key again recalls them at once. |
+| `Riflemen cover for (seconds)` | `120` | The longest the riflemen hold before rejoining. They come back when the move is over, or at once if the key is pressed again. |
 | `Log diagnostics` | `false` | Logs every drill: who holds where, who bounds where, and when it ends. |
 
 ### Settings
@@ -638,16 +681,33 @@ the team's bots know: an enemy counts only once a bot on that team has spotted i
 | Cover when engaged | Temporary cover only inside close-quarters areas, and only with a spotted target | A bot under fire anywhere takes cover facing its target, or facing the direction the fire comes from. The game's own squad timer (16 s, then a 12 s cooldown) still gets it moving again. |
 | Keep the squad together | The leader waits for lagging followers only on attack orders | On every order |
 | Watch the contact | A bot without a target looks at random spawn points | Stationary squadmates watch the squad's last contact, fanned 12 degrees apart, for 20 s |
-| Flanking support | Squads never help each other | A squad in a firefight gets one nearby squad (within 250 m, on an attack or move order, not fighting itself) sent to a point 45 m beside the enemy, on the side it is already on. It returns to its own order when it arrives, finds the enemy, or after 60 s. |
-| Commander | Fixed order priorities | Defend +1 per spotted enemy near the point (up to 3); attack +2 on a point lost in the last 90 s; attack +1 on a neutral point with no enemy seen; attack -2 on a point where the spotted enemies outnumber the squads already going there by more than 2 |
+| Flanking support | Squads never help each other | A squad in a firefight gets one nearby squad (within 250 m, on an attack or move order, not fighting itself) sent to a point 80-200 m beside the enemy - about a third of the range to it, on the side it is already on, and set back from the enemy line. It holds there for 30 s supporting by fire before going back to its own order. If it is still fighting its way there after 20 s it gives up: it has become part of the problem. |
+| Commander | Fixed order priorities | Defend +5 to +11 when enemies are known on or near the point, more for a point already ours; attack +2 on a point lost in the last 90 s; attack +1 on a neutral point with no enemy seen; attack -2 where the known enemy strength outnumbers the squads already going there by more than 2 |
 | One objective at a time | A squad with no leader path for 3 s after two movement re-issues is "stuck": it drops its order and asks for a new one | It keeps the order it was given for two minutes, and its route is re-issued along the same segment meanwhile |
 | Boats | A land point's vehicle filter stops a boat, and the squad dismounts into the water and looks for a ground vehicle | A point with a landing zone is reachable by boat, and `MoveToSpawnPoint` sails it ashore as it already means to |
 
-Each squad joining an order lowers its priority by the squad's size, so the commander adjustments
-are nudges of a similar size, not overrides. Orders the player gives are never changed.
+Each squad joining an order lowers its priority by the squad's size. Attack and defend adjustments are
+of that order of magnitude, so they steer the commander without overriding it - with one deliberate
+exception. A defend order's base priority is **0** next to an attack's **4** (6 for an unsafe target),
+so the old "defend +1 per enemy, up to 3" could never outrank even one attack order and the branch
+never fired. Reinforcing a point the enemy is closing on is worth 5 to 11 now, which is what it takes
+to actually save the point. Orders the player gives are never changed.
 
 When the player's squad is in contact and another squad comes round the flank, its leader says so on
 the radio. When the player's squad has an AI leader and is the one sent, the leader says where.
+
+### What the commander remembers
+
+The commander reads what its team has seen, and the picture has a memory. A sighting is kept for 40 s
+rather than for one three-second pass: an enemy that walks behind a rock is still known to be there,
+so a point under attack keeps being reinforced while the assault is going on. Without that the
+commander forgot everything the moment nobody happened to be looking, which is exactly when it needed
+to act.
+
+Strength is counted rather than tallied. A crewed vehicle counts once, as four riflemen, instead of
+once per man inside it: an APC with three men in it is not three riflemen, and counting it that way is
+what let the commander feed a squad into armour on the arithmetic that it was only slightly
+outnumbered.
 
 ### One objective at a time
 
@@ -994,8 +1054,11 @@ the slots as well and the squad comes to a complete standstill for half of every
 leader walking, one element halts and covers while the other bounds forward with it. Nothing is
 teleported or re-ordered. Bounding only applies to a squad on an attack or move order that is
 actually in the fight, and each squad runs its own cycle, so the whole battlefield does not move in
-lockstep. Your own fire team is left alone: you set the pace. Turn it off with `Bound by fire teams`
-and squads advance as one group.
+lockstep. **Your own fire team bounds too**: leaving it out made the one squad the player is actually
+with the only squad on the map that walked through a firefight in formation. The player is the
+exception rather than the squad - they are never held, the rest of the team follows them, and it still
+goes where the player goes, a half at a time. Turn it off with `Bound by fire teams` and squads
+advance as one group.
 
 A bot that is held has to *say* it is held, not just stop. The walk animation is driven by
 `IsMoving()`, which is `hasPath && !IsHalted()` and never looks at the velocity, so a bot held at zero
@@ -1141,7 +1204,7 @@ Under `[Explosion FX]` in the config:
 
 ## Layout
 
-```
+``
 src\MissionGunner\
   Plugin.cs                         entry point: config binding, Harmony, scene hooks, feature 1
   Patches.cs                        every Harmony patch, each forwarding to its feature
@@ -1165,6 +1228,7 @@ src\MissionGunner\
       Lltb.Radio.cs                   tick, leader orders, chat
       Lltb.Commands.cs                fire team orders: cover me, and the break-contact drill
       Lltb.Threats.cs                 the squad's picture of the enemy, and what is worth reporting
+Lltb.Status.cs                  the squad's reports about itself: casualties, dry weapons, all present
       Lltb.Vehicles.cs                the fire team rides together or walks together
       Lltb.Hud.cs                     deploy status, squad bar, chat box
       Lltb.Voice.cs                   squad voices: voice per bot, radio playback
@@ -1182,7 +1246,7 @@ src\MissionGunner\
     BotDirector.cs                  the arbiter: one decision per bot, for every movement seam
   MissionGunner.cfg.example         default config template
 build.ps1                           builds every .cs under src\MissionGunner and deploys
-```
+``
 
 A new feature goes in its own file under `Features\`, with its Harmony hooks added to `Patches.cs`.
 `build.ps1` picks up new files on its own.
@@ -1225,18 +1289,18 @@ postfix to any of those four methods; that is exactly how the conflicts above we
 
 ## Building
 
-```powershell
+``powershell
 .\build.ps1
-```
+``
 
 Compiles against the game's own assemblies and copies the result to
 `BepInEx\plugins\MissionGunner`. Close the game first, or the script will wait for the file lock.
 
 Point it at a different install if needed:
 
-```powershell
+``powershell
 .\build.ps1 -GameDir "D:\SteamLibrary\steamapps\common\Ravenfield"
-```
+``
 
 The script also builds the squad voice server, `voice\server\*.cs`, into
 `voice\build\server\MissionGunner.Voice.exe`. That needs Visual Studio or its Build Tools, found with
@@ -1617,3 +1681,27 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   skipped the original. A refused exit leaves `squadVehicle` set - `DropSquadVehicleClaim` is the last
   thing the vanilla method does - so the postfix tests `HasSquadVehicle()` before announcing anything,
   or a blocked exit still says "Everybody out!".
+
+- A defend order's base priority is 0 and an attack order's is 4 (6 when the target is not safe), so
+  the commander's old "defend +1 per enemy, up to 3" could never change a decision. A bonus has to be
+  read against the base priorities it competes with, not against an abstract scale; the branch is now
+  worth 5 to 11 and is logged once so it can be seen working.
+- The commander's intel used to be cleared at the end of every three-second pass, so an enemy counted
+  only while somebody was looking at it. A sighting now decays over 40 s. Anything the commander is
+  meant to act on needs a memory longer than the pass that collected it, or it can only ever react to
+  what is visible this instant.
+- Force ratios count combat power, not men. Three bots in an APC are one vehicle, worth four riflemen,
+  not three riflemen - otherwise the commander happily feeds a squad into armour on arithmetic that
+  says it is only slightly outnumbered.
+- A squad's dead members are dropped from `squad.aiMembers` by the game, so a casualty cannot be seen
+  by reading the member list: it is detected as a name that was there last pass and is gone now. The
+  name has to be kept for exactly that purpose.
+- `IsTakingFire` is the end condition a break drill needs, not a distance. Bounding a fixed number of
+  metres and declaring victory let a squad "break contact" while still inside the enemy's beaten zone;
+  the drill now runs until the fire lifts or six bounds are used up.
+- A base of fire is recalled by a signal, not a clock: the player reaching the point they named, or
+  standing still after actually moving. A timer alone pulls the riflemen off overwatch in the middle of
+  the assault the drill exists to support.
+- `Milsim.IsCovering` exempted every squad with a player leader, which made the player's own team the
+  only squad on the map that walked through a firefight in formation. The player is the exception - they
+  are not an `aiMember` and so are never held - not the squad.

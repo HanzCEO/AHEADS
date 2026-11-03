@@ -1,0 +1,277 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace MissionGunner
+{
+    /// <summary>
+    /// Feature 7, the half of the squad radio that is about the squad.
+    ///
+    /// Lltb.Threats reports the enemy. A real fire team spends about as much traffic on itself, and
+    /// that traffic is what makes a squad read as people rather than as a contact-reporting service:
+    ///
+    ///   * <b>Man down.</b> A member that was on its feet and is not any more is called in by the
+    ///     senior man still standing. A dead bot drops out of the squad's own member list, so a
+    ///     casualty is detected as a member that has gone since the last pass, and its name is kept
+    ///     for exactly that purpose.
+    ///   * <b>Winchester.</b> A squadmate whose weapon has no rounds left and no spare says so, once,
+    ///     and then not again for a while. It is the one piece of friendly status the game already
+    ///     knows and never uses.
+    ///   * <b>All present.</b> When the contact has been quiet for a while and the squad has just
+    ///     been in one, the leader gives the headcount a soldier gives.
+    ///
+    /// Friendly traffic never cuts in: it waits behind anything the enemy is doing, gives way to a
+    /// waiting contact report, and is dropped as stale rather than said late. A net that interrupts
+    /// a contact call with "I'm out of ammo" is worse than one that says nothing.
+    /// </summary>
+    internal static partial class Lltb
+    {
+        private const float StatusGap = 3f;          // between two friendly lines
+        private const float StatusShelfLife = 5f;    // a friendly line older than this is not worth saying
+        private const float AllPresentQuiet = 12f;   // this long without contact, and the squad is whole
+        private const float DryCooldown = 90f;       // one "dry" per bot per this long
+
+        private sealed class StatusLine
+        {
+            internal AiActorController Speaker;
+            internal string Text;
+            internal bool Stressed;
+            internal float At;
+        }
+
+        private static readonly List<StatusLine> Status = new List<StatusLine>();
+        private static readonly Dictionary<int, string> SquadNames = new Dictionary<int, string>();
+        private static readonly HashSet<int> AliveNow = new HashSet<int>();
+        private static readonly Dictionary<int, float> LastDry = new Dictionary<int, float>();
+        private static readonly List<int> ScratchIndices = new List<int>();
+
+        private static float _lastStatus;
+        private static float _quietSince;
+        private static bool _wasInContact;
+
+        // Several ways of saying each line, so a long match does not repeat one sentence.
+        private static readonly PhraseSet ManDown = new PhraseSet(
+            "{0} is down!",
+            "Man down, {0} is hit!",
+            "We've lost {0}!",
+            "{0} is down and not moving!");
+
+        private static readonly PhraseSet AllPresentLine = new PhraseSet(
+            "All present!",
+            "Everybody's up. All present!",
+            "Squad's whole, all present!");
+
+        private static readonly PhraseSet DryLine = new PhraseSet(
+            "I'm dry!",
+            "Winchester, no ammo!",
+            "I'm out! No rounds left!");
+
+        /// <summary>Polled with the rest of the radio, from <see cref="Tick"/>.</summary>
+        private static void TickStatus()
+        {
+            var player = LocalPlayer.actor;
+            var fps = LocalPlayer.controller;
+            var squad = fps != null ? fps.playerSquad : null;
+
+            if (player == null || player.dead || squad == null || squad.aiMembers == null)
+            {
+                ResetStatus();
+                return;
+            }
+
+            float now = Time.time;
+            var reporter = Reporter(squad);
+
+            AliveNow.Clear();
+            ScratchIndices.Clear();
+
+            for (int i = 0; i < squad.aiMembers.Count; i++)
+            {
+                var ai = squad.aiMembers[i];
+                if (ai == null || ai.actor == null)
+                {
+                    continue;
+                }
+
+                int index = ai.actor.actorIndex;
+                bool alive = !ai.actor.dead;
+
+                if (alive)
+                {
+                    AliveNow.Add(index);
+                    SquadNames[index] = DisplayName(ai.actor);
+                }
+
+                if (!alive)
+                {
+                    continue;
+                }
+
+                // Winchester: nothing loaded and nothing spare.
+                var weapon = ai.actor.activeWeapon;
+                if (weapon != null && !weapon.IsMeleeWeapon() && !weapon.HasAnyAmmo())
+                {
+                    float last;
+                    if (!LastDry.TryGetValue(index, out last) || now - last >= DryCooldown)
+                    {
+                        LastDry[index] = now;
+                        Enqueue(ai, DryLine.Pick(), true);
+                    }
+                }
+            }
+
+            // A casualty: a member the squad had last pass and does not have now. The game drops a
+            // dead bot from the squad's own list, so this is the only place the loss is visible.
+            foreach (var pair in SquadNames)
+            {
+                if (!AliveNow.Contains(pair.Key))
+                {
+                    ScratchIndices.Add(pair.Key);
+                }
+            }
+
+            for (int i = 0; i < ScratchIndices.Count; i++)
+            {
+                int index = ScratchIndices[i];
+                string name = SquadNames[index];
+                SquadNames.Remove(index);
+
+                Enqueue(reporter, ManDown.Format(name), true);
+
+                if (Diagnostic.Value)
+                {
+                    MissionGunnerPlugin.Log.LogInfo("lltb status: " + name + " is down");
+                }
+            }
+
+            // All present: the fight is over and nobody is missing.
+            bool contact = squad.IsTakingFire() || squad.AnyMemberHasSpottedTarget();
+            if (contact)
+            {
+                _wasInContact = true;
+                _quietSince = now;
+            }
+            else if (_wasInContact && now - _quietSince >= AllPresentQuiet)
+            {
+                _wasInContact = false;
+                Enqueue(reporter, AllPresentLine.Pick(), false);
+            }
+
+            DeliverStatus(now);
+        }
+
+        private static void Enqueue(AiActorController speaker, string text, bool stressed)
+        {
+            if (speaker == null || speaker.actor == null || string.IsNullOrEmpty(text))
+            {
+                return;
+            }
+
+            // One line of each kind at a time: a squad that loses two men at once says "man down"
+            // once, not twice in a row.
+            for (int i = 0; i < Status.Count; i++)
+            {
+                if (Status[i].Text == text)
+                {
+                    return;
+                }
+            }
+
+            if (Status.Count >= 4)
+            {
+                return;
+            }
+
+            Status.Add(new StatusLine
+            {
+                Speaker = speaker,
+                Text = text,
+                Stressed = stressed,
+                At = Time.time
+            });
+        }
+
+        private static void DeliverStatus(float now)
+        {
+            if (Status.Count == 0 || now - _lastStatus < StatusGap || ThreatReportWaiting())
+            {
+                return;
+            }
+
+            while (Status.Count > 0)
+            {
+                var line = Status[0];
+                Status.RemoveAt(0);
+
+                if (now - line.At > StatusShelfLife || line.Speaker == null || line.Speaker.actor == null)
+                {
+                    continue;
+                }
+
+                _lastStatus = now;
+                PushChat(line.Speaker.actor, line.Text, line.Stressed);
+                return;
+            }
+        }
+
+        /// <summary>
+        /// Whether a contact report is waiting to be said. Friendly traffic does not cut in front of
+        /// the enemy: a squad that says "I'm dry" while a callout is queued has its priorities wrong.
+        /// </summary>
+        private static bool ThreatReportWaiting()
+        {
+            for (int i = 0; i < Threats.Count; i++)
+            {
+                if (Threats[i].Pending != News.None)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>The senior man still standing, who speaks for the squad.</summary>
+        private static AiActorController Reporter(Squad squad)
+        {
+            if (squad == null)
+            {
+                return null;
+            }
+
+            var leader = squad.Leader() as AiActorController;
+            if (leader != null && leader.actor != null && !leader.actor.dead)
+            {
+                return leader;
+            }
+
+            for (int i = 0; i < squad.aiMembers.Count; i++)
+            {
+                var ai = squad.aiMembers[i];
+                if (ai != null && ai.actor != null && !ai.actor.dead)
+                {
+                    return ai;
+                }
+            }
+
+            return null;
+        }
+
+        private static string DisplayName(Actor actor)
+        {
+            return actor != null && !string.IsNullOrEmpty(actor.name) ? actor.name : "A man";
+        }
+
+        private static void ResetStatus()
+        {
+            Status.Clear();
+            SquadNames.Clear();
+            AliveNow.Clear();
+            LastDry.Clear();
+            ScratchIndices.Clear();
+            _lastStatus = 0f;
+            _quietSince = 0f;
+            _wasInContact = false;
+        }
+    }
+}

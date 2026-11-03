@@ -167,6 +167,7 @@ namespace MissionGunner
             ResetThreats();
             ResetVehicles();
             ResetCommands();
+            ResetStatus();
             _nextTick = 0f;
 
             // A new level starts a new deployment generation.

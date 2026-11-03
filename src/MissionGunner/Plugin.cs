@@ -333,10 +333,12 @@ namespace MissionGunner
                 "covering while the other moves, then rallies on the player.");
 
             Lltb.CoverSeconds = Config.Bind(
-                "Fire team orders", "Riflemen cover for (seconds)", 45f,
+                "Fire team orders", "Riflemen cover for (seconds)", 120f,
                 new ConfigDescription(
-                    "How long the riflemen hold their overwatch after Cover me before they rejoin on " +
-                    "their own. Pressing the key again recalls them at once.",
+                    "The longest the riflemen will hold their overwatch after Cover me. They come " +
+                    "back when the move is over - you have reached the point you named, or you have " +
+                    "been standing still out in the open - and this only caps a move that never " +
+                    "settles. Pressing the key again recalls them by bounds straight away.",
                     new AcceptableValueRange<float>(5f, 300f)));
 
             Lltb.CommandDiagnostic = Config.Bind(

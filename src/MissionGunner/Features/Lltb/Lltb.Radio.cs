@@ -119,6 +119,7 @@ namespace MissionGunner
                     ClearVoice();
                     ResetThreats();
                     ResetVehicles();
+                    ResetStatus();
                     ReleaseRally();
 
                     // A new life picks a new spawn transform; the squad must not keep using the
@@ -188,6 +189,7 @@ namespace MissionGunner
             }
 
             ReportThreats();
+            TickStatus();
         }
 
         /// <summary>Called from the <c>Actor.Damage</c> postfix, so a hit from a known shooter puts

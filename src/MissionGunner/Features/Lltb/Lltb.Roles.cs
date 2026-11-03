@@ -6,37 +6,35 @@ namespace MissionGunner
 {
     internal static partial class Lltb
     {
+        /// <summary>
+        /// The AI roles for a squad of <paramref name="count"/> bots alongside a player holding
+        /// <paramref name="playerRole"/>.
+        ///
+        /// One leader per squad, never one per four men. Above four the team is a squad of two fire
+        /// teams, and the old rule - cycle the four roles - gave a seven-man team a second Team
+        /// Leader: a second man with a leader's kit, a leader's weapon and nobody to lead. The kit
+        /// is now laid out the way a squad is: a leader, then grenadier, automatic rifleman and
+        /// rifleman round again. The player fills one of those slots, so it is taken out of the
+        /// list, and the squad always ends up with exactly one leader whether that is the player or
+        /// a bot.
+        /// </summary>
         private static List<SquadRole> RoleSetFor(SquadRole playerRole, int count)
         {
-            var order = new[]
-            {
-                SquadRole.TeamLeader,
-                SquadRole.Grenadier,
-                SquadRole.AutomaticRifleman,
-                SquadRole.Rifleman
-            };
+            var team = new[] { SquadRole.Grenadier, SquadRole.AutomaticRifleman, SquadRole.Rifleman };
 
-            var available = new List<SquadRole>();
-            for (int i = 0; i < order.Length; i++)
+            var slots = new List<SquadRole> { SquadRole.TeamLeader };
+            for (int i = 0; slots.Count < count + 1; i++)
             {
-                if (order[i] != playerRole)
-                {
-                    available.Add(order[i]);
-                }
+                slots.Add(team[i % team.Length]);
             }
 
-            if (available.Count == 0)
+            // The player is one of the slots: take theirs out, leaving exactly `count` for the bots.
+            if (!slots.Remove(playerRole) && slots.Count > count)
             {
-                available.Add(playerRole);
+                slots.RemoveRange(count, slots.Count - count);
             }
 
-            var roles = new List<SquadRole>(count);
-            for (int i = 0; i < count; i++)
-            {
-                roles.Add(available[i % available.Count]);
-            }
-
-            return roles;
+            return slots;
         }
 
         private static SquadRole DetectRole(Actor actor)
@@ -154,6 +152,23 @@ namespace MissionGunner
             return false;
         }
 
+        /// <summary>
+        /// How well a weapon has to suit a role before the bot's own is left alone. Every role's
+        /// target weapon scores 60 or more, so this only fails for a weapon that is genuinely the
+        /// wrong kind for the job.
+        /// </summary>
+        private const int RoleFits = 40;
+
+        /// <summary>
+        /// Gives a squadmate a weapon that suits its role, if the one it has does not already.
+        ///
+        /// The loadout a bot spawns with is the faction's and the era's - the game hands out the
+        /// right kit for the battle being fought - so the first rule is to leave it alone. Only a
+        /// bot whose weapon genuinely does not fit the role is re-equipped, and the replacement is
+        /// the best-scoring entry that is also most like the weapon it already had. That keeps an
+        /// assault rifle for an assault rifle, instead of handing a Raven rifleman an Eagle support
+        /// weapon because the score happened to be higher.
+        /// </summary>
         private static void EquipRole(Actor actor, SquadRole role)
         {
             if (actor == null || actor.dead || actor.IsSeated())
@@ -161,17 +176,51 @@ namespace MissionGunner
                 return;
             }
 
-            var primary = FindPrimary(role);
-            if (primary != null)
+            var current = CurrentPrimary(actor);
+            int currentScore = current != null
+                ? ScorePrimary(role, current.weaponEntry, current)
+                : int.MinValue;
+
+            if (currentScore >= RoleFits)
             {
-                actor.EquipNewWeaponEntry(primary, 0, false);
+                return; // the bot's own weapon already does this job
             }
 
+            // A grenadier is a grenadier because of the launcher it carries, wherever it carries
+            // it. Swapping its rifle for one would take the rifle out of its hands for no reason.
+            if (role == SquadRole.Grenadier && HasGrenadeLauncher(actor))
+            {
+                return;
+            }
+
+            int bestScore;
+            var best = FindPrimary(role, current, out bestScore);
+            if (best == null || bestScore <= currentScore || (current != null && best == current.weaponEntry))
+            {
+                return;
+            }
+
+            actor.EquipNewWeaponEntry(best, 0, false);
             actor.SwitchToFirstAvailableWeapon();
         }
 
-        private static WeaponManager.WeaponEntry FindPrimary(SquadRole role)
+        /// <summary>The weapon in the bot's primary slot, or null when it has none.</summary>
+        private static Weapon CurrentPrimary(Actor actor)
         {
+            if (actor == null || actor.weapons == null || actor.weapons.Length == 0)
+            {
+                return null;
+            }
+
+            var weapon = actor.weapons[0];
+            return weapon != null && weapon.weaponEntry != null ? weapon : null;
+        }
+
+        private static WeaponManager.WeaponEntry FindPrimary(SquadRole role, Weapon current, out int bestScore)
+        {
+            bestScore = int.MinValue;
+            int bestFit = int.MinValue;
+
             var manager = WeaponManager.instance;
             if (manager == null || manager.allWeapons == null)
             {
@@ -179,7 +228,6 @@ namespace MissionGunner
             }
 
             WeaponManager.WeaponEntry best = null;
-            int bestScore = int.MinValue;
 
             for (int i = 0; i < manager.allWeapons.Count; i++)
             {
@@ -208,18 +256,75 @@ namespace MissionGunner
                 entry.GenerateMainWeaponRole();
 
                 int score = ScorePrimary(role, entry, weapon);
-                if (score > bestScore)
+                int fit = Similarity(current, entry);
+                if (score < bestScore || (score == bestScore && fit <= bestFit))
                 {
-                    bestScore = score;
-                    best = entry;
+                    continue;
                 }
+
+                best = entry;
+                bestScore = score;
+                bestFit = fit;
             }
 
             return best;
         }
 
+        /// <summary>
+        /// How much an entry resembles the bot's own weapon: same weapon role, same distance band
+        /// and shared tags. Only ever used to break ties between two weapons that suit the role
+        /// equally well, which is what keeps a re-equipped bot on its own faction's and its own
+        /// era's kit instead of the best gun in the game's weapon list.
+        /// </summary>
+        private static int Similarity(Weapon current, WeaponManager.WeaponEntry entry)
+        {
+            if (current == null || current.weaponEntry == null || entry == null)
+            {
+                return 0;
+            }
+
+            var mine = current.weaponEntry;
+            mine.GenerateMainWeaponRole();
+
+            int score = 0;
+            if (mine.mainRole == entry.mainRole)
+            {
+                score += 2;
+            }
+
+            if (mine.distance == entry.distance)
+            {
+                score += 1;
+            }
+
+            if (mine.tags == null || entry.tags == null)
+            {
+                return score;
+            }
+
+            for (int i = 0; i < mine.tags.Length; i++)
+            {
+                for (int j = 0; j < entry.tags.Length; j++)
+                {
+                    if (string.Equals(mine.tags[i], entry.tags[j], StringComparison.OrdinalIgnoreCase))
+                    {
+                        score += 1;
+                        i = mine.tags.Length;
+                        break;
+                    }
+                }
+            }
+
+            return score;
+        }
+
         private static int ScorePrimary(SquadRole role, WeaponManager.WeaponEntry entry, Weapon weapon)
         {
+            if (entry == null || weapon == null || weapon.configuration == null)
+            {
+                return 0;
+            }
+
             int score = 0;
 
             bool isLauncher = entry.mainRole == Weapon.WeaponRole.GrenadeLauncher ||

@@ -172,8 +172,12 @@ namespace MissionGunner
         /// always advances: one element halts and covers while the other bounds forward with the
         /// leader, and then they swap.
         ///
-        /// The player's own fire team is left alone. The player sets the pace, and half of it
-        /// stopping while the player walks reads as the squad being broken rather than as doctrine.
+        /// The player's own fire team is included. It used to be left out on the grounds that the
+        /// player sets the pace, but that made the one squad the player is actually with the only
+        /// squad on the map that walks through a firefight in formation: every other squad advances
+        /// by bounds and yours does not. The player is the exception, not the squad - they are not
+        /// an <c>aiMember</c> and so are never held, and the follower logic keeps the rest on them,
+        /// so the team still goes where the player goes, one half at a time.
         /// </summary>
         private static bool IsCovering(AiActorController bot)
         {
@@ -183,7 +187,7 @@ namespace MissionGunner
                 return false;
             }
 
-            if (squad.HasPlayerLeader() || bot.isSquadLeader)
+            if (bot.isSquadLeader)
             {
                 return false;
             }
@@ -273,12 +277,17 @@ namespace MissionGunner
             }
 
             var leader = squad.Leader() as AiActorController;
-            if (leader == null || leader.target == null || !leader.HasSpottedTarget())
+            if (leader != null && leader.target != null && leader.HasSpottedTarget() &&
+                Vector3.Distance(leader.actor.Position(), leader.target.Position()) <= BoundContactRange)
             {
-                return false;
+                return true;
             }
 
-            return Vector3.Distance(leader.actor.Position(), leader.target.Position()) <= BoundContactRange;
+            // A squad the player leads has no AI leader to read a target off, so the squad's own
+            // contact has to stand in for it. The player is half of the fight; without this their
+            // team would only bound when it was being shot at, which is the moment it matters most
+            // but not the only one.
+            return squad.HasPlayerLeader() && squad.AnyMemberHasSpottedTarget();
         }
 
         /// <summary>
