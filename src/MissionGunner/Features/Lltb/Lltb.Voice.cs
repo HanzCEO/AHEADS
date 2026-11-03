@@ -219,6 +219,13 @@ namespace MissionGunner
         }
 
         /// <summary>Drops every line not yet heard: the radio belongs to one life.</summary>
+        /// <summary>
+        /// How loud the radio is, 0 to 1, on top of the configured volume. NerveSystem fades this down
+        /// after the player dies: the radio outlives the player by a few seconds and then goes quiet
+        /// with everything else.
+        /// </summary>
+        internal static float RadioGain = 1f;
+
         private static void ClearVoice()
         {
             if (_voice != null)
@@ -291,13 +298,24 @@ namespace MissionGunner
                 }
             }
 
+            // The gain is read live rather than baked in at play time, so a fade that starts halfway
+            // through a line still applies to it.
+            for (int i = 0; i < VoicePlaying.Count; i++)
+            {
+                var source = VoicePlaying[i].Source;
+                if (source != null)
+                {
+                    source.volume = VoiceVolume.Value * RadioGain;
+                }
+            }
+
             // Oldest first, each as soon as there is room and its speaker has finished their last line.
             int overlap = Mathf.Max(1, VoiceOverlap.Value);
             for (int i = 0; i < VoiceReady.Count && VoicePlaying.Count < overlap; i++)
             {
                 var line = VoiceReady[i];
                 if (now - line.Requested > StaleSeconds || line.Samples.Length == 0 ||
-                    line.Speaker == null || line.Speaker.dead || LocalPlayer.actor == null || LocalPlayer.actor.dead)
+                    line.Speaker == null)
                 {
                     VoiceReady.RemoveAt(i--);
                     continue;
@@ -360,7 +378,7 @@ namespace MissionGunner
             var go = new GameObject("MissionGunner voice");
             source = go.AddComponent<AudioSource>();
             source.clip = clip;
-            source.volume = VoiceVolume.Value;
+            source.volume = VoiceVolume.Value * RadioGain;
             source.playOnAwake = false;
             source.dopplerLevel = 0f;
             source.spatialBlend = 0f;

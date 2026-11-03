@@ -111,15 +111,16 @@ namespace MissionGunner
                 return;
             }
 
-            // The radio belongs to one life. Clear it the moment the player dies so the next
-            // deployment starts with an empty chat box instead of the previous squad's last words.
+            // A dead player still hears the radio. The squad is still out there, the net is still
+            // live, and a fire team that goes quiet the instant you are hit reads as the game cutting
+            // out rather than as you dying. What is already queued or in flight keeps playing, and
+            // the chat box keeps its lines for their normal lifetime; NerveSystem then fades the
+            // whole mix down a few seconds later. Only a new deployment clears the net.
             if (player.dead)
             {
                 if (!_playerWasDead)
                 {
                     _playerWasDead = true;
-                    Lines.Clear();
-                    ClearVoice();
                     ResetThreats();
                     ResetVehicles();
                     ResetStatus();
@@ -130,11 +131,17 @@ namespace MissionGunner
                     _spawnGeneration++;
                 }
 
-                _active = false;
                 return;
             }
 
-            _playerWasDead = false;
+            if (_playerWasDead)
+            {
+                // Back in the world: the previous life's traffic belongs to the previous life.
+                _playerWasDead = false;
+                Lines.Clear();
+                ClearVoice();
+            }
+
             DropDeadSquadmates();
 
             var fps = LocalPlayer.controller;

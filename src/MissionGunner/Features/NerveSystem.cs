@@ -53,8 +53,25 @@ namespace MissionGunner
         // The feel settings live on the mutator's settings button; these are their ids and defaults.
         internal const string BlackoutSecondsId = "blackoutSeconds";
         internal const string StayBlackId = "stayBlack";
+        internal const string SilenceId = "silenceAfterDeath";
 
         internal const float DefaultBlackoutSeconds = 1f;
+        internal const float DefaultSilence = 3f;
+
+        /// <summary>
+        /// How long the player still hears the world and the radio after being killed, before the
+        /// whole mix fades out over <see cref="DeafenSeconds"/>. 0 deafens at once.
+        /// </summary>
+        internal static float SilenceSeconds
+        {
+            get { return Mutators.Range(Mutators.Feature.NerveSystem, SilenceId, DefaultSilence); }
+        }
+
+        // How long the deafen itself takes, and how long the world takes to come back on the next
+        // spawn. The fade out is the part the player hears; the fade back in is deliberately quicker
+        // so the world is already there when they can move.
+        private const float DeafenSeconds = 4f;
+        private const float RecoverSeconds = 1.5f;
 
         /// <summary>How long the view takes to close in to black, seconds.</summary>
         internal static float BlackoutSeconds
@@ -113,6 +130,11 @@ namespace MissionGunner
         private static bool _deathSeen;
         private static bool _openedAlive;
 
+        // The death's sound: when it started, and whether the mix has been taken down for it.
+        private static float _deathAt;
+        private static bool _deafening;
+        private static float _deafenAt;
+
         private static Texture2D _texture;
         private static Color32[] _pixels;
         private static float _textureAt = -1f;
@@ -124,10 +146,12 @@ namespace MissionGunner
         /// <summary>Back to clear, for a new level or a feature switched off mid-fade.</summary>
         internal static void Reset()
         {
+            RestoreMix();
             _phase = Phase.Idle;
             _phaseStart = 0f;
             _deathSeen = false;
             _openedAlive = false;
+            _deathAt = 0f;
         }
 
         /// <summary>Watches the player's death and runs the fade. Called from <see cref="HudRunner"/>'s Update.</summary>
@@ -143,6 +167,8 @@ namespace MissionGunner
             bool dead = player != null && player.dead;
             bool alive = player != null && !player.dead;
             float now = Time.time;
+
+            TickAudio(dead, now);
 
             switch (_phase)
             {
@@ -237,6 +263,95 @@ namespace MissionGunner
             }
 
             return GameManager.gameOver || GameManager.IsSpectating();
+        }
+
+        // ------------------------------------------------------------------ the sound of dying
+
+        /// <summary>
+        /// Dying is not silent straight away. The squad is still out there and the net is still live:
+        /// for a few seconds after the hit the player hears the world and the radio exactly as they
+        /// did a moment before, and then it all goes away together - muffled and quieter, over four
+        /// seconds, and gone until the next spawn.
+        ///
+        /// Two pieces are needed for that, because there are two mixes. The game's own deafened
+        /// snapshot takes the world down, and it is the right sound: low-passed and quiet, which is
+        /// what going out sounds like, rather than a volume slider being pulled to zero. The mod's
+        /// radio is not on a mixer group - an <c>AudioSource</c> with no group bypasses the mixer
+        /// entirely - so the snapshot cannot reach it; its gain is faded by hand over the same four
+        /// seconds.
+        /// </summary>
+        private static void TickAudio(bool dead, float now)
+        {
+            if (!dead)
+            {
+                if (_deafening || _deathAt > 0f)
+                {
+                    RestoreMix();
+                }
+
+                return;
+            }
+
+            if (_deathAt <= 0f)
+            {
+                _deathAt = now;
+            }
+
+            // Read live rather than once at the death, so changing the setting applies to a death
+            // that is already under way.
+            if (!_deafening && (SilenceSeconds <= 0f || now - _deathAt >= SilenceSeconds))
+            {
+                StartDeafen(now);
+            }
+
+            if (_deafening)
+            {
+                Lltb.RadioGain = 1f - Mathf.Clamp01((now - _deafenAt) / DeafenSeconds);
+            }
+        }
+
+        private static void StartDeafen(float now)
+        {
+            if (_deafening || GameManager.instance == null || GameManager.gameOver || AudioManager.instance == null)
+            {
+                return;
+            }
+
+            _deafening = true;
+            _deafenAt = now;
+
+            try
+            {
+                AudioManager.TransitionToSnapshot(AudioManager.AudioSnapshot.Deaf, DeafenSeconds);
+            }
+            catch (System.Exception e)
+            {
+                MissionGunnerPlugin.Log.LogWarning("nerve system: could not fade the mix down: " + e.Message);
+            }
+        }
+
+        private static void RestoreMix()
+        {
+            bool was = _deafening;
+
+            _deafening = false;
+            _deathAt = 0f;
+            Lltb.RadioGain = 1f;
+
+            if (!was || GameManager.instance == null || GameManager.gameOver || AudioManager.instance == null)
+            {
+                return;
+            }
+
+            try
+            {
+                // Back to whatever the player should be hearing - the open mix, or the enclosed one
+                // in a vehicle. Quicker than the way down, so the world is there when they can move.
+                AudioManager.TransitionToDefaultPlayerMix(RecoverSeconds);
+            }
+            catch (System.Exception)
+            {
+            }
         }
 
         /// <summary>How black the screen is now, 0 clear to 1 fully black.</summary>

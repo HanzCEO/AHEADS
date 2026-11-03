@@ -1147,6 +1147,15 @@ black for the rest of the session.
 it finished, the poll saw a still-dead player, and it began again. A death is now recorded once, and
 the only thing that can start a new fade is a new death.
 
+**You hear yourself die.** The radio does not cut out the instant you are hit. The squad is still out
+there and the net is still live, so whatever is queued or in flight keeps playing over the death, and
+the chat box keeps its lines for their normal lifetime - it is cleared on the next deployment instead,
+because that traffic belonged to the previous life. A few seconds later (`Silence after death`, 3 s by
+default) the whole mix goes: the game's own deafened snapshot takes the world down, muffled and quiet,
+over four seconds, and the mod's own radio is faded by hand over the same four seconds, because an
+`AudioSource` with no mixer group does not pass through the mixer a snapshot controls. Coming back is
+quicker (1.5 s), so the world is already there when you can move again.
+
 Two things make it work:
 
 - **It is drawn under the game's UI, not over it.** The fade is a quad drawn by the player's own
@@ -1175,6 +1184,7 @@ On the `AHEADS: Nerve System` mutator's settings button:
 | `Enabled` | on | The feature's box on the mutator. |
 | `Blackout (s)` | `1` | How long the view takes to close in to black. 0.2 to 3. |
 | `Hold the black until you respawn` | on | On holds it until you are back in the world. Off lifts the black after a moment, leaving the death camera visible while you wait. |
+| `Silence after death (s)` | `3` | How long you still hear the world and the radio after being killed, before it all fades out. 0 deafens at once, 10 is a long last few seconds. |
 
 Under `[Nerve system]` in the config:
 
@@ -1295,6 +1305,13 @@ actor, because the first thing a ray from just above a dead bot hits is the bot 
 used to lay its rifle out at chest height. The lowest point of the model is then put at the item's own
 ground level, and the item takes one last look at the ground once the model exists, so a drop beside a
 ledge still lands.
+
+**It lies flat, and it stays where it landed.** A weapon prefab is built to be held, and there is no
+convention for which way its axes point, so a fixed tilt stands some weapons on end - which is what a
+rifle leaning vertically out of the ground is. The model is measured instead: whichever of its three
+axes is shortest is turned to vertical, which makes the longest one horizontal by construction and does
+not care which axis the barrel is on. The item then does not move or turn again; it used to spin slowly
+on the spot so it would read as something to pick up, and that turned every drop into a windmill.
 
 **Ammunition is the item's, not a fresh loadout.** A rifle picked up off a corpse is exactly as loaded
 as the man who dropped it, down to the half magazine. The game's own blueprint pickups write to the
@@ -1861,3 +1878,16 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 - The death fade restarted because the death poll ran in every phase: the fade finished, the player was
   still dead, and Idle saw a dead player and began again. A poll-driven effect needs to remember the
   state it has already handled, not just the state it sees.
+
+- There is no convention for how a weapon prefab's axes are laid out: some are barrel-along-Z, some are
+  rotated by `thirdPersonRotation`. A fixed tilt therefore stands some of them on end. Turn the
+  measured *shortest* axis vertical instead - a rotation keeps perpendicular axes perpendicular, so the
+  longest one is then horizontal without being asked, and it does not matter which axis the barrel is
+  on.
+- `AudioManager.AudioSnapshot` is how the game does deafness (`FpsActorController.Deafen`): `Deaf`
+  is low-passed and quiet, `Default`/`Enclosed` are normal, and `TransitionToSnapshot` takes a
+  time, so a gradual fade is a transition rather than a volume ramp. The mod's radio is not on a mixer
+  group, so a snapshot cannot reach it; its gain has to be faded by hand over the same seconds.
+- `FpsActorController.Die` sets the mix to `Default` over 4 s itself, so anything the mod wants to
+  do to the sound of dying has to be later than that and win the race - a deafen at
+  death + `Silence after death` does, a deafen at the instant of death is immediately undone.

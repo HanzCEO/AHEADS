@@ -120,9 +120,6 @@ namespace MissionGunner
         // The model is built only when the player is this close.
         internal const float ModelRange = 80f;
 
-        /// <summary>A slow turn, so a weapon on the ground reads as something to pick up.</summary>
-        internal const float Spin = 14f;
-
         // Enough dropped kit for a fight, and not enough to cost a frame to sort.
         private const int MaxItems = 100;
 
@@ -766,8 +763,6 @@ namespace MissionGunner
                 return;
             }
 
-            transform.Rotate(0f, Inventory.Spin * Time.deltaTime, 0f, Space.World);
-
             if (_built || _building || Entry == null)
             {
                 return;
@@ -836,10 +831,12 @@ namespace MissionGunner
                     colliders[i].enabled = false;
                 }
 
-                // On the ground, a weapon does not float where a hand held it.
+                // On the ground, a weapon does not float where a hand held it. It is laid flat below,
+                // once the model is there to be measured - which way "flat" is depends on how the
+                // prefab happens to be built, and guessing it wrong is what stood rifles on end.
                 model.transform.SetParent(transform, false);
                 model.transform.localPosition = Vector3.zero;
-                model.transform.localRotation = Quaternion.Euler(0f, 0f, 74f + 12f * Random.value);
+                model.transform.localRotation = Quaternion.identity;
             }
             catch (System.Exception e)
             {
@@ -879,6 +876,16 @@ namespace MissionGunner
             }
 
             model.SetActive(true);
+
+            // Lay it down. The item's own yaw is the only thing that varies, so two rifles side by
+            // side are not lying the same way round, and nothing turns after this.
+            try
+            {
+                model.transform.localRotation = Flat(ModelSize(model, transform));
+            }
+            catch (System.Exception)
+            {
+            }
 
             // Sit it on the ground, whatever its pivot happens to be: the lowest point of everything
             // it draws goes to the item's own height.
@@ -964,6 +971,76 @@ namespace MissionGunner
             {
                 transform.position -= Vector3.up * drop;
             }
+        }
+
+        /// <summary>
+        /// Lays the model on the ground: the thinnest axis vertical, which puts the longest one
+        /// horizontal by construction.
+        ///
+        /// A weapon prefab is built to be held, and there is no convention for which way its axes
+        /// point - some are barrel-along-Z, some are rotated by <c>thirdPersonRotation</c>. A fixed
+        /// tilt therefore stands some weapons on end, which is what a rifle leaning vertically out of
+        /// the ground is. The model is measured instead: whichever local axis is shortest is the
+        /// thickness of the thing and is turned to vertical. A rotation keeps perpendicular axes
+        /// perpendicular, so the longest axis is then horizontal without being asked, and it does not
+        /// matter which local axis the barrel happens to be on.
+        /// </summary>
+        private static Quaternion Flat(Vector3 size)
+        {
+            return Quaternion.FromToRotation(Axis(Thinnest(size)), Vector3.up);
+        }
+
+        /// <summary>
+        /// The model's size along its own axes, measured while it is still unrotated.
+        ///
+        /// <c>Renderer.bounds</c> is the only bounds this Unity version gives, and it is world-axis
+        /// aligned, so the item is squared up for the measurement and put back. Nothing draws in
+        /// between, so it costs one frame's worth of nothing.
+        /// </summary>
+        private static Vector3 ModelSize(GameObject model, Transform item)
+        {
+            Quaternion saved = item.rotation;
+            item.rotation = Quaternion.identity;
+
+            try
+            {
+                var renderers = model.GetComponentsInChildren<Renderer>(true);
+                if (renderers.Length == 0)
+                {
+                    return Vector3.one;
+                }
+
+                Bounds bounds = renderers[0].bounds;
+                for (int i = 1; i < renderers.Length; i++)
+                {
+                    bounds.Encapsulate(renderers[i].bounds);
+                }
+
+                return bounds.size;
+            }
+            catch (System.Exception)
+            {
+                return Vector3.one;
+            }
+            finally
+            {
+                item.rotation = saved;
+            }
+        }
+
+        private static int Thinnest(Vector3 size)
+        {
+            if (size.x <= size.y && size.x <= size.z)
+            {
+                return 0;
+            }
+
+            return size.y <= size.z ? 1 : 2;
+        }
+
+        private static Vector3 Axis(int index)
+        {
+            return index == 0 ? Vector3.right : index == 1 ? Vector3.up : Vector3.forward;
         }
 
         private static bool HasRenderer(GameObject model)
