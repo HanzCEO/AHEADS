@@ -561,6 +561,13 @@ they are for 25 s while the leader goes on with the specialists. The player is a
 mod does not take the player's movement away. It happens at most once every 45 s, so it reads as a
 moment in a fight rather than a loop, and it never starts while the player's own drill is running.
 
+**The leader actually goes.** Saying "I'm moving up" and then standing still is worse than never
+saying it - the player is holding a line for a move that is not happening, which is exactly what this
+order used to do. The leader and the specialists are now given a bound toward the squad's objective
+(20 m at a time, never past it) under the drill's own movement override, and a fresh bound every 7 s
+for the length of the drill, so the element keeps closing while the base of fire covers it. When the
+drill ends they are handed back to the squad's order and carry on from wherever they got to.
+
 **Break contact** is the drill, not a retreat:
 
 > **You:** Break contact!

@@ -98,6 +98,11 @@ namespace MissionGunner
         private const float LeaderCoverSeconds = 25f;
         private const float LeaderCoverCheck = 0.5f;
 
+        // The advance the order is covering: how far the leader bounds each time, and how often it
+        // is given the next one. A fire team does not walk its leader forward and leave him there.
+        private const float LeaderBoundMetres = 20f;
+        private const float LeaderReboundSeconds = 7f;
+
         private static readonly List<FieldCommand> Commands = new List<FieldCommand>();
         private static readonly List<AiActorController> Holders = new List<AiActorController>();
         private static readonly List<AiActorController> First = new List<AiActorController>();
@@ -138,6 +143,11 @@ namespace MissionGunner
         private static float _nextLeaderCoverCheck;
         private static float _lastLeaderCover = -999f;
         private static int _leaderCoverSerial;
+
+        // The element the leader takes with it - itself and the specialists - and where it is going.
+        private static readonly List<AiActorController> LeaderMovers = new List<AiActorController>();
+        private static Vector3 _leaderAdvance;
+        private static float _leaderReboundAt;
 
         // Several ways of saying each line, so two drills in a row do not sound the same.
         private static readonly PhraseSet CoverMeCall = new PhraseSet(
@@ -244,6 +254,9 @@ namespace MissionGunner
             _nextLeaderCoverCheck = 0f;
             _lastLeaderCover = -999f;
             _leaderCoverSerial = 0;
+            LeaderMovers.Clear();
+            _leaderAdvance = Vector3.zero;
+            _leaderReboundAt = 0f;
             _lastNoDrillLog = -999f;
             _drillStatus = null;
         }
@@ -350,8 +363,10 @@ namespace MissionGunner
                 if (Time.time >= _drillUntil)
                 {
                     EndDrill(DrillLine.None);
+                    return;
                 }
 
+                TickLeaderAdvance();
                 return;
             }
 
@@ -541,9 +556,19 @@ namespace MissionGunner
 
             direction = direction.ToGround().normalized;
 
+            // Where the advance is going: the squad's own objective when it has one close enough to
+            // be a bound away, otherwise an axis forward of the leader.
+            Vector3 goal = order.ResolveCurrentTargetPosition();
+            if ((goal - leader.actor.Position()).ToGround().magnitude < 8f)
+            {
+                goal = leader.actor.Position() + direction * (LeaderBoundMetres * 2f);
+            }
+
             // The base of fire: the rifleman and automatic rifleman roles, never the leader.
             float until = Time.time + LeaderCoverSeconds;
             int held = 0;
+
+            LeaderMovers.Clear();
 
             for (int i = 0; i < squad.aiMembers.Count; i++)
             {
@@ -559,13 +584,16 @@ namespace MissionGunner
                     role = DetectRole(ai.actor);
                 }
 
-                if (role != SquadRole.Rifleman && role != SquadRole.AutomaticRifleman)
+                if (role == SquadRole.Rifleman || role == SquadRole.AutomaticRifleman)
                 {
-                    continue;
+                    HoldAtCover(ai, direction, until);
+                    held++;
                 }
-
-                HoldAtCover(ai, direction, until);
-                held++;
+                else
+                {
+                    // The specialists go with the leader.
+                    LeaderMovers.Add(ai);
+                }
             }
 
             // The player can be the rifleman: their kit chooses their role. The leader asks them
@@ -579,6 +607,17 @@ namespace MissionGunner
                 return;
             }
 
+            // The leader itself leads the advance. Saying "I'm moving up" and then standing still is
+            // worse than never saying it: the player is being asked to hold a line for a move that is
+            // not happening. The leader and the specialists are given a bound now and another one
+            // every few seconds, so the element actually goes somewhere - and the overwatch is
+            // covering something. The drill's own movement override is what stops the squad's
+            // follower logic from dragging them back.
+            LeaderMovers.Insert(0, leader);
+            _leaderAdvance = goal;
+            _leaderReboundAt = Time.time + LeaderReboundSeconds;
+            Advance(until);
+
             _lastLeaderCover = Time.time;
             _drill = Drill.LeaderCover;
             _drillSquad = squad;
@@ -591,12 +630,68 @@ namespace MissionGunner
 
             SayAsLeader(leader, "leadercover:" + _leaderCoverSerial, line);
 
-            if (CommandDiagnostic.Value)
+            // Always logged, like the player's own drill: a callout that does not match what the
+            // squad then does has to be traceable in the log.
+            MissionGunnerPlugin.Log.LogInfo(
+                "lltb: the leader calls cover me - " + (playerCovers ? "the player" : held + " riflemen") +
+                " hold, " + LeaderMovers.Count + " advance to within " +
+                Mathf.RoundToInt((goal - leader.actor.Position()).ToGround().magnitude) + "m: " + line);
+        }
+
+        /// <summary>
+        /// Gives the advancing element its next bound. Called once when the order is given and then
+        /// again as each bound finishes, until the drill's time is up.
+        /// </summary>
+        private static void Advance(float until)
+        {
+            for (int i = 0; i < LeaderMovers.Count; i++)
             {
-                MissionGunnerPlugin.Log.LogInfo(
-                    "lltb: the leader calls cover me - " + (playerCovers ? "the player" : held + " riflemen") +
-                    " hold for " + Mathf.RoundToInt(LeaderCoverSeconds) + "s: " + line);
+                var ai = LeaderMovers[i];
+                if (!Usable(ai))
+                {
+                    continue;
+                }
+
+                Vector3 at = ai.actor.Position();
+                Vector3 point = NextBound(at, _leaderAdvance);
+
+                Bound(ai, point, until);
             }
+        }
+
+        /// <summary>
+        /// The next point along the advance: <see cref="LeaderBoundMetres"/> from where the bot is,
+        /// toward the goal, never past it. The last bound is the goal itself, so an advance of forty
+        /// metres does not end forty metres short of where the order pointed.
+        /// </summary>
+        private static Vector3 NextBound(Vector3 from, Vector3 goal)
+        {
+            Vector3 delta = (goal - from).ToGround();
+            float distance = delta.magnitude;
+
+            if (distance <= LeaderBoundMetres)
+            {
+                return new Vector3(goal.x, from.y, goal.z);
+            }
+
+            Vector3 point = from + delta / distance * LeaderBoundMetres;
+            return new Vector3(point.x, from.y, point.z);
+        }
+
+        /// <summary>
+        /// Keeps the advancing element moving for the length of the drill: a fresh bound every
+        /// <see cref="LeaderReboundSeconds"/>, measured from where each bot actually is, so the
+        /// element keeps closing on the objective instead of stopping after one bound.
+        /// </summary>
+        private static void TickLeaderAdvance()
+        {
+            if (Time.time < _leaderReboundAt)
+            {
+                return;
+            }
+
+            _leaderReboundAt = Time.time + LeaderReboundSeconds;
+            Advance(_drillUntil);
         }
 
         /// <summary>
@@ -1401,6 +1496,9 @@ namespace MissionGunner
             First.Clear();
             Second.Clear();
             BreakPoints.Clear();
+            LeaderMovers.Clear();
+            _leaderAdvance = Vector3.zero;
+            _leaderReboundAt = 0f;
 
             _drill = Drill.None;
             _drillSquad = null;
