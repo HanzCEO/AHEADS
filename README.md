@@ -1131,10 +1131,17 @@ switches itself off, and a moment later you are somewhere else. There is no weig
 feature the world closes in instead: the edges of the screen darken first, the clear centre shrinks
 until only what is straight ahead is left, and then that goes too. The fade is **exponential-out** -
 most of the change in the first third and then a settle - so the lights go out rather than a wipe
-crossing the screen. The black sits there for a moment, and then the view opens again on the same
-curve. If you would rather not watch the death camera at all, `Stay black until you respawn` holds it
-until you are back in the world - Ravenfield waits at least six seconds before respawning the player,
-so that is a long black by design.
+crossing the screen. It stays black until you are back in the world, and then the view opens again on
+the same curve. `Hold the black until you respawn` is on by default; turning it off lifts the black
+after a moment instead and lets the death camera through.
+
+**The black is held until the respawn, not for a moment.** It used to open on a timer about a second
+after the fade finished, which is a fraction of the wait: Ravenfield takes at least six seconds to
+respawn the player, so the death screen appeared to "suddenly open up" while the player was still
+dead and waiting. It now opens for one reason only - the player is alive again - plus the cases where
+there is no respawn coming at all: the match is over, or the game has put the player in the spectator
+view. There is still a long backstop (45 s) so a death that can never resolve cannot leave the screen
+black for the rest of the session.
 
 **One fade per death.** The fade used to restart every couple of seconds while the player was dead:
 it finished, the poll saw a still-dead player, and it began again. A death is now recorded once, and
@@ -1167,7 +1174,7 @@ On the `AHEADS: Nerve System` mutator's settings button:
 | --- | --- | --- |
 | `Enabled` | on | The feature's box on the mutator. |
 | `Blackout (s)` | `1` | How long the view takes to close in to black. 0.2 to 3. |
-| `Stay black until you respawn` | off | Off lifts the black after a moment, leaving the death camera visible while you wait to respawn. On holds it until you are back in the world. |
+| `Hold the black until you respawn` | on | On holds it until you are back in the world. Off lifts the black after a moment, leaving the death camera visible while you wait. |
 
 Under `[Nerve system]` in the config:
 

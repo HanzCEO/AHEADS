@@ -12,8 +12,13 @@ namespace MissionGunner
     /// the world closes in instead - the edges of the screen darken first, the clear centre shrinks,
     /// and the last thing to go is what is straight ahead. The curve is exponential-out, so most of
     /// the change happens in the first third and the rest settles: the lights going out rather than a
-    /// wipe. It is quick (about a second by default), and the black sits for a moment before opening
-    /// again - or holds until the next spawn is taken up, if that is the death the player wants.
+    /// wipe. It is quick (about a second by default), and then it stays black until the next spawn is
+    /// taken up and the view opens again on the same curve.
+    ///
+    /// The black is held until the player is actually back in the world. Opening it on a timer is
+    /// what made the death screen seem to "suddenly open up" while the player was still waiting to
+    /// respawn: a death takes Ravenfield at least six seconds to resolve, and the view was returning
+    /// to a corpse after a second and a bit.
     ///
     /// One death, one fade: the phase machine records that it has already faded a death, because a
     /// still-dead player must not restart the blackout every time the opening finishes.
@@ -57,24 +62,28 @@ namespace MissionGunner
             get { return Mutators.Range(Mutators.Feature.NerveSystem, BlackoutSecondsId, DefaultBlackoutSeconds); }
         }
 
-        /// <summary>Hold the black while dead, or open up again after a moment.</summary>
+        /// <summary>
+        /// Hold the black until the next spawn, or lift it after a moment and let the death camera
+        /// through. On by default: the black is the death, and it has no business lifting while the
+        /// player is still waiting to respawn.
+        /// </summary>
         internal static bool StayBlack
         {
-            get { return Mutators.Bool(Mutators.Feature.NerveSystem, StayBlackId, false); }
+            get { return Mutators.Bool(Mutators.Feature.NerveSystem, StayBlackId, true); }
         }
 
         // How long the black sits there before the view opens again, when it is not held until the
-        // next spawn. Ravenfield does not respawn the player for six seconds at the very least, so
-        // this is a moment of blackout, not the wait itself.
+        // next spawn. Only read with StayBlack off.
         private const float HoldSeconds = 1.2f;
 
         // Opening after a respawn is quicker than closing: the world should already be there when the
         // player can move again, not arrive after it.
         private const float RevealSeconds = 0.55f;
 
-        // A death that never resolves - the match ended while the player was down, a respawn point
-        // was lost - must not leave the screen black for the rest of the session.
-        private const float MaxHoldSeconds = 12f;
+        // A death that never resolves must not leave the screen black for the rest of the session.
+        // This is a backstop, not the design: the black is held until the player is back in the
+        // world, and Ravenfield can take well over ten seconds to respawn them in some modes.
+        private const float MaxHoldSeconds = 45f;
 
         // The fade is exponential-out: most of the change happens in the first third and the rest
         // settles, which reads as lights going out rather than as a linear wipe. The constant is the
@@ -149,7 +158,7 @@ namespace MissionGunner
                 case Phase.Closing:
                     // Killed and back in the world before the fade finished: it opens from wherever
                     // it had got to instead of finishing a blackout the player no longer needs.
-                    if (alive)
+                    if (alive || DeathIsOver(player))
                     {
                         Begin(Phase.Opening, now);
                     }
@@ -161,14 +170,23 @@ namespace MissionGunner
                     break;
 
                 case Phase.Held:
-                    if (alive)
+                    // The black stays until the player is back in the world. Opening it on a timer
+                    // was the bug: a death takes at least six seconds to resolve and the view was
+                    // opening on a still-dead player about a second after it went dark, so the death
+                    // screen appeared to "suddenly open up" before the respawn had happened at all.
+                    if (alive || DeathIsOver(player))
                     {
                         Begin(Phase.Opening, now);
                     }
-                    else if (now - _phaseStart >= (StayBlack ? MaxHoldSeconds : HoldSeconds))
+                    else if (!StayBlack && now - _phaseStart >= HoldSeconds)
                     {
-                        // Open on a still-dead player: that is the death camera coming back, not a
-                        // new fade. Phase.Opening is the only phase that may do this.
+                        // Turned off deliberately: the death camera is shown instead of held.
+                        Begin(Phase.Opening, now);
+                    }
+                    else if (now - _phaseStart >= MaxHoldSeconds)
+                    {
+                        // Backstop for a death that can never resolve. Long enough that a normal
+                        // respawn always comes first.
                         Begin(Phase.Opening, now);
                     }
 
@@ -204,6 +222,21 @@ namespace MissionGunner
         {
             _phase = phase;
             _phaseStart = now;
+        }
+
+        /// <summary>
+        /// Whether the death the black is held for will never resolve: the match is over, or the game
+        /// has put the player in the spectator view. Those are the cases where holding the black is
+        /// no longer a wait, it is a black screen over the scoreboard.
+        /// </summary>
+        private static bool DeathIsOver(Actor player)
+        {
+            if (player == null || GameManager.instance == null)
+            {
+                return true;
+            }
+
+            return GameManager.gameOver || GameManager.IsSpectating();
         }
 
         /// <summary>How black the screen is now, 0 clear to 1 fully black.</summary>

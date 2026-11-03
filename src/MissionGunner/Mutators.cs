@@ -639,7 +639,7 @@ namespace MissionGunner
 
                 case Feature.NerveSystem:
                     ranges.Add(Slider(NerveSystem.BlackoutSecondsId, "Blackout (s)", order, NerveSystem.DefaultBlackoutSeconds, 0.2f, 3f, false));
-                    bools.Add(Checkbox(NerveSystem.StayBlackId, "Stay black until you respawn", order + 1, false));
+                    bools.Add(Checkbox(NerveSystem.StayBlackId, "Hold the black until you respawn", order + 1, true));
                     break;
 
                 // How big and how long the blast is drawn, and how much of it the player feels.
