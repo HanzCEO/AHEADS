@@ -50,7 +50,8 @@ namespace MissionGunner
             None,
             Cover,
             Break,
-            Peel
+            Peel,
+            LeaderCover
         }
 
         /// <summary>The line a drill says as it ends, if any.</summary>
@@ -91,6 +92,12 @@ namespace MissionGunner
         private const float PeelBoundSeconds = 5f;
         private const float TickGap = 0.2f;
 
+        // The leader's own cover order: how often the AI leader may call one, how long the base of
+        // fire holds, and how often the trigger is looked at.
+        private const float LeaderCoverCooldown = 45f;
+        private const float LeaderCoverSeconds = 25f;
+        private const float LeaderCoverCheck = 0.5f;
+
         private static readonly List<FieldCommand> Commands = new List<FieldCommand>();
         private static readonly List<AiActorController> Holders = new List<AiActorController>();
         private static readonly List<AiActorController> First = new List<AiActorController>();
@@ -124,6 +131,13 @@ namespace MissionGunner
 
         private static string _drillStatus;
         private static int _loggedCommands;
+        private static float _lastNoDrillLog = -999f;
+
+        // The AI leader's own cover order, which is a different thing from the player's key: the
+        // leader names the base of fire and holds it while it advances.
+        private static float _nextLeaderCoverCheck;
+        private static float _lastLeaderCover = -999f;
+        private static int _leaderCoverSerial;
 
         // Several ways of saying each line, so two drills in a row do not sound the same.
         private static readonly PhraseSet CoverMeCall = new PhraseSet(
@@ -188,6 +202,18 @@ namespace MissionGunner
             "We're clear, {0} missing! On me!",
             "Contact broken, {0} unaccounted for!");
 
+        // The AI leader's cover order. "Rifleman" is the role, not a name: it is the base of fire
+        // being told to stay, and the name is already carried by whoever says the line.
+        private static readonly PhraseSet LeaderCoverRifleman = new PhraseSet(
+            "Rifleman, stay here and cover me, I'm advancing!",
+            "Rifleman, hold here and cover my move!",
+            "Rifleman, set here and cover me, I'm moving!");
+
+        private static readonly PhraseSet LeaderCoverPlayer = new PhraseSet(
+            "{0}, stay here and cover me, I'm moving up!",
+            "{0}, hold here and cover my move!",
+            "{0}, cover me, I'm going forward!");
+
         private static void ResetCommands()
         {
             ReleaseCommands();
@@ -215,6 +241,10 @@ namespace MissionGunner
             _peelPhase = 0;
             _peelPhaseStart = 0f;
             _peelThreat = Vector3.zero;
+            _nextLeaderCoverCheck = 0f;
+            _lastLeaderCover = -999f;
+            _leaderCoverSerial = 0;
+            _lastNoDrillLog = -999f;
             _drillStatus = null;
         }
 
@@ -266,6 +296,8 @@ namespace MissionGunner
 
             if (CommandsEnabled.Value)
             {
+                // BepInEx's KeyboardShortcut.IsDown is GetKeyDown (this frame), not "held", so one
+                // press runs the drill once.
                 if (CoverKey.Value.IsDown())
                 {
                     CoverMe();
@@ -279,7 +311,15 @@ namespace MissionGunner
 
             ReleaseExpired();
 
-            if (_drill == Drill.None || Time.time < _nextDrillTick)
+            if (_drill == Drill.None)
+            {
+                // The AI leader gives the same order to its own base of fire. It only ever starts a
+                // drill when the player has not, so the two never fight over the same squadmates.
+                TickLeaderCoverOrders();
+                return;
+            }
+
+            if (Time.time < _nextDrillTick)
             {
                 return;
             }
@@ -302,6 +342,16 @@ namespace MissionGunner
             if (_drill == Drill.Break)
             {
                 TickBreak();
+                return;
+            }
+
+            if (_drill == Drill.LeaderCover)
+            {
+                if (Time.time >= _drillUntil)
+                {
+                    EndDrill(DrillLine.None);
+                }
+
                 return;
             }
 
@@ -334,8 +384,15 @@ namespace MissionGunner
 
             var squad = PlayerSquad();
             var player = LocalPlayer.actor;
-            if (squad == null || player == null || _rallyRoutine != null)
+            if (squad == null || player == null)
             {
+                NoDrill("no fire team");
+                return;
+            }
+
+            if (_rallyRoutine != null)
+            {
+                NoDrill("the team is still rallying after its spawn");
                 return;
             }
 
@@ -343,6 +400,7 @@ namespace MissionGunner
             FillHolders(squad, Holders);
             if (Holders.Count == 0)
             {
+                NoDrill("no rifleman to hold (the squad has " + squad.aiMembers.Count + " AI members)");
                 return;
             }
 
@@ -392,13 +450,11 @@ namespace MissionGunner
             PlayerChat(aimed ? CoverMeCall.Format(WhereWords(objective)) : CoverMeCallNoTarget.Pick());
             SayLeader("cover", CoverMeAnswer.Pick());
 
-            if (CommandDiagnostic.Value)
-            {
-                MissionGunnerPlugin.Log.LogInfo(
-                    "lltb: cover me - " + Holders.Count + " of " + squad.aiMembers.Count +
-                    " squadmates hold " + WhereWords(objective) + " for " +
-                    Mathf.RoundToInt(_drillUntil - Time.time) + "s");
-            }
+            // Always, not just with diagnostics: a key that never seems to do anything has to leave
+            // a trace of what it did.
+            MissionGunnerPlugin.Log.LogInfo(
+                "lltb: cover me - " + Holders.Count + " riflemen hold " + WhereWords(objective) +
+                " for " + Mathf.RoundToInt(_drillUntil - Time.time) + "s");
         }
 
         private static void TickCover()
@@ -413,6 +469,133 @@ namespace MissionGunner
             if (CoverMoveIsOver() || Time.time >= _drillUntil)
             {
                 BeginPeel();
+            }
+        }
+
+        // ------------------------------------------------------------------ the leader's cover order
+
+        /// <summary>
+        /// The other half of "cover me": the AI leader giving the order, not the player.
+        ///
+        /// A fire team leader advancing into contact leaves its base of fire where it is and takes
+        /// the rest forward. Until now that only happened if the player pressed the key, so an
+        /// AI-led squad walked its riflemen into the open with everyone else. Here the leader names
+        /// the base of fire - the player by name when the player picked a rifleman's kit, the
+        /// rifleman role otherwise - holds it, and goes on with the specialists.
+        ///
+        /// It is deliberately rare: one advance order in contact, at most once every
+        /// <see cref="LeaderCoverCooldown"/> seconds. A squad that shouts this every few seconds is
+        /// the same problem as one that never shouts it.
+        /// </summary>
+        private static void TickLeaderCoverOrders()
+        {
+            if (!CommandsEnabled.Value || Time.time < _nextLeaderCoverCheck)
+            {
+                return;
+            }
+
+            _nextLeaderCoverCheck = Time.time + LeaderCoverCheck;
+
+            var player = LocalPlayer.actor;
+            var squad = PlayerSquad();
+            if (player == null || player.dead || squad == null || squad.aiMembers == null)
+            {
+                return;
+            }
+
+            // Only an AI leader gives this order. When the player is the team leader the key above
+            // is how the base of fire is told, and the mod does not talk over the player.
+            var leader = squad.Leader() as AiActorController;
+            if (leader == null || leader.actor == null || leader.actor.dead)
+            {
+                return;
+            }
+
+            if (Time.time - _lastLeaderCover < LeaderCoverCooldown || squad.HasSquadVehicle())
+            {
+                return;
+            }
+
+            // It covers an advance, so there has to be one, and the squad has to be in contact.
+            var order = squad.order;
+            if (order == null ||
+                (order.type != Order.OrderType.Attack && order.type != Order.OrderType.Move))
+            {
+                return;
+            }
+
+            if (!squad.IsTakingFire() && !squad.AnyMemberHasSpottedTarget())
+            {
+                return;
+            }
+
+            Vector3 threat;
+            Vector3 direction = ThreatPosition(squad, player.Position(), out threat)
+                ? threat - player.Position()
+                : Forward() * 60f;
+
+            if (direction.ToGround().sqrMagnitude < 1f)
+            {
+                direction = Forward();
+            }
+
+            direction = direction.ToGround().normalized;
+
+            // The base of fire: the rifleman and automatic rifleman roles, never the leader.
+            float until = Time.time + LeaderCoverSeconds;
+            int held = 0;
+
+            for (int i = 0; i < squad.aiMembers.Count; i++)
+            {
+                var ai = squad.aiMembers[i];
+                if (!Usable(ai) || ai == leader)
+                {
+                    continue;
+                }
+
+                SquadRole role;
+                if (!Roles.TryGetValue(ai.actor.actorIndex, out role))
+                {
+                    role = DetectRole(ai.actor);
+                }
+
+                if (role != SquadRole.Rifleman && role != SquadRole.AutomaticRifleman)
+                {
+                    continue;
+                }
+
+                HoldAtCover(ai, direction, until);
+                held++;
+            }
+
+            // The player can be the rifleman: their kit chooses their role. The leader asks them
+            // rather than holding them - a mod does not take the player's movement away - and the
+            // order is worth giving even when there is no bot rifleman left to hold.
+            bool playerCovers = _playerRole == SquadRole.Rifleman ||
+                                _playerRole == SquadRole.AutomaticRifleman;
+
+            if (!playerCovers && held == 0)
+            {
+                return;
+            }
+
+            _lastLeaderCover = Time.time;
+            _drill = Drill.LeaderCover;
+            _drillSquad = squad;
+            _leaderCoverSerial++;
+            _drillUntil = until;
+            _drillStatus = "COVERING";
+
+            string name = !string.IsNullOrEmpty(player.name) ? player.name : "Rifleman";
+            string line = playerCovers ? LeaderCoverPlayer.Format(name) : LeaderCoverRifleman.Pick();
+
+            SayAsLeader(leader, "leadercover:" + _leaderCoverSerial, line);
+
+            if (CommandDiagnostic.Value)
+            {
+                MissionGunnerPlugin.Log.LogInfo(
+                    "lltb: the leader calls cover me - " + (playerCovers ? "the player" : held + " riflemen") +
+                    " hold for " + Mathf.RoundToInt(LeaderCoverSeconds) + "s: " + line);
             }
         }
 
@@ -667,8 +850,15 @@ namespace MissionGunner
 
             var squad = PlayerSquad();
             var player = LocalPlayer.actor;
-            if (squad == null || player == null || _rallyRoutine != null)
+            if (squad == null || player == null)
             {
+                NoDrill("no fire team");
+                return;
+            }
+
+            if (_rallyRoutine != null)
+            {
+                NoDrill("the team is still rallying after its spawn");
                 return;
             }
 
@@ -1246,6 +1436,22 @@ namespace MissionGunner
         {
             var fps = LocalPlayer.controller;
             return fps != null ? fps.playerSquad : null;
+        }
+
+        /// <summary>
+        /// A key that does nothing is indistinguishable from a broken key, so the reason a drill
+        /// could not start is written to the log even with diagnostics off. It is throttled, because
+        /// a player leaning on the key while dead would otherwise fill the file.
+        /// </summary>
+        private static void NoDrill(string why)
+        {
+            if (Time.time - _lastNoDrillLog < 5f)
+            {
+                return;
+            }
+
+            _lastNoDrillLog = Time.time;
+            MissionGunnerPlugin.Log.LogInfo("lltb: the drill did nothing - " + why);
         }
 
         private static bool Usable(AiActorController ai)

@@ -17,10 +17,11 @@ namespace MissionGunner
     ///   * <b>Drop.</b> One key puts the thing in your hands on the ground, with the ammunition it
     ///     has left in it, and frees the slot. Near a vehicle the key is left alone, because it is the
     ///     game's own use key and near a vehicle it means "get in".
-    ///   * <b>Pick up.</b> Aiming at a weapon on the ground and pressing the same key swaps it for what
-    ///     you are holding: the thing in your hands goes down with its own ammunition and the thing on
-    ///     the ground comes up with as much as the man who dropped it had left. It is a swap, not a
-    ///     third slot, and it works on gear and equipment as well as on weapons.
+    ///   * <b>Pick up.</b> Aiming at a weapon on the ground and pressing the same key puts it in the
+    ///     slot that weapon belongs in, and whatever was already in that slot goes down in its place
+    ///     with its own ammunition. A primary picked up while holding a pistol does not go into the
+    ///     pistol slot - it goes into the primary slot, which is the slot the game's own cycling and
+    ///     HUD read from. It works on gear and equipment as well as on weapons.
     ///   * <b>Bots leave their kit behind.</b> A bot that dies drops everything it was carrying, at
     ///     the spot it fell. That is where a battlefield's worth of usable weapons comes from, and it
     ///     is the reason the other two halves matter.
@@ -113,7 +114,7 @@ namespace MissionGunner
         // Reach and placement.
         private const float PickupRange = 3.2f;         // how far the crosshair can reach a weapon
         private const float DropDistance = 0.7f;        // in front of the player
-        private const float ItemHeight = 0.05f;
+        internal const float ItemHeight = 0.05f;
         private const float VehicleBlock = 9f;          // inside this of a vehicle the key is the vehicle's
 
         // The model is built only when the player is this close.
@@ -225,7 +226,7 @@ namespace MissionGunner
             forward.Normalize();
             Vector3 point = player.Position() + forward * DropDistance;
 
-            Spawn(entry, Ground(point), loaded, spare);
+            Spawn(entry, Ground(point, player), loaded, spare);
 
             player.DropWeapon(slot);
 
@@ -240,6 +241,51 @@ namespace MissionGunner
 
         // ------------------------------------------------------------------ pick up
 
+        /// <summary>
+        /// Which of the five slots a weapon belongs in, whatever the player is holding now.
+        ///
+        /// A pickup is not "replace what is in my hands". That model put a rifle in the pistol slot
+        /// whenever the player happened to be holding the pistol, left the primary slot empty and
+        /// unreachable (the game skips a slot with no weapon when the player cycles), and could not
+        /// put a weapon back into the slot a previous weapon had been dropped from. The slot a weapon
+        /// belongs in is a property of the weapon, and the game's own loadout screen agrees:
+        /// <c>WeaponSlot.Primary</c> is 0, <c>Secondary</c> is 1, large gear is 3, and a small piece
+        /// of gear takes gear slot 2 (or gear slot 4 when 2 is already taken).
+        /// </summary>
+        private static int NaturalSlot(Actor player, WeaponManager.WeaponEntry entry)
+        {
+            switch (entry.slot)
+            {
+                case WeaponManager.WeaponSlot.Primary:
+                    return 0;
+
+                case WeaponManager.WeaponSlot.Secondary:
+                    return 1;
+
+                case WeaponManager.WeaponSlot.LargeGear:
+                    return 3;
+
+                default:
+                    // Small gear: the first free of the two small-gear slots, or gear 2 as a swap.
+                    if (player.weapons.Length < 5)
+                    {
+                        return 2;
+                    }
+
+                    if (player.weapons[2] == null)
+                    {
+                        return 2;
+                    }
+
+                    if (player.weapons[4] == null)
+                    {
+                        return 4;
+                    }
+
+                    return 2;
+            }
+        }
+
         private static void PickUp(Actor player, InventoryItem item)
         {
             var entry = item.Entry;
@@ -248,35 +294,45 @@ namespace MissionGunner
                 return;
             }
 
-            int slot = Mathf.Clamp(player.activeWeaponSlot, 0, player.weapons.Length - 1);
-            var held = player.weapons[slot];
+            int slot = Mathf.Clamp(NaturalSlot(player, entry), 0, player.weapons.Length - 1);
 
-            // What is in the hands goes down with the ammunition it has left. Read before the swap:
+            // What was in that slot goes down with the ammunition it has left. Read before the swap:
             // EquipNewWeaponEntry destroys it.
-            WeaponManager.WeaponEntry dropped = null;
-            int droppedLoaded = 0;
-            int droppedSpare = 0;
+            var held = player.weapons[slot];
+            WeaponManager.WeaponEntry replaced = null;
+            int replacedLoaded = 0;
+            int replacedSpare = 0;
 
             if (held != null && held.weaponEntry != null)
             {
-                dropped = held.weaponEntry;
-                droppedLoaded = held.ammo;
-                droppedSpare = held.spareAmmo;
+                replaced = held.weaponEntry;
+                replacedLoaded = held.ammo;
+                replacedSpare = held.spareAmmo;
             }
 
-            var weapon = player.EquipNewWeaponEntry(entry, slot, true);
-
             Vector3 at = item.transform.position;
-            item.Consume();
+            int loaded = item.Loaded;
+            int spare = item.Spare;
 
+            // Equip before consuming the item. A prefab the game cannot spawn leaves the item on the
+            // ground rather than eating it.
+            var weapon = player.EquipNewWeaponEntry(entry, slot, true);
             if (weapon == null)
             {
-                if (dropped != null)
-                {
-                    Spawn(dropped, Ground(at), droppedLoaded, droppedSpare);
-                }
-
+                Log("could not equip " + NameOf(entry) + " into slot " + slot);
                 return;
+            }
+
+            item.Consume();
+
+            // EquipNewWeaponEntry unholsters the new weapon but does not move activeWeaponSlot, so
+            // the game's cycling, the HUD's active slot and the weapon in the hands disagree. That
+            // disagreement is the "switching is tricky, and the game refuses" bug. It is only synced
+            // when the weapon really is in the hands: in water or on a ladder the game refuses to
+            // unholster, and a slot index pointing at a holstered weapon would be just as wrong.
+            if (player.activeWeapon == weapon)
+            {
+                player.activeWeaponSlot = slot;
             }
 
             // The ammunition the weapon on the ground had, not a fresh loadout: a rifle off a corpse
@@ -284,16 +340,16 @@ namespace MissionGunner
             // every copy of the weapon in the match, so only the instance's own counters are set.
             if (weapon.configuration != null && weapon.configuration.ammo > 0)
             {
-                weapon.ammo = Mathf.Clamp(item.Loaded, 0, weapon.configuration.ammo);
-                weapon.spareAmmo = Mathf.Max(0, item.Spare);
+                weapon.ammo = Mathf.Clamp(loaded, 0, weapon.configuration.ammo);
+                weapon.spareAmmo = Mathf.Max(0, spare);
                 weapon.OnAmmoChanged();
             }
 
-            if (dropped != null)
+            if (replaced != null)
             {
                 // Slightly to the side, so the two are not lying in the same spot.
                 Vector3 aside = new Vector3(Random.value - 0.5f, 0f, Random.value - 0.5f).normalized * 0.5f;
-                Spawn(dropped, Ground(at + aside), droppedLoaded, droppedSpare);
+                Spawn(replaced, Ground(at + aside, player), replacedLoaded, replacedSpare);
             }
 
             Log("picked up " + NameOf(entry) + " into slot " + slot);
@@ -388,14 +444,14 @@ namespace MissionGunner
                 return;
             }
 
-            Vector3 at = Ground(actor.Position());
+            Vector3 at = Ground(actor.Position(), actor);
 
             for (int i = 0; i < drop.Weapons.Count; i++)
             {
                 float angle = i * 1.7f;
                 var offset = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * (0.4f + 0.12f * i);
                 var weapon = drop.Weapons[i];
-                Spawn(weapon.Entry, Ground(at + offset), weapon.Loaded, weapon.Spare);
+                Spawn(weapon.Entry, Ground(at + offset, actor), weapon.Loaded, weapon.Spare);
             }
         }
 
@@ -532,17 +588,55 @@ namespace MissionGunner
 
         // ------------------------------------------------------------------ small helpers
 
-        /// <summary>The ground under a point, or the point itself where there is none.</summary>
-        private static Vector3 Ground(Vector3 point)
+        /// <summary>
+        /// The ground under a point, or the actor's own feet where there is none.
+        ///
+        /// This used to be a single ray from 1.5 m above the point, and the first thing it hit was
+        /// often the actor standing there: a dead bot's own ragdoll is right at its <c>Position()</c>,
+        /// so the ray came back from the top of the corpse and its rifle was laid out at chest height.
+        /// Actors are now skipped entirely - a weapon rests on the ground, not on a body - and the ray
+        /// starts high enough to find that ground over uneven terrain.
+        /// </summary>
+        private static Vector3 Ground(Vector3 point, Actor ignore)
         {
-            RaycastHit hit;
-            if (Physics.Raycast(point + Vector3.up * 1.5f, Vector3.down, out hit, 4f, ~0,
-                    QueryTriggerInteraction.Ignore))
+            var hits = Physics.RaycastAll(point + Vector3.up * 3f, Vector3.down, 6f, ~0,
+                                          QueryTriggerInteraction.Ignore);
+
+            float best = float.MaxValue;
+            Vector3 ground = point;
+            bool found = false;
+
+            for (int i = 0; i < hits.Length; i++)
             {
-                return hit.point;
+                var hit = hits[i];
+                if (hit.collider == null || hit.distance >= best)
+                {
+                    continue;
+                }
+
+                if (ignore != null && hit.collider.transform.IsChildOf(ignore.transform))
+                {
+                    continue;
+                }
+
+                if (hit.collider.GetComponentInParent<Actor>() != null)
+                {
+                    continue;
+                }
+
+                best = hit.distance;
+                ground = hit.point;
+                found = true;
             }
 
-            return point;
+            if (found)
+            {
+                return ground;
+            }
+
+            // Nothing below within six metres: the actor's own feet are the best ground there is,
+            // which is far better than leaving the item hanging where the ray started.
+            return ignore != null ? new Vector3(point.x, ignore.Position().y, point.z) : point;
         }
 
         /// <summary>
@@ -812,6 +906,64 @@ namespace MissionGunner
 
             _built = true;
             _building = false;
+
+            // One last look at the ground. The spawn point was found before the model existed, and a
+            // drop beside a ledge or on a slope can still leave the item a little off; this puts the
+            // root on the ground no matter where it started.
+            Settle();
+        }
+
+        /// <summary>Puts the item's root on the ground beneath it. Only ever moves it down.</summary>
+        private void Settle()
+        {
+            var hits = Physics.RaycastAll(transform.position + Vector3.up * 0.3f, Vector3.down, 3f, ~0,
+                                          QueryTriggerInteraction.Ignore);
+
+            var own = GetComponentsInChildren<Collider>(true);
+
+            float best = float.MaxValue;
+            float ground = 0f;
+            bool found = false;
+
+            for (int i = 0; i < hits.Length; i++)
+            {
+                var hit = hits[i];
+                if (hit.collider == null || hit.distance >= best)
+                {
+                    continue;
+                }
+
+                bool mine = false;
+                for (int j = 0; j < own.Length; j++)
+                {
+                    if (own[j] == hit.collider)
+                    {
+                        mine = true;
+                        break;
+                    }
+                }
+
+                if (mine || hit.collider.GetComponentInParent<Actor>() != null ||
+                    hit.collider.GetComponentInParent<InventoryItem>() != null)
+                {
+                    continue;
+                }
+
+                best = hit.distance;
+                ground = hit.point.y;
+                found = true;
+            }
+
+            if (!found)
+            {
+                return;
+            }
+
+            float drop = transform.position.y - (ground + Inventory.ItemHeight);
+            if (drop > 0.001f && drop < 2.5f)
+            {
+                transform.position -= Vector3.up * drop;
+            }
         }
 
         private static bool HasRenderer(GameObject model)

@@ -506,6 +506,7 @@ it read as people rather than as a contact-reporting service. Three friendly rep
 | Report | Said when |
 | --- | --- |
 | **Man down** | a squadmate that was on its feet is not any more: `Man down, Mole is hit!` |
+| **Reloading** | a squadmate starts a reload: `Reloading!`, `Reloading, cover me!`. Once per bot every 20 s, so a long fight is not one man's magazine after another. |
 | **Winchester** | a squadmate's weapon has nothing loaded and nothing spare: `Winchester, no ammo!` |
 | **All present** | the fight goes quiet for 12 s after the squad was in one: `Squad's whole, all present!` |
 
@@ -546,6 +547,19 @@ recalls them the same way. The squad bar reads `COVERING 32s` while they are out
 When the player is a rifleman themselves there is no rifleman left among the bots - the remaining
 roles are the leader, the grenadier and the automatic rifleman - so the first follower takes the job
 instead. A key that does nothing because of a loadout choice would just read as broken.
+
+**The leader gives it too.** When the player is not the team leader, the AI leader calls its own base
+of fire to hold and covers its advance - once the squad is on an attack or move order and in contact:
+
+> **Stork:** Mole, stay here and cover me, I'm moving up!
+>
+> **Stork:** Rifleman, hold here and cover my move!
+
+The addressee is the player, by name, when the player picked a rifleman's or automatic rifleman's
+kit; otherwise it is the rifleman role among the bots, and those bot riflemen are actually held where
+they are for 25 s while the leader goes on with the specialists. The player is asked, not moved: a
+mod does not take the player's movement away. It happens at most once every 45 s, so it reads as a
+moment in a fight rather than a loop, and it never starts while the player's own drill is running.
 
 **Break contact** is the drill, not a retreat:
 
@@ -908,12 +922,9 @@ post-processing stack rather than anything laid over the top of it:
   smear is at its longest right after the blast and pulls in as the world comes back, over
   `Afterimage` seconds.
 - **Dark edges.** A vignette that fades with the concussion, on top of the burn-in.
-- **Shake.** The camera is knocked about, by `Camera shake` of the full amount (40% by default) - and
-  not at all with you strapped into a vehicle. A vehicle camera is mounted to the hull, so shaking it
-  does not read as being hit, it reads as the game coming apart; and a vehicle's own gun puts an
-  explosion into the ground every time it fires, so a player in a tank was being shaken by their own
-  minigun. Inside armour the blast is felt through the hull: the flash and the afterimage, not the
-  camera. `Camera shake` at 0 is no shake at all.
+- **No camera shake.** Being shot at and being blasted are things you see, not things that throw the
+  camera about. The camera is shaken by damage, by feature 15, and only when a hit actually lands on
+  you - a near miss does no damage, so it gets the vignette and the colour shift and none of the kick.
 - **What counts as close.** A blast's reach comes from its own size, not from one number for every
   explosion: the game's damage radius decides it, and `Concussion radius` is only a ceiling on that. A
   grenade reaches about 8 m, a rocket about 10 m, a shell about 12 m. Overpressure falls away faster
@@ -980,7 +991,6 @@ On the `AHEADS: Suppression` mutator's settings button, saved with the match set
 | `Chromatic aberration` | `0.85` | How far the colour channels come apart at full suppression. 0 turns it off. |
 | `Saturation shift` | `0.85` | How far a blast drains the colour, and a near miss lifts it. 0 turns both off. |
 | `Concussion strength` | `0.7` | How hard a blast right on top of you hits. 0 turns the concussion off. |
-| `Camera shake` | `0.4` | How much of that concussion moves the camera. 1 is the old full amount, 0 is none. Never applies while seated in a vehicle. |
 | `Afterimage (s)` | `4` | How long the flash and the burnt-in afterimage take to clear. 0.5 to 8. |
 
 Under `[Suppression]`:
@@ -1119,11 +1129,16 @@ Everything about what the player feels rather than what the game tells them. It 
 Vanilla kills you the way a scoreboard does: the view stays exactly where it was, the HUD canvas
 switches itself off, and a moment later you are somewhere else. There is no weight to it. With this
 feature the world closes in instead: the edges of the screen darken first, the clear centre shrinks
-until only what is straight ahead is left, and then that goes too. The closing takes about a second,
-fast at first and then steady, the black sits there for a moment, and then the view opens again. If
-you would rather not watch the death camera at all, `Stay black until you respawn` holds it until you
-are back in the world - Ravenfield waits at least six seconds before respawning the player, so that is
-a long black by design.
+until only what is straight ahead is left, and then that goes too. The fade is **exponential-out** -
+most of the change in the first third and then a settle - so the lights go out rather than a wipe
+crossing the screen. The black sits there for a moment, and then the view opens again on the same
+curve. If you would rather not watch the death camera at all, `Stay black until you respawn` holds it
+until you are back in the world - Ravenfield waits at least six seconds before respawning the player,
+so that is a long black by design.
+
+**One fade per death.** The fade used to restart every couple of seconds while the player was dead:
+it finished, the poll saw a still-dead player, and it began again. A death is now recorded once, and
+the only thing that can start a new fade is a new death.
 
 Two things make it work:
 
@@ -1179,10 +1194,12 @@ that makes it read as a blast:
 | Impact cloud | `Smoke (s)` | 7 dense puffs at the point of impact plus 16 of dust rolling out flat along the ground: what the blast hit, and the last thing to fade. An airburst gets none. |
 | Smoke | `Smoke (s)` | 16 puffs that rise, expand, drift on a wind of their own and cool from warm grey to pale grey. |
 
-On top of that, a blast close enough to hurt also whites out the screen for a frame, shakes the camera
-through the game's own `PlayerFpParent.ApplyScreenshake`, and lights the ground through its pooled
-muzzle-flash light. Not while the player is seated in a vehicle: a vehicle camera is mounted to the
-hull, and a vehicle's own gun puts an explosion into the ground every time it fires.
+On top of that, a blast close enough to hurt whites out the screen for a frame and lights the ground
+through its pooled muzzle-flash light. The camera is shaken only when the blast actually hits you:
+`Actor.Damage` is what drives it, on the `balanceDamage` the game applies to the people a blast
+reached. A shell that goes off behind a wall, or just outside its own reach, does not move the camera.
+Nor does one while you are seated in a vehicle: a vehicle camera is mounted to the hull, and a
+vehicle's own gun puts an explosion into the ground every time it fires.
 
 Two things about the drawing:
 
@@ -1208,7 +1225,7 @@ On the `AHEADS: FX` mutator's settings button:
 | `Enabled` | on | The feature's box on the mutator. |
 | `Explosion size` | `1` | Multiplies every drawn size. 0.4 to 2.5. |
 | `Smoke (s)` | `4.5` | How long a blast's smoke hangs. 0 turns the smoke off. |
-| `Camera shake` | `1` | How hard a nearby blast shakes the camera. 0 turns it off. |
+| `Camera shake` | `1` | How hard a blast that hits you rocks the camera. A blast you were not hit by never shakes it. 0 turns it off. |
 | `Screen flash up close` | on | Off keeps the white-out off the screen; the world effect is unchanged. |
 
 Under `[Explosion FX]` in the config:
@@ -1228,12 +1245,30 @@ things fix that:
 | Action | How | What happens |
 | --- | --- | --- |
 | **Drop** | the key (`F`), with nothing pickable under the crosshair | The weapon, gear or equipment in your hands goes on the ground in front of you, with the ammunition it has left, and the slot is freed. |
-| **Pick up** | the key (`F`), with a dropped item under the crosshair | The item comes up with the ammunition it went down with, and what was in your hands takes its place on the ground. It is a swap, not a third slot. |
+| **Pick up** | the key (`F`), with a dropped item under the crosshair | The item goes into the slot it belongs in - primary, secondary, or a gear slot - with the ammunition it went down with, and whatever was already in that slot takes its place on the ground. |
 | **Loot the dead** | nothing - it happens by itself | A bot that dies leaves everything it was carrying where it fell, spread over about a metre. |
 
 The prompt under the crosshair (`F   PICK UP   M1 CARBINE`) is the only thing this draws.
 
-Three rules keep the key from fighting the game:
+**A pickup is not "replace what is in my hands".** The slot a weapon belongs in is a property of the
+weapon, and the game's own cycling and HUD read from that slot. Picking a rifle up while holding the
+pistol used to put the rifle in the pistol slot, leave the primary slot empty, and leave the game
+unable to cycle to it - and a weapon dropped from the primary slot could never be replaced, because
+the game skips an empty slot when the player switches. Pickups now go to:
+
+| Weapon | Slot |
+| --- | --- |
+| Primary | 0 |
+| Secondary | 1 |
+| Large gear | 3 |
+| Small gear | 2, or 4 when 2 is taken |
+
+So a primary picked up while holding a pistol goes to the primary slot and the pistol stays where it
+is; picking up a primary when you already have one swaps that one, and the weapon you were holding is
+untouched. The weapon is also put in the hands, with the active slot index moved to match - the game
+unholsters a weapon without touching that index, which is what made switching misbehave.
+
+Two rules keep the key from fighting the game:
 
 - **Near a vehicle the key is not ours.** `F` is the game's own use key, and near a vehicle it means
   "get in". Inside 9 m of any vehicle the drop half does nothing, so someone running for the driver's
@@ -1241,15 +1276,18 @@ Three rules keep the key from fighting the game:
   on the ground is unambiguous.
 - **Seated, the key does nothing.** Strapped into a vehicle your hands are on the vehicle; the slots
   are not yours to change.
-- **A swap never creates a slot.** Picking something up while holding something drops the held one, so
-  five items is still five items.
 
 **What a dropped item is.** The game's own weapon prefab, stripped exactly the way the game's blueprint
 pickups strip it (`WeaponPickup`: `CullFpsObjects`, then keep the third-person transform), which throws
 away the animator, the first-person parts and every script on it. It is built on approach rather than
 at spawn: a squad's death can leave twenty-five items, and instantiating twenty-five weapon prefabs in
-one frame is a visible hitch for something the player cannot see yet. The item sits on the ground
-whatever its pivot is - the lowest point of everything it draws is put at ground level.
+one frame is a visible hitch for something the player cannot see yet.
+
+**It is on the ground, not in the air.** The drop point is found with a downward ray that skips every
+actor, because the first thing a ray from just above a dead bot hits is the bot itself - that is what
+used to lay its rifle out at chest height. The lowest point of the model is then put at the item's own
+ground level, and the item takes one last look at the ground once the model exists, so a drop beside a
+ledge still lands.
 
 **Ammunition is the item's, not a fresh loadout.** A rifle picked up off a corpse is exactly as loaded
 as the man who dropped it, down to the half magazine. The game's own blueprint pickups write to the
@@ -1797,3 +1835,22 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 - A dropped item's model is the game's weapon prefab stripped the way `WeaponPickup` strips it, and it
   is built when the player comes within 80 m rather than when it is dropped: a squad's death can leave
   twenty-five items, and twenty-five weapon prefabs in one frame is a hitch for something not on screen.
+
+- `Actor.EquipNewWeaponEntry` holsters, drops the old slot, spawns the new weapon and unholsters it -
+  but it never moves `activeWeaponSlot`. The game's cycling, the HUD's active slot and the weapon in
+  the hands are then three different answers, which is what made switching weapons refuse. Any pickup
+  that equips into a slot must set `activeWeaponSlot` to it.
+- A pickup belongs in the slot its weapon belongs in, not in the slot the player happens to be holding:
+  `WeaponSlot.Primary` is 0, `Secondary` 1, `LargeGear` 3, and small gear is 2 or 4. Putting a
+  primary into the pistol slot leaves the primary slot empty, and the game skips empty slots when the
+  player cycles - so the dropped weapon's slot becomes unreachable.
+- `Actor.Position()` is the actor's feet (it is `movementPosition`, or the ragdoll's position once
+  dead). A downward ray from just above a dead bot therefore hits the bot itself first, which is how
+  dropped weapons used to end up at chest height. Ground rays for dropped kit skip every actor.
+- A bullet's `DamageInfo` leaves `balanceDamage` at zero; an explosion sets it from its own
+  configuration (hundreds at the point, clamped to 20 through cover). That makes it the gate for camera
+  shake: a hit that cost the player their footing moves the camera, and a near miss - which does no
+  damage at all - stays a picture effect.
+- The death fade restarted because the death poll ran in every phase: the fade finished, the player was
+  still dead, and Idle saw a dead player and began again. A poll-driven effect needs to remember the
+  state it has already handled, not just the state it sees.

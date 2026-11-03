@@ -10,10 +10,13 @@ namespace MissionGunner
     /// Ravenfield kills you the way a scoreboard does: the view stays where it was, the HUD canvas
     /// switches itself off, and a moment later you are somewhere else. There is no weight to it. Here
     /// the world closes in instead - the edges of the screen darken first, the clear centre shrinks,
-    /// and the last thing to go is what is straight ahead. It is quick (about a second by default),
-    /// so it reads as the lights going out rather than as a loading screen, and it sits black for a
-    /// moment before opening again - or holds until the next spawn is taken up, if that is the death
-    /// the player wants.
+    /// and the last thing to go is what is straight ahead. The curve is exponential-out, so most of
+    /// the change happens in the first third and the rest settles: the lights going out rather than a
+    /// wipe. It is quick (about a second by default), and the black sits for a moment before opening
+    /// again - or holds until the next spawn is taken up, if that is the death the player wants.
+    ///
+    /// One death, one fade: the phase machine records that it has already faded a death, because a
+    /// still-dead player must not restart the blackout every time the opening finishes.
     ///
     /// The overlay is drawn by the player's own camera, not by IMGUI, and that is the point. OnGUI
     /// draws over every canvas the game has, which for a dead player is the one canvas that matters:
@@ -73,6 +76,11 @@ namespace MissionGunner
         // was lost - must not leave the screen black for the rest of the session.
         private const float MaxHoldSeconds = 12f;
 
+        // The fade is exponential-out: most of the change happens in the first third and the rest
+        // settles, which reads as lights going out rather than as a linear wipe. The constant is the
+        // steepness; 3 is quick enough to be a fade and slow enough to see.
+        private const float Curve = 3f;
+
         // The vignette is rebuilt each frame of a fade from this grid and stretched to the window, so
         // the ring's radius can move without a shader. 72 is enough for a smooth edge once bilinear
         // filtering stretches it over a screen.
@@ -90,6 +98,12 @@ namespace MissionGunner
         private static Phase _phase;
         private static float _phaseStart;
 
+        // A death is faded once. The fade opens on a still-dead player (that is the death camera),
+        // and without this flag the poll below saw "dead" again the frame it finished and started
+        // the whole blackout over - the screen re-closing every few seconds.
+        private static bool _deathSeen;
+        private static bool _openedAlive;
+
         private static Texture2D _texture;
         private static Color32[] _pixels;
         private static float _textureAt = -1f;
@@ -103,6 +117,8 @@ namespace MissionGunner
         {
             _phase = Phase.Idle;
             _phaseStart = 0f;
+            _deathSeen = false;
+            _openedAlive = false;
         }
 
         /// <summary>Watches the player's death and runs the fade. Called from <see cref="HudRunner"/>'s Update.</summary>
@@ -122,7 +138,8 @@ namespace MissionGunner
             switch (_phase)
             {
                 case Phase.Idle:
-                    if (dead)
+                    // One fade per death, not one per frame spent dead.
+                    if (dead && !_deathSeen)
                     {
                         Begin(Phase.Closing, now);
                     }
@@ -144,25 +161,43 @@ namespace MissionGunner
                     break;
 
                 case Phase.Held:
-                    if (alive || now - _phaseStart >= (StayBlack ? MaxHoldSeconds : HoldSeconds))
+                    if (alive)
                     {
+                        Begin(Phase.Opening, now);
+                    }
+                    else if (now - _phaseStart >= (StayBlack ? MaxHoldSeconds : HoldSeconds))
+                    {
+                        // Open on a still-dead player: that is the death camera coming back, not a
+                        // new fade. Phase.Opening is the only phase that may do this.
                         Begin(Phase.Opening, now);
                     }
 
                     break;
 
                 case Phase.Opening:
-                    if (dead)
+                    if (alive)
                     {
-                        Begin(Phase.Closing, now);
+                        _openedAlive = true;
                     }
-                    else if (now - _phaseStart >= RevealSeconds)
+                    else if (_openedAlive)
                     {
-                        Reset();
+                        // Respawned and killed again inside the reveal: a new death, a new fade.
+                        _openedAlive = false;
+                        Begin(Phase.Closing, now);
+                        break;
+                    }
+
+                    if (now - _phaseStart >= RevealSeconds)
+                    {
+                        _openedAlive = false;
+                        _phase = Phase.Idle;
+                        _phaseStart = 0f;
                     }
 
                     break;
             }
+
+            _deathSeen = dead;
         }
 
         private static void Begin(Phase phase, float now)
@@ -174,22 +209,32 @@ namespace MissionGunner
         /// <summary>How black the screen is now, 0 clear to 1 fully black.</summary>
         private static float Coverage()
         {
-            float now = Time.time;
-
             switch (_phase)
             {
                 case Phase.Closing:
-                    return Mathf.Clamp01((now - _phaseStart) / Mathf.Max(0.05f, BlackoutSeconds));
+                    return Out((Time.time - _phaseStart) / Mathf.Max(0.05f, BlackoutSeconds));
 
                 case Phase.Held:
                     return 1f;
 
                 case Phase.Opening:
-                    return 1f - Mathf.Clamp01((now - _phaseStart) / RevealSeconds);
+                    // The mirror of the close: the black lifts fast and then settles, so the world
+                    // is already there before the player can move rather than easing in behind them.
+                    return 1f - Out((Time.time - _phaseStart) / RevealSeconds);
 
                 default:
                     return 0f;
             }
+        }
+
+        /// <summary>
+        /// Exponential ease-out over 0..1: most of the change in the first third, then a settle.
+        /// Normalised so it reaches exactly 1 at x = 1 instead of leaving a step at the end.
+        /// </summary>
+        private static float Out(float x)
+        {
+            x = Mathf.Clamp01(x);
+            return (1f - Mathf.Exp(-Curve * x)) / (1f - Mathf.Exp(-Curve));
         }
 
         /// <summary>
@@ -230,9 +275,8 @@ namespace MissionGunner
                 return;
             }
 
-            // Fast to start and then steady: the light going out, not a dissolve.
-            float eased = 1f - Mathf.Pow(1f - p, 2f);
-            material.mainTexture = Vignette(eased);
+            // The fade curve above is already eased, so the texture gets the coverage as it is.
+            material.mainTexture = Vignette(p);
 
             // A quad just past the near plane, sized to the frustum. Everything the camera draws is
             // behind it, and every canvas the game draws is in front of it - which is the whole

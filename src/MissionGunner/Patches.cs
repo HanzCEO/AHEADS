@@ -531,13 +531,15 @@ namespace MissionGunner
         }
 
         // Actor.Damage: an AI squadmate that is hit reports the shooter. This is what gives a
-        // "taking fire" callout a real range when the shooter is known.
+        // "taking fire" callout a real range when the shooter is known. The player's own hits are
+        // also the only thing that shakes the camera.
         [HarmonyPatch(typeof(Actor), "Damage")]
         private static class ActorDamagePatch
         {
             private static void Postfix(Actor __instance, DamageInfo info)
             {
                 Lltb.OnActorDamaged(__instance, info);
+                Fx.OnPlayerDamaged(__instance, info);
             }
         }
 

@@ -69,17 +69,20 @@ namespace MissionGunner
             "Walking the patrol route, stay sharp",
             "Patrol route, watch the flanks");
 
+        // Two callsigns in every line, speaker first and the squad being helped second. "We're
+        // flanking your left" on its own does not say who is talking or who "your" is, and on a net
+        // with four squads on it that is a call nobody can act on.
         private static readonly PhraseSet FlankIncoming = new PhraseSet(
-            "{0} here, flanking your contact from the {1}!",
-            "{0}, we're coming round your {1}!",
-            "{0}, flanking your contact, coming from the {1}!",
-            "{0} on your {1}, pushing the flank!");
+            "{0}, {1}: we're flanking your {2}!",
+            "{0} to {1}: we're flanking your {2}!",
+            "{0}, {1}, we're flanking your {2}, coming in!",
+            "{1}, {0}: we're flanking your {2}!");
 
         private static readonly PhraseSet FlankAway = new PhraseSet(
-            "{0} is pinned, enemy bearing {1}. We flank {2}, on me!",
-            "{0} needs help, enemy bearing {1}. Round the {2}, on me!",
-            "{0} is pinned at bearing {1}. We take them from the {2}, move!",
-            "{0} is in trouble, enemy bearing {1}. We go round the {2}, on me!");
+            "{0}, {1}: we're flanking your {2}, on me!",
+            "{0} to {1}: we're flanking your {2}, on me!",
+            "{1}, {0}: we're flanking your {2}, moving on it!",
+            "{0}, {1}, we're flanking your {2}, follow me!");
 
         /// <summary>Polled from <see cref="HudRunner.Update"/>; callouts and chat expiry live here.</summary>
         internal static void Tick()
@@ -456,7 +459,8 @@ namespace MissionGunner
             }
 
             string side = fromLeft ? "left" : "right";
-            int bearing = Mathf.RoundToInt(Compass.BearingOf(LocalPlayer.actor.Position(), enemy)) % 360;
+            string helperName = Callsigns.Of(helper);
+            string pinnedName = Callsigns.Of(pinned);
 
             if (pinned == fps.playerSquad)
             {
@@ -467,7 +471,7 @@ namespace MissionGunner
                 }
 
                 // Another squad's leader on the radio, in their own team colour.
-                PushChat(other.actor, FlankIncoming.Format(Callsigns.Of(helper), side), CalmVoice);
+                PushChat(other.actor, FlankIncoming.Format(helperName, pinnedName, side), CalmVoice);
                 return;
             }
 
@@ -475,7 +479,7 @@ namespace MissionGunner
             if (leader != null)
             {
                 SayAsLeader(leader, "flank:" + pinned.number,
-                            FlankAway.Format(Callsigns.Of(pinned), bearing, side));
+                            FlankAway.Format(helperName, pinnedName, side));
             }
         }
 

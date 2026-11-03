@@ -50,7 +50,7 @@ namespace MissionGunner
     /// full-detail radius, the vegetation and tree cut-offs, the terrain-tree LOD knobs and the
     /// diagnostics switch. Ear Pro carries its own settings (<see cref="EarPro"/>), and so does
     /// Suppression (<see cref="Suppression"/>): the vignette, the chromatic aberration and saturation
-    /// shift of the picture, the concussion, how long it lasts and how hard it moves the camera. The
+    /// shift of the picture, the concussion and how long it lasts. The
     /// Inventory System carries two, the one key and how long dropped kit stays: the key is a
     /// dropdown because the game's mutator panels have no key field.
     /// The Harp Visor carries two (<see cref="Visor"/>): marker size and spotting range. Bot
@@ -603,8 +603,7 @@ namespace MissionGunner
                     ranges.Add(Slider(Suppression.AberrationId, "Chromatic aberration", order + 1, Suppression.DefaultAberration, 0f, 1f, false));
                     ranges.Add(Slider(Suppression.SaturationId, "Saturation shift", order + 2, Suppression.DefaultSaturation, 0f, 1f, false));
                     ranges.Add(Slider(Suppression.ConcussionId, "Concussion strength", order + 3, Suppression.DefaultConcussion, 0f, 1f, false));
-                    ranges.Add(Slider(Suppression.ShakeId, "Camera shake", order + 4, Suppression.DefaultShake, 0f, 1f, false));
-                    ranges.Add(Slider(Suppression.ConcussionSecondsId, "Afterimage (s)", order + 5, Suppression.DefaultConcussionSeconds, 0.5f, 8f, false));
+                    ranges.Add(Slider(Suppression.ConcussionSecondsId, "Afterimage (s)", order + 4, Suppression.DefaultConcussionSeconds, 0.5f, 8f, false));
                     break;
 
                 // Movement doctrine is part of Bot Navigation: BotDirector resolves the navigation

@@ -14,6 +14,8 @@ namespace MissionGunner
     ///     senior man still standing. A dead bot drops out of the squad's own member list, so a
     ///     casualty is detected as a member that has gone since the last pass, and its name is kept
     ///     for exactly that purpose.
+    ///   * <b>Reloading.</b> A squadmate that starts a reload says so, which is what a fire team is
+    ///     for: the man next to him knows there is a gap in the fire coming from that side.
     ///   * <b>Winchester.</b> A squadmate whose weapon has no rounds left and no spare says so, once,
     ///     and then not again for a while. It is the one piece of friendly status the game already
     ///     knows and never uses.
@@ -30,6 +32,7 @@ namespace MissionGunner
         private const float StatusShelfLife = 5f;    // a friendly line older than this is not worth saying
         private const float AllPresentQuiet = 12f;   // this long without contact, and the squad is whole
         private const float DryCooldown = 90f;       // one "dry" per bot per this long
+        private const float ReloadCooldown = 20f;    // one "reloading" per bot per this long
 
         private sealed class StatusLine
         {
@@ -43,6 +46,8 @@ namespace MissionGunner
         private static readonly Dictionary<int, string> SquadNames = new Dictionary<int, string>();
         private static readonly HashSet<int> AliveNow = new HashSet<int>();
         private static readonly Dictionary<int, float> LastDry = new Dictionary<int, float>();
+        private static readonly Dictionary<int, bool> WasReloading = new Dictionary<int, bool>();
+        private static readonly Dictionary<int, float> LastReloading = new Dictionary<int, float>();
         private static readonly List<int> ScratchIndices = new List<int>();
 
         private static float _lastStatus;
@@ -65,6 +70,12 @@ namespace MissionGunner
             "I'm dry!",
             "Winchester, no ammo!",
             "I'm out! No rounds left!");
+
+        private static readonly PhraseSet ReloadingLine = new PhraseSet(
+            "Reloading!",
+            "Reloading, cover me!",
+            "Changing mags!",
+            "Reloading, back up!");
 
         /// <summary>Polled with the rest of the radio, from <see cref="Tick"/>.</summary>
         private static void TickStatus()
@@ -116,6 +127,26 @@ namespace MissionGunner
                     {
                         LastDry[index] = now;
                         Enqueue(ai, DryLine.Pick(), true);
+                    }
+                }
+
+                // Reloading: the start of a reload, not every frame of one. The weapon's own
+                // `reloading` flag is the only signal the game gives, so the edge is tracked here.
+                if (weapon != null)
+                {
+                    bool reloading = weapon.reloading;
+                    bool was;
+                    WasReloading.TryGetValue(index, out was);
+                    WasReloading[index] = reloading;
+
+                    if (reloading && !was)
+                    {
+                        float last;
+                        if (!LastReloading.TryGetValue(index, out last) || now - last >= ReloadCooldown)
+                        {
+                            LastReloading[index] = now;
+                            Enqueue(ai, ReloadingLine.Pick(), true);
+                        }
                     }
                 }
             }
@@ -268,6 +299,8 @@ namespace MissionGunner
             SquadNames.Clear();
             AliveNow.Clear();
             LastDry.Clear();
+            WasReloading.Clear();
+            LastReloading.Clear();
             ScratchIndices.Clear();
             _lastStatus = 0f;
             _quietSince = 0f;

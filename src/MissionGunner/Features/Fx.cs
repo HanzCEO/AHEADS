@@ -29,9 +29,10 @@ namespace MissionGunner
     ///     skirt of dust rolling out flat along the ground. It is what makes a blast read as having
     ///     hit something rather than as a ball of fire appearing beside it, and it is the last thing
     ///     to fade. An airburst gets none of it.
-    ///   * Flash, shake, light. A close blast whites out the screen for a frame, shakes the camera
-    ///     through <see cref="PlayerFpParent"/>, and lights the ground through the game's own muzzle
-    ///     flash light, so the scene is lit by the explosion instead of only decorated by it.
+    ///   * Flash, shake, light. A close blast whites out the screen for a frame, and lights the ground
+    ///     through the game's own muzzle flash light, so the scene is lit by the explosion instead of
+    ///     only decorated by it. The camera is shaken only when the blast actually hits the player:
+    ///     see <see cref="OnPlayerDamaged"/>.
     ///
     /// None of it uses a shader of its own. A mod cannot ship a shader asset, and a Unity build
     /// cannot compile one at run time, so the effects are geometry: quads in one mesh, drawn through
@@ -79,7 +80,10 @@ namespace MissionGunner
             get { return Mutators.Range(Mutators.Feature.Explosions, SmokeSecondsId, DefaultSmokeSeconds); }
         }
 
-        /// <summary>How hard a nearby blast shakes the camera. 0 turns the shake off.</summary>
+        /// <summary>
+        /// How hard a blast that actually hits the player rocks the camera. 0 turns the shake off.
+        /// A blast the player was not hit by does not shake the camera at all.
+        /// </summary>
         internal static float Shake
         {
             get { return Mutators.Range(Mutators.Feature.Explosions, ShakeId, DefaultShake); }
@@ -372,7 +376,6 @@ namespace MissionGunner
             }
 
             Light(blast, distance);
-            ShakeOnce(blast, distance);
             FlashOnce(blast, distance);
         }
 
@@ -421,20 +424,35 @@ namespace MissionGunner
             }
         }
 
-        private static void ShakeOnce(Blast blast, float distance)
+        /// <summary>
+        /// A hit that actually moved the player rocks the camera. Nothing else does.
+        ///
+        /// This used to be driven by distance from the blast, which is not the same thing: a shell
+        /// that went off behind a wall, or at the far edge of its own reach, still threw the camera
+        /// about. The game's own damage is the signal. <c>DamageInfo.balanceDamage</c> is the part of
+        /// a hit that costs the player their footing, and the game applies it only to the people a
+        /// blast actually reached; small arms leave it at zero, so a bullet hit - which already has
+        /// its own red flash - does not shake the camera, and neither does a suppression near miss.
+        ///
+        /// Inside a vehicle the camera is mounted to the hull, not carried in the head: there the hit
+        /// is felt through the armour, not in the camera, and a vehicle's own gun puts an explosion
+        /// into the ground on every shot.
+        /// </summary>
+        internal static void OnPlayerDamaged(Actor actor, DamageInfo info)
         {
-            float strength = Shake;
-            if (strength <= 0.001f || distance > FlashNear * 2f)
+            if (!On || actor == null || actor != LocalPlayer.actor)
             {
                 return;
             }
 
-            // A vehicle camera is mounted to the hull, not carried in the player's head. Inside
-            // armour the blast is felt through the vehicle, and a vehicle's own gun puts an
-            // explosion into the ground at the player's own feet every time it fires - shaking the
-            // camera for that reads as the game coming apart.
-            var player = LocalPlayer.actor;
-            if (player != null && player.IsSeated())
+            float strength = Shake;
+            float balance = Mathf.Max(0f, info.balanceDamage);
+            if (strength <= 0.001f || balance <= 0.01f)
+            {
+                return;
+            }
+
+            if (actor.dead || actor.IsSeated())
             {
                 return;
             }
@@ -445,20 +463,13 @@ namespace MissionGunner
                 return;
             }
 
-            // Falls off with distance and grows with the blast: a grenade at your feet is a shove, a
-            // tank shell across the street is a rumble. ApplyScreenshake clamps both values itself
-            // (50 and 15) and each iteration is 0.17 s, so the numbers are kept inside that range
-            // rather than passed over the top and cut back down to a two-and-a-half-second wobble.
-            // The magnitude is about half what it used to be: the old numbers threw the camera
-            // across a street for a blast at the far edge of its own reach.
-            float near = 1f - Mathf.Clamp01(distance / (FlashNear * 2f));
-            float magnitude = Mathf.Clamp((12f + 50f * blast.Power) * near * near * strength, 0f, 50f);
-            if (magnitude < 3f)
-            {
-                return;
-            }
+            // balanceDamage is hundreds at the point of a blast and clamped to 20 when it only leaks
+            // through cover; 150 is the scale of a direct hit. ApplyScreenshake clamps 50 and 15
+            // itself, and one iteration is 0.17 s.
+            float power = Mathf.Clamp01(balance / 150f);
+            float magnitude = Mathf.Clamp((3f + 27f * power) * strength, 0f, 50f);
+            int iterations = Mathf.Clamp(1 + Mathf.RoundToInt(3f * power * strength), 1, 6);
 
-            int iterations = Mathf.RoundToInt(Mathf.Lerp(3f, 8f, near));
             try
             {
                 parent.ApplyScreenshake(magnitude, iterations);
