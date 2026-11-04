@@ -212,17 +212,19 @@ namespace MissionGunner
             "We're clear, {0} missing! On me!",
             "Contact broken, {0} unaccounted for!");
 
-        // The AI leader's cover order. "Rifleman" is the role, not a name: it is the base of fire
-        // being told to stay, and the name is already carried by whoever says the line.
-        private static readonly PhraseSet LeaderCoverRifleman = new PhraseSet(
-            "Rifleman, stay here and cover me, I'm advancing!",
-            "Rifleman, hold here and cover my move!",
-            "Rifleman, set here and cover me, I'm moving!");
+        // The AI leader's cover order. The base of fire is addressed by role - "Rifleman" - and never
+        // by name: a squad leader tells his riflemen to hold, and whoever is saying the line already
+        // has their own name on it. Singular when the player is the only one holding, plural when
+        // there is a bot rifleman holding with them.
+        private static readonly PhraseSet LeaderCoverRiflemen = new PhraseSet(
+            "Riflemen, hold! Cover me, I'm pushing forward!",
+            "Riflemen, hold here and cover my move, I'm pushing up!",
+            "Riflemen, set here! Cover me, I'm pushing forward!");
 
-        private static readonly PhraseSet LeaderCoverPlayer = new PhraseSet(
-            "{0}, stay here and cover me, I'm moving up!",
-            "{0}, hold here and cover my move!",
-            "{0}, cover me, I'm going forward!");
+        private static readonly PhraseSet LeaderCoverRifleman = new PhraseSet(
+            "Rifleman, hold! Cover me, I'm pushing forward!",
+            "Rifleman, hold here and cover my move!",
+            "Rifleman, set here and cover me, I'm pushing up!");
 
         private static void ResetCommands()
         {
@@ -494,9 +496,9 @@ namespace MissionGunner
         ///
         /// A fire team leader advancing into contact leaves its base of fire where it is and takes
         /// the rest forward. Until now that only happened if the player pressed the key, so an
-        /// AI-led squad walked its riflemen into the open with everyone else. Here the leader names
-        /// the base of fire - the player by name when the player picked a rifleman's kit, the
-        /// rifleman role otherwise - holds it, and goes on with the specialists.
+        /// AI-led squad walked its riflemen into the open with everyone else. Here the leader tells
+        /// its riflemen to hold - by role, never by name, because a squad leader addresses the base
+        /// of fire and not the individual in it - and goes on with the specialists.
         ///
         /// It is deliberately rare: one advance order in contact, at most once every
         /// <see cref="LeaderCoverCooldown"/> seconds. A squad that shouts this every few seconds is
@@ -564,7 +566,8 @@ namespace MissionGunner
                 goal = leader.actor.Position() + direction * (LeaderBoundMetres * 2f);
             }
 
-            // The base of fire: the rifleman and automatic rifleman roles, never the leader.
+            // The base of fire: the rifleman and automatic rifleman roles, never the leader. The
+            // grenadier and the assaulters are the manoeuvre element and go with the leader.
             float until = Time.time + LeaderCoverSeconds;
             int held = 0;
 
@@ -602,7 +605,9 @@ namespace MissionGunner
             bool playerCovers = _playerRole == SquadRole.Rifleman ||
                                 _playerRole == SquadRole.AutomaticRifleman;
 
-            if (!playerCovers && held == 0)
+            int holding = held + (playerCovers ? 1 : 0);
+
+            if (holding == 0)
             {
                 return;
             }
@@ -625,16 +630,15 @@ namespace MissionGunner
             _drillUntil = until;
             _drillStatus = "COVERING";
 
-            string name = !string.IsNullOrEmpty(player.name) ? player.name : "Rifleman";
-            string line = playerCovers ? LeaderCoverPlayer.Format(name) : LeaderCoverRifleman.Pick();
+            string line = holding > 1 ? LeaderCoverRiflemen.Pick() : LeaderCoverRifleman.Pick();
 
             SayAsLeader(leader, "leadercover:" + _leaderCoverSerial, line);
 
             // Always logged, like the player's own drill: a callout that does not match what the
             // squad then does has to be traceable in the log.
             MissionGunnerPlugin.Log.LogInfo(
-                "lltb: the leader calls cover me - " + (playerCovers ? "the player" : held + " riflemen") +
-                " hold, " + LeaderMovers.Count + " advance to within " +
+                "lltb: the leader calls cover me - " + holding + " holding, " + LeaderMovers.Count +
+                " advance to within " +
                 Mathf.RoundToInt((goal - leader.actor.Position()).ToGround().magnitude) + "m: " + line);
         }
 
@@ -875,9 +879,9 @@ namespace MissionGunner
         /// The squadmates who make up the base of fire: the rifleman and automatic rifleman roles.
         /// The leader is never one of them - it moves with the player.
         ///
-        /// When the player is a rifleman himself the bots are left with the other three roles, so
-        /// there may be no rifleman among them at all; the first follower takes the job instead,
-        /// because a drill that does nothing reads as a broken key.
+        /// When the player is a rifleman himself the bots are left with the other roles, so there may
+        /// be no rifleman among them at all; the first follower takes the job instead, because a
+        /// drill that does nothing reads as a broken key.
         /// </summary>
         private static void FillHolders(Squad squad, List<AiActorController> into)
         {

@@ -69,6 +69,7 @@ namespace MissionGunner
             TeamLeader,
             Grenadier,
             AutomaticRifleman,
+            Assault,
             Rifleman
         }
 

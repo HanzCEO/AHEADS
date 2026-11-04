@@ -6,6 +6,9 @@ namespace MissionGunner
 {
     internal static partial class Lltb
     {
+        /// <summary>How many actors a single fire team is: the size at which a squad is still one team.</summary>
+        private const int FireTeamSize = 4;
+
         /// <summary>
         /// The AI roles for a squad of <paramref name="count"/> bots alongside a player holding
         /// <paramref name="playerRole"/>.
@@ -13,14 +16,19 @@ namespace MissionGunner
         /// One leader per squad, never one per four men. Above four the team is a squad of two fire
         /// teams, and the old rule - cycle the four roles - gave a seven-man team a second Team
         /// Leader: a second man with a leader's kit, a leader's weapon and nobody to lead. The kit
-        /// is now laid out the way a squad is: a leader, then grenadier, automatic rifleman and
-        /// rifleman round again. The player fills one of those slots, so it is taken out of the
-        /// list, and the squad always ends up with exactly one leader whether that is the player or
-        /// a bot.
+        /// is now laid out the way a squad is: a leader, then the fire teams. A team of four or fewer
+        /// is leader, grenadier, automatic rifleman, rifleman. A bigger one adds the assaulter: the
+        /// man who goes forward with the leader instead of holding the line with the riflemen, which
+        /// is the role a squad of two fire teams has and a single fire team does not.
+        ///
+        /// The player fills one of those slots, so it is taken out of the list, and the squad always
+        /// ends up with exactly one leader whether that is the player or a bot.
         /// </summary>
         private static List<SquadRole> RoleSetFor(SquadRole playerRole, int count)
         {
-            var team = new[] { SquadRole.Grenadier, SquadRole.AutomaticRifleman, SquadRole.Rifleman };
+            var team = count + 1 > FireTeamSize
+                ? new[] { SquadRole.Grenadier, SquadRole.AutomaticRifleman, SquadRole.Assault, SquadRole.Rifleman }
+                : new[] { SquadRole.Grenadier, SquadRole.AutomaticRifleman, SquadRole.Rifleman };
 
             var slots = new List<SquadRole> { SquadRole.TeamLeader };
             for (int i = 0; slots.Count < count + 1; i++)
@@ -37,6 +45,11 @@ namespace MissionGunner
             return slots;
         }
 
+        /// <summary>
+        /// The role an actor's kit says it is. <see cref="SquadRole.Assault"/> is never detected: an
+        /// assaulter carries the same rifle a rifleman does, and the difference is what the squad
+        /// does with him, so it is assigned by <see cref="RoleSetFor"/> and not read off a loadout.
+        /// </summary>
         private static SquadRole DetectRole(Actor actor)
         {
             if (actor == null || actor.weapons == null)
@@ -356,6 +369,7 @@ namespace MissionGunner
                     if (isLauncher) score -= 120;
                     break;
 
+                case SquadRole.Assault:
                 case SquadRole.Rifleman:
                     if (HasTag(entry, "ASSAULT")) score += 60;
                     if (entry.mainRole == Weapon.WeaponRole.AutoRifle ||

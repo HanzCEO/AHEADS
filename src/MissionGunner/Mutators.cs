@@ -593,9 +593,10 @@ namespace MissionGunner
                 case Feature.EarPro:
                     ranges.Add(Slider(EarPro.GainId, "Hear-through gain (dB)", order, EarPro.DefaultGain, 0f, 18f, true));
                     ranges.Add(Slider(EarPro.LimitId, "Output limit (dB below full)", order + 1, EarPro.DefaultLimit, -40f, 0f, true));
-                    ranges.Add(Slider(EarPro.RecoveryId, "Recovery after a shot (ms)", order + 2, EarPro.DefaultRecovery, 20f, 1000f, true));
-                    ranges.Add(Slider(EarPro.DeafId, "Deafness after a blast (s)", order + 3, EarPro.DefaultDeafSeconds, 0f, 5f, false));
-                    bools.Add(Checkbox(EarPro.RadioId, "Squad radio in the ear", order + 4, EarPro.DefaultRadioInEar));
+                    ranges.Add(Slider(EarPro.CancelId, "Noise cancelling (dB)", order + 2, EarPro.DefaultCancel, 0f, 30f, true));
+                    ranges.Add(Slider(EarPro.RecoveryId, "Recovery after a shot (ms)", order + 3, EarPro.DefaultRecovery, 20f, 1000f, true));
+                    ranges.Add(Slider(EarPro.DeafId, "Deafness after a blast (s)", order + 4, EarPro.DefaultDeafSeconds, 0f, 5f, false));
+                    bools.Add(Checkbox(EarPro.RadioId, "Squad radio in the ear", order + 5, EarPro.DefaultRadioInEar));
                     break;
 
                 case Feature.Suppression:

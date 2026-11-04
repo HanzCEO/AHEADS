@@ -333,8 +333,7 @@ it needs no prefab, canvas or camera reference and works on maps that replace th
 ## Feature 7 - Long Live The Brotherhood
 
 The player no longer drops in alone. Their spawn is held until enough friendly bots exist to fill a
-four-man fire team; then the player spawns with those bots, and the squad is given four roles:
-
+fire team; then the player spawns with those bots, and the squad is given four roles:
 | Role | How the player selects it |
 | --- | --- |
 | **Team Leader** | Put the Squad Leader Kit in a gear slot. |
@@ -351,6 +350,19 @@ and becomes a squad of two: the slots are laid out the way a squad is organised 
 grenadier, automatic rifleman and rifleman round again - and the player takes one of those slots. A
 seven-man team is therefore a leader plus two fire teams of three, not a leader and a second Team
 Leader with a leader's kit and nobody to lead.
+
+### The assault role
+
+A fire team of four or fewer has no assaulter in it: everybody is either the base of fire or the
+leader. Above four, the squad adds an **Assault** role, and the slot list becomes leader, grenadier,
+automatic rifleman, **assault**, rifleman. An assaulter carries the same rifle a rifleman does - the
+difference is what the squad does with him, not what he holds - so it is never detected from a loadout
+and only ever assigned by the squad.
+
+It matters in the drills. When the leader pushes forward under "cover me", the base of fire is the
+riflemen and the automatic rifleman; the grenadier and the assaulters are the manoeuvre element and go
+with the leader. A four-man team has one element and no assaulter, which is what a single fire team
+is. A larger one has somebody whose job is to move with the leader instead of holding the line.
 
 A squadmate's own weapon is left alone when it already does the job its role asks for, which is
 almost always: the game's own loadout for the bot is the faction's and the era's. Only a bot whose
@@ -551,15 +563,17 @@ instead. A key that does nothing because of a loadout choice would just read as 
 **The leader gives it too.** When the player is not the team leader, the AI leader calls its own base
 of fire to hold and covers its advance - once the squad is on an attack or move order and in contact:
 
-> **Stork:** Mole, stay here and cover me, I'm moving up!
->
-> **Stork:** Rifleman, hold here and cover my move!
+> **Stork:** Riflemen, hold! Cover me, I'm pushing forward!
 
-The addressee is the player, by name, when the player picked a rifleman's or automatic rifleman's
-kit; otherwise it is the rifleman role among the bots, and those bot riflemen are actually held where
-they are for 25 s while the leader goes on with the specialists. The player is asked, not moved: a
-mod does not take the player's movement away. It happens at most once every 45 s, so it reads as a
-moment in a fight rather than a loop, and it never starts while the player's own drill is running.
+The base of fire is addressed by role, never by name. A squad leader tells his riflemen to hold; he
+does not single out the man next to him, and the player is a rifleman like any other when they picked
+a rifleman's kit. `Riflemen` is plural when more than one is holding and `Rifleman` when the player is
+the only one - so the line matches how many people it is actually being said to.
+
+Those bot riflemen are actually held where they are for 25 s while the leader goes on with the
+specialists. The player is asked, not moved: a mod does not take the player's movement away. It
+happens at most once every 45 s, so it reads as a moment in a fight rather than a loop, and it never
+starts while the player's own drill is running.
 
 **The leader actually goes.** Saying "I'm moving up" and then standing still is worse than never
 saying it - the player is holding a line for a move that is not happening, which is exactly what this
@@ -796,6 +810,15 @@ In game:
 - **Hear-through.** Everything outside is heard through the earpieces: 150 Hz - 7 kHz, the
   bandwidth of earpiece microphones and speakers, so explosions lose their lowest rumble. Both ears
   share one gain, so a sound keeps its direction.
+- **Noise cancelling.** Whatever has been sitting at the same level for about a second is background
+  - a river, wind, an engine, a crowd - and is pushed down by `Noise cancelling` (18 dB). The
+  canceller measures a slow envelope of the mix and compares the instant level against it: at the
+  background level, it is background and goes down; above it, it is something happening and comes
+  through. A quiet background is left alone entirely (there is nothing worth taking out of a silent
+  forest), a loud one is taken right down. The hear-through gain is deliberately not applied to the
+  background either, so the figure is how far down it really is rather than how far down it is after
+  being raised first. That is the point of it - a river you cannot hear over is a river that hides
+  every footstep beside it, so the water drops and the footstep does not.
 - **Situational awareness.** Quiet sounds - footsteps, movement, distant voices - come up by up to
   `Hear-through gain` (9 dB). Near silence is left alone, so nothing hisses between sounds.
 - **Impulse protection.** Nothing plays louder than `Output limit` (-18 dB below full scale). A 1 ms
@@ -819,6 +842,7 @@ On the `AHEADS: Ear Pro` mutator's settings button, saved with the match setup:
 | --- | --- | --- |
 | `Hear-through gain (dB)` | `9` | How much quiet sounds are raised; the earpieces' volume knob. 0 to 18. |
 | `Output limit (dB below full)` | `-18` | The loudest the earpieces play. Lower clamps gunfire harder. -40 to 0. |
+| `Noise cancelling (dB)` | `18` | How far a steady background is pushed down below its own level. 0 leaves the background where it is and only the hear-through gain applies to sounds. 0 to 30. |
 | `Recovery after a shot (ms)` | `150` | How long quiet sounds take to come back after a shot. 20 to 1000. |
 | `Squad radio in the ear` | on | Squad radio plays in the earpiece, past the hear-through. |
 | `Deafness after a blast (s)` | `1` | How long the deafened mix holds; vanilla is 5. 0 to 5. |
@@ -1159,9 +1183,24 @@ there and the net is still live, so whatever is queued or in flight keeps playin
 the chat box keeps its lines for their normal lifetime - it is cleared on the next deployment instead,
 because that traffic belonged to the previous life. A few seconds later (`Silence after death`, 3 s by
 default) the whole mix goes: the game's own deafened snapshot takes the world down, muffled and quiet,
-over four seconds, and the mod's own radio is faded by hand over the same four seconds, because an
-`AudioSource` with no mixer group does not pass through the mixer a snapshot controls. Coming back is
-quicker (1.5 s), so the world is already there when you can move again.
+and the mod's own radio is faded by hand over the same time, because an `AudioSource` with no mixer
+group does not pass through the mixer a snapshot controls.
+
+**The sound goes out as fast as the light does.** The deafen takes `Blackout (s)` - the same second
+the view takes to close - and uses the same exponential-out curve, so the world falls away and the
+picture goes together instead of the screen going black and the player still hearing everything for
+another three seconds. The radio gain uses the same curve, so the two do not drift apart.
+
+There is one floor under it. `FpsActorController.Die` sets the mix back to `Default` over four seconds
+the instant the player is killed, so a deafen that started in that same frame would be undone by it;
+the deafen therefore starts a seventh of a second later, which is later than that call and shorter
+than a blink. `Silence after death` at `0` means that floor and nothing more.
+
+**The first deployment is black and silent, all at once.** The level's first spawn does not fade in
+from a clear screen: the player is in black and in the deafened mix from the instant the world
+appears, with nothing to fade from, and the reveal then opens both together over `RevealSeconds`. It
+reads as waking up rather than as arriving. Coming back from a death is quicker (1.5 s), so the world
+is already there when you can move again.
 
 Two things make it work:
 
@@ -1191,7 +1230,7 @@ On the `AHEADS: Nerve System` mutator's settings button:
 | `Enabled` | on | The feature's box on the mutator. |
 | `Blackout (s)` | `1` | How long the view takes to close in to black. 0.2 to 3. |
 | `Hold the black until you respawn` | on | On holds it until you are back in the world. Off lifts the black after a moment, leaving the death camera visible while you wait. |
-| `Silence after death (s)` | `3` | How long you still hear the world and the radio after being killed, before it all fades out. 0 deafens at once, 10 is a long last few seconds. |
+| `Silence after death (s)` | `3` | How long you still hear the world and the radio after being killed, before it all fades out. 0 deafens as soon as the game's own death mix has been got past - a seventh of a second. 10 is a long last few seconds. |
 
 Under `[Nerve system]` in the config:
 
@@ -1897,4 +1936,14 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   group, so a snapshot cannot reach it; its gain has to be faded by hand over the same seconds.
 - `FpsActorController.Die` sets the mix to `Default` over 4 s itself, so anything the mod wants to
   do to the sound of dying has to be later than that and win the race - a deafen at
-  death + `Silence after death` does, a deafen at the instant of death is immediately undone.
+  death + `Silence after death` does, a deafen at the instant of death is immediately undone. Even
+  `Silence after death` at 0 has to wait a frame or two for the same reason.
+- A noise canceller on a mix, rather than on one source, cannot know which part of the signal is the
+  river: there is one waveform and it is all of it. What it can do is measure a *slow* envelope and
+  treat anything at that level as background. A river sits still for seconds and is measured; a
+  footstep or a voice is above it for a few hundred milliseconds and is not. The gain has to move
+  slowly in both directions, though - a canceller that slams shut on every transient clicks and
+  pumps audibly, which is worse than the river.
+- `RoleSetFor` takes the squad size including the player, so a four-man team is leader plus three and
+  a fifth man is the one who tips it into two fire teams. The assault role exists only above that
+  line: a single fire team has nothing for an assaulter to do that a rifleman is not already doing.

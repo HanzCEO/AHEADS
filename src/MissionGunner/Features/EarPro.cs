@@ -15,6 +15,11 @@ namespace MissionGunner
     ///   * Situational awareness. Quiet sounds - footsteps, movement, distant voices - are raised by
     ///     up to <see cref="AmbientGain"/>. Near silence is not raised, so there is no hiss pumping up
     ///     between sounds.
+    ///   * Noise cancelling. Whatever has been sitting at the same level for about a second is
+    ///     background - a river, wind, an engine, a crowd - and is pushed down by up to
+    ///     <see cref="CancelDepth"/>. A quiet background is left alone; a loud one is taken right
+    ///     down. Anything that rises above the background is a sound and comes through, so a footstep
+    ///     by the water is louder than the water, not lost in it.
     ///   * Impulse protection. Anything louder than <see cref="OutputLimit"/> is held to it: the gain
     ///     clamps within a fraction of a millisecond of a shot or blast and recovers over
     ///     <see cref="Recovery"/>. Gunfire becomes a flat crack instead of a wall, and the quiet
@@ -22,7 +27,7 @@ namespace MissionGunner
     ///   * Radio straight to the ear. Squad radio (feature 7) plays in the earpiece, not through the
     ///     microphones, so it stays clear over gunfire.
     ///
-    /// The five settings are on the "AHEADS: Ear Pro" mutator's settings button, saved with the
+    /// The six settings are on the "AHEADS: Ear Pro" mutator's settings button, saved with the
     /// match setup; only the Enabled master switch is in the BepInEx config.
     ///   * No ringing ears. A blast still knocks the player about, but the game's deafened mix after
     ///     it lasts <see cref="DeafSeconds"/> instead of 5 s and fades back in 2 s instead of 8.
@@ -47,12 +52,14 @@ namespace MissionGunner
         internal const string RecoveryId = "recovery";
         internal const string RadioId = "radioInEar";
         internal const string DeafId = "deafness";
+        internal const string CancelId = "cancel";
 
         internal const float DefaultGain = 9f;
         internal const float DefaultLimit = -18f;
         internal const float DefaultRecovery = 150f;
         internal const bool DefaultRadioInEar = true;
         internal const float DefaultDeafSeconds = 1f;
+        internal const float DefaultCancel = 18f;
 
         /// <summary>How much quiet sounds are raised, dB: the earpieces' volume knob.</summary>
         internal static float AmbientGain
@@ -82,6 +89,17 @@ namespace MissionGunner
         internal static float DeafSeconds
         {
             get { return Mutators.Range(Mutators.Feature.EarPro, DeafId, DefaultDeafSeconds); }
+        }
+
+        /// <summary>
+        /// How much of the steady background - a river, wind, an engine, a crowd - the earpieces take
+        /// out, dB. This is the noise cancelling: what has been sitting at the same level for a
+        /// second is background and gets pushed down, and what rises above it is a sound and comes
+        /// through.
+        /// </summary>
+        internal static float CancelDepth
+        {
+            get { return Mutators.Range(Mutators.Feature.EarPro, CancelId, DefaultCancel); }
         }
 
         // Earpiece microphone and speaker bandwidth.
@@ -138,7 +156,7 @@ namespace MissionGunner
                 filter = _listener.gameObject.AddComponent<EarProFilter>();
             }
 
-            filter.Configure(worn, AudioSettings.outputSampleRate, AmbientGain, OutputLimit, Recovery);
+            filter.Configure(worn, AudioSettings.outputSampleRate, AmbientGain, OutputLimit, Recovery, CancelDepth);
         }
 
         /// <summary>Squad radio goes to the earpiece speaker, past the hear-through processing.</summary>
@@ -150,7 +168,7 @@ namespace MissionGunner
         /// <summary>FpsActorController.Deafen postfix: the deafened mix lifts sooner.</summary>
         internal static void ShortenDeafness(FpsActorController fps)
         {
-            if (!Worn || fps == null)
+            if (!Worn || fps == null || NerveSystem.Deafened)
             {
                 return;
             }
@@ -162,6 +180,15 @@ namespace MissionGunner
         /// <summary>FpsActorController.Undeafen prefix: fades back in 2 s instead of 8; false skips vanilla.</summary>
         internal static bool Undeafen()
         {
+            // A death holds the mix down until the player is back in the world. The game's own
+            // undeaden four seconds later would open it again over a dead player, so it is skipped
+            // outright - and this is checked before the earpieces are, because they are out while the
+            // player is dead, which is exactly when this matters.
+            if (NerveSystem.Deafened)
+            {
+                return false;
+            }
+
             if (!Worn || GameManager.gameOver)
             {
                 return true;
@@ -193,15 +220,34 @@ namespace MissionGunner
         private const float FloorDb = -66f;
         private const float KneeDb = 12f;
 
+        // The background: a slow envelope that settles on whatever has been steady for about a
+        // second. A river, wind or an engine sits still long enough to be measured; gunfire, voices
+        // and footsteps do not.
+        private const float BedAttackMs = 500f;
+        private const float BedReleaseMs = 1500f;
+
+        // How far above the background a sound has to be before it counts as a sound rather than as
+        // the background itself; how loud the background has to be before the earplug bothers with
+        // it at all; and how slowly the cancelling gain moves, because it is not an impulse and a
+        // gate that slams shut on every footstep clicks.
+        private const float BedKneeDb = 10f;
+        private const float BedQuietDb = -55f;
+        private const float BedLoudDb = -30f;
+        private const float CancelAttackMs = 40f;
+        private const float CancelReleaseMs = 400f;
+
         private volatile bool _worn;
         private volatile int _rate = 48000;
         private volatile float _ambientDb = 9f;
         private volatile float _limitDb = -24f;
         private volatile float _recoveryMs = 150f;
+        private volatile float _cancelDb = 18f;
 
         private float _mix;
         private float _envelope;
         private float _gain = 1f;
+        private float _bed;
+        private float _cancel = 1f;
         // Real level-dependent ear pro clamps in under a millisecond; a 1 ms look-ahead lets this
         // clamp before the edge of the shot instead of after it.
         private const int LookaheadMs = 1;
@@ -213,13 +259,15 @@ namespace MissionGunner
         private int _filterRate;
         private int _filterChannels;
 
-        internal void Configure(bool worn, int rate, float ambientDb, float limitDb, float recoveryMs)
+        internal void Configure(bool worn, int rate, float ambientDb, float limitDb, float recoveryMs,
+                                float cancelDb)
         {
             _worn = worn;
             _rate = rate;
             _ambientDb = ambientDb;
             _limitDb = limitDb;
             _recoveryMs = recoveryMs;
+            _cancelDb = cancelDb;
         }
 
         private void OnAudioFilterRead(float[] data, int channels)
@@ -249,9 +297,14 @@ namespace MissionGunner
             float detectorRelease = Coefficient(DetectorReleaseMs, rate);
             float gainAttack = Coefficient(0.3f, rate);
             float gainRelease = Coefficient(Mathf.Max(10f, _recoveryMs), rate);
+            float bedAttack = Coefficient(BedAttackMs, rate);
+            float bedRelease = Coefficient(BedReleaseMs, rate);
+            float cancelAttack = Coefficient(CancelAttackMs, rate);
+            float cancelRelease = Coefficient(CancelReleaseMs, rate);
             float mixStep = 1f / (0.05f * rate);
             float ambientDb = _ambientDb;
             float limitDb = _limitDb;
+            float cancelDb = _cancelDb;
             bool worn = _worn;
 
             for (int i = 0; i + channels <= data.Length; i += channels)
@@ -272,7 +325,33 @@ namespace MissionGunner
                     : peak + (_envelope - peak) * detectorRelease;
 
                 float levelDb = 20f * (float)Math.Log10(_envelope + 1e-9f);
+
+                // The background, measured slowly, so it is the river and not the footsteps in it.
+                _bed = _envelope > _bed
+                    ? _envelope + (_bed - _envelope) * bedAttack
+                    : _envelope + (_bed - _envelope) * bedRelease;
+
+                float bedDb = 20f * (float)Math.Log10(_bed + 1e-9f);
+
                 float raise = ambientDb * Mathf.Clamp01((levelDb - FloorDb) / KneeDb);
+
+                // Noise cancelling. How much of this instant is the background rather than something
+                // happening in it, and how much the background is worth taking out at all: a quiet
+                // forest is left alone, a loud river is pushed right down, and a footstep, a voice or
+                // a shot comes back up through it because it is no longer at the background level.
+                //
+                // The hear-through gain is undone for the background as well, because that gain is
+                // for sounds and a river is not one: without this, a river raised 9 dB and cancelled
+                // 18 would only come out 9 dB down, and the slider would be lying about its depth.
+                float bedness = Mathf.Clamp01(1f - (levelDb - bedDb) / BedKneeDb);
+                float depth = cancelDb * Mathf.Clamp01((bedDb - BedQuietDb) / (BedLoudDb - BedQuietDb));
+                float cut = (depth + ambientDb) * bedness;
+                float cancelTarget = (float)Math.Pow(10.0, -cut / 20.0);
+
+                _cancel = cancelTarget < _cancel
+                    ? cancelTarget + (_cancel - cancelTarget) * cancelAttack
+                    : cancelTarget + (_cancel - cancelTarget) * cancelRelease;
+
                 float targetDb = Math.Min(raise, limitDb - levelDb);
                 float target = (float)Math.Pow(10.0, targetDb / 20.0);
 
@@ -288,7 +367,7 @@ namespace MissionGunner
                 {
                     float dry = _delay[_delayAt + c];
                     _delay[_delayAt + c] = data[i + c];
-                    float wet = _low[c].Process(_high[c].Process(dry)) * _gain;
+                    float wet = _low[c].Process(_high[c].Process(dry)) * _gain * _cancel;
                     data[i + c] = dry + (wet - dry) * _mix;
                 }
 

@@ -60,17 +60,33 @@ namespace MissionGunner
 
         /// <summary>
         /// How long the player still hears the world and the radio after being killed, before the
-        /// whole mix fades out over <see cref="DeafenSeconds"/>. 0 deafens at once.
+        /// whole mix fades out over <see cref="DeafenSeconds"/>. 0 deafens as soon as the game's own
+        /// death mix has been got past, which is a seventh of a second.
         /// </summary>
         internal static float SilenceSeconds
         {
             get { return Mutators.Range(Mutators.Feature.NerveSystem, SilenceId, DefaultSilence); }
         }
 
-        // How long the deafen itself takes, and how long the world takes to come back on the next
-        // spawn. The fade out is the part the player hears; the fade back in is deliberately quicker
-        // so the world is already there when they can move.
-        private const float DeafenSeconds = 4f;
+        /// <summary>
+        /// How long the deafen takes: the same time the view takes to close, so the sound and the
+        /// picture go out together. Four seconds of the world falling away, next to a one-second
+        /// black, read as two separate events - the player was already blind and still hearing
+        /// everything for another three seconds.
+        /// </summary>
+        private static float DeafenSeconds
+        {
+            get { return Mathf.Max(0.1f, BlackoutSeconds); }
+        }
+
+        // The shortest wait before the deafen starts. The game's own Die opens the mix back up over
+        // four seconds the instant the player is killed, so a deafen that started in that same frame
+        // would be undone by it. A seventh of a second is later than that call and shorter than a
+        // blink.
+        private const float DeafenFloor = 0.15f;
+
+        // How long the world takes to come back on the next spawn. Quicker than the way down, so the
+        // world is already there when the player can move.
         private const float RecoverSeconds = 1.5f;
 
         /// <summary>How long the view takes to close in to black, seconds.</summary>
@@ -130,10 +146,14 @@ namespace MissionGunner
         private static bool _deathSeen;
         private static bool _openedAlive;
 
-        // The death's sound: when it started, and whether the mix has been taken down for it.
+        // The death's sound: when the player died, when the mix started going down, and when it
+        // started coming back. Each is 0 when that is not happening.
         private static float _deathAt;
-        private static bool _deafening;
         private static float _deafenAt;
+        private static float _recoverAt;
+
+        // The level's first deployment has been put on in black and in silence.
+        private static bool _woke;
 
         private static Texture2D _texture;
         private static Color32[] _pixels;
@@ -151,7 +171,7 @@ namespace MissionGunner
             _phaseStart = 0f;
             _deathSeen = false;
             _openedAlive = false;
-            _deathAt = 0f;
+            _woke = false;
         }
 
         /// <summary>Watches the player's death and runs the fade. Called from <see cref="HudRunner"/>'s Update.</summary>
@@ -169,6 +189,15 @@ namespace MissionGunner
             float now = Time.time;
 
             TickAudio(dead, now);
+
+            // The level's first deployment: the player comes out of the black and out of the
+            // silence rather than into them. Nothing has been seen or heard yet, so there is nothing
+            // to fade from - both are simply on at the instant the world appears, and the reveal
+            // below opens them together.
+            if (alive && !_woke)
+            {
+                Wake(now);
+            }
 
             switch (_phase)
             {
@@ -270,23 +299,40 @@ namespace MissionGunner
         /// <summary>
         /// Dying is not silent straight away. The squad is still out there and the net is still live:
         /// for a few seconds after the hit the player hears the world and the radio exactly as they
-        /// did a moment before, and then it all goes away together - muffled and quieter, over four
-        /// seconds, and gone until the next spawn.
+        /// did a moment before, and then it all goes away together - muffled and quiet, over the same
+        /// time the view takes to go black - and stays gone until the next spawn.
         ///
         /// Two pieces are needed for that, because there are two mixes. The game's own deafened
         /// snapshot takes the world down, and it is the right sound: low-passed and quiet, which is
         /// what going out sounds like, rather than a volume slider being pulled to zero. The mod's
         /// radio is not on a mixer group - an <c>AudioSource</c> with no group bypasses the mixer
-        /// entirely - so the snapshot cannot reach it; its gain is faded by hand over the same four
-        /// seconds.
+        /// entirely - so the snapshot cannot reach it; its gain is faded by hand over the same time.
         /// </summary>
         private static void TickAudio(bool dead, float now)
         {
             if (!dead)
             {
-                if (_deafening || _deathAt > 0f)
+                _deathAt = 0f;
+
+                // The mix is only ever brought back by being alive, and it comes back over
+                // RecoverSeconds rather than snapping. That also covers the first deployment, which
+                // puts the deafen on instantly and is let out of it here.
+                if (_deafenAt > 0f && _recoverAt <= 0f)
                 {
-                    RestoreMix();
+                    _recoverAt = now;
+                    Fade(false, RecoverSeconds);
+                }
+
+                if (_recoverAt > 0f)
+                {
+                    float t = (now - _recoverAt) / RecoverSeconds;
+                    Lltb.RadioGain = Out(t);
+
+                    if (t >= 1f)
+                    {
+                        _deafenAt = 0f;
+                        _recoverAt = 0f;
+                    }
                 }
 
                 return;
@@ -295,62 +341,113 @@ namespace MissionGunner
             if (_deathAt <= 0f)
             {
                 _deathAt = now;
+
+                // Killed during the wake-up, or during the recovery from a previous death: the
+                // death's own silence starts here, and the mix goes down again from wherever the
+                // last fade had got to.
+                _deafenAt = 0f;
+                _recoverAt = 0f;
             }
 
             // Read live rather than once at the death, so changing the setting applies to a death
             // that is already under way.
-            if (!_deafening && (SilenceSeconds <= 0f || now - _deathAt >= SilenceSeconds))
+            float wait = Mathf.Max(DeafenFloor, SilenceSeconds);
+            if (_deafenAt <= 0f && now - _deathAt >= wait)
             {
                 StartDeafen(now);
             }
 
-            if (_deafening)
+            if (_deafenAt > 0f)
             {
-                Lltb.RadioGain = 1f - Mathf.Clamp01((now - _deafenAt) / DeafenSeconds);
+                Lltb.RadioGain = 1f - Out((now - _deafenAt) / DeafenSeconds);
             }
+        }
+
+        /// <summary>
+        /// The first deployment of the level, put on all at once: black and deaf from the instant the
+        /// world appears, with nothing to fade from. The reveal opens both.
+        ///
+        /// It waits for the audio manager, because the player can be spawned a frame or two before
+        /// the level's audio is up, and a deafen that silently failed to apply would leave the player
+        /// hearing the first spawn at full volume with the screen black.
+        /// </summary>
+        private static void Wake(float now)
+        {
+            if (GameManager.instance == null || AudioManager.instance == null)
+            {
+                return;
+            }
+
+            _woke = true;
+            _deathAt = 0f;
+            _deafenAt = now;
+            _recoverAt = 0f;
+            Lltb.RadioGain = 0f;
+
+            Fade(true, 0f);
+            Begin(Phase.Opening, now);
         }
 
         private static void StartDeafen(float now)
         {
-            if (_deafening || GameManager.instance == null || GameManager.gameOver || AudioManager.instance == null)
+            if (_deafenAt > 0f)
             {
                 return;
             }
 
-            _deafening = true;
             _deafenAt = now;
+            _recoverAt = 0f;
+            Fade(true, DeafenSeconds);
+        }
+
+        /// <summary>Puts the whole mix down into the deafened snapshot, or back to what it should be.</summary>
+        private static void Fade(bool down, float seconds)
+        {
+            if (GameManager.instance == null || GameManager.gameOver || AudioManager.instance == null)
+            {
+                return;
+            }
 
             try
             {
-                AudioManager.TransitionToSnapshot(AudioManager.AudioSnapshot.Deaf, DeafenSeconds);
+                if (down)
+                {
+                    AudioManager.TransitionToSnapshot(AudioManager.AudioSnapshot.Deaf, seconds);
+                }
+                else
+                {
+                    // Back to whatever the player should be hearing - the open mix, or the enclosed
+                    // one in a vehicle.
+                    AudioManager.TransitionToDefaultPlayerMix(seconds);
+                }
             }
             catch (System.Exception e)
             {
-                MissionGunnerPlugin.Log.LogWarning("nerve system: could not fade the mix down: " + e.Message);
+                MissionGunnerPlugin.Log.LogWarning("nerve system: could not fade the mix: " + e.Message);
             }
+        }
+
+        /// <summary>
+        /// Whether the mix is down for a death. Ear pro must not lift that: from the moment the player
+        /// is killed the mix belongs to NerveSystem, until they are back in the world.
+        /// </summary>
+        internal static bool Deafened
+        {
+            get { return _deafenAt > 0f; }
         }
 
         private static void RestoreMix()
         {
-            bool was = _deafening;
+            bool was = _deafenAt > 0f;
 
-            _deafening = false;
             _deathAt = 0f;
+            _deafenAt = 0f;
+            _recoverAt = 0f;
             Lltb.RadioGain = 1f;
 
-            if (!was || GameManager.instance == null || GameManager.gameOver || AudioManager.instance == null)
+            if (was)
             {
-                return;
-            }
-
-            try
-            {
-                // Back to whatever the player should be hearing - the open mix, or the enclosed one
-                // in a vehicle. Quicker than the way down, so the world is there when they can move.
-                AudioManager.TransitionToDefaultPlayerMix(RecoverSeconds);
-            }
-            catch (System.Exception)
-            {
+                Fade(false, RecoverSeconds);
             }
         }
 

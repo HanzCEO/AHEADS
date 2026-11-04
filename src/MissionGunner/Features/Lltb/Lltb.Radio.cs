@@ -317,6 +317,8 @@ namespace MissionGunner
                     return "Grenadier";
                 case SquadRole.AutomaticRifleman:
                     return "Automatic Rifleman";
+                case SquadRole.Assault:
+                    return "Assault";
                 default:
                     return "Rifleman";
             }
