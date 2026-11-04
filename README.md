@@ -34,10 +34,11 @@ Ear Pro's group holds all of its settings (feature 9), and Suppression's holds i
 radius, the vegetation and tree cut-offs, the two terrain-tree LOD knobs - and its diagnostics
 switch. The Harp Visor's group holds its marker size and spotting range (feature 12), Bot
 Navigation's holds the movement doctrine's bound length, corner check and spacing (feature 13), and
-Long Live The Brotherhood's holds the fire team size. Squad Voices' picks the ear for each comms net
-(see Squad voices) and where the voice server runs: every GPU this machine has, as GPU A, GPU B,
-GPU C... with its name, in the order Windows lists them, then the CPU. It starts on the GPU with the
-most dedicated memory, and the list is made afresh each time the game starts. Nerve System stands on
+Long Live The Brotherhood's holds the fire team size. Squad Voices' sets how far a spoken voice
+carries and which ear the platoon net plays in (see Squad voices), and where the voice server runs:
+every GPU this machine has, as GPU A, GPU B, GPU C... with its name, in the order Windows lists them,
+then the CPU. It starts on the GPU with the most dedicated memory, and the list is made afresh each
+time the game starts. Nerve System stands on
 its own because it is not about the bots (feature 14): it holds the blackout length and whether the
 black holds until you respawn. FX stands on its own for the same reason (feature 15): it holds the
 size of an explosion, how long its smoke hangs, how hard it shakes the camera and whether a close one
@@ -351,6 +352,27 @@ grenadier, automatic rifleman and rifleman round again - and the player takes on
 seven-man team is therefore a leader plus two fire teams of three, not a leader and a second Team
 Leader with a leader's kit and nobody to lead.
 
+### When the leader goes down
+
+The squad chooses a new leader from the men still on their feet, and the player is one of the men on
+their feet. The game's own rule is list order - `members[0]` takes over - but the mod puts the AI
+leader at the front of that list, so the man who succeeded him was always the first bot in it, and
+the player, who is added to their own squad last, could never be picked. That is not the squad
+deciding anything; it is a side effect of the list.
+
+So when the fire team's leader is killed, one of the living members is elected at random - the player
+included - and takes command. The log records what the chance was:
+
+```
+lltb: the team leader is down - command goes to the player, one chance in 4.
+```
+
+If the player gets it, the squad bar switches to `TEAM LEADER - LEADER: YOU`, the AI leader's calls
+stop (the player is the leader now), and the squad is laid out as if the player had the leader's slot:
+no bot carries the leader's role and kit alongside them. It lasts for that life - command goes with
+the leader's kit again on the next deployment, so a squad that forms around a rifleman gets its own
+AI leader.
+
 ### The assault role
 
 A fire team of four or fewer has no assaulter in it: everybody is either the base of fire or the
@@ -426,7 +448,8 @@ in the speaker's team colour and the message in white, both with a black outline
 their last second. The font is borrowed from the game's HUD (`IngameUI.overlayText`), and
 `HudStyle.cs` holds this look for every overlay in the mod.
 
-When an AI leads the squad (the player is not the Team Leader), the leader also says its commands.
+When an AI leads the squad (the player did not spawn as the Team Leader and did not take command when
+the leader went down), the leader also says its commands.
 `Squad.AssignOrder`, `Squad.EnterVehicle` and `Squad.ExitVehicle` are postfixed:
 
 > Move out! We're taking ALPHA, bearing 280 about 300 meters!
@@ -681,20 +704,25 @@ own copy of Kokoro, about 300 MB more GPU memory), so a burst of reports comes o
 faster: 12 lines in 4.0 s instead of 5.4 s on an RTX 3050 laptop GPU. A third lane adds nothing; the
 GPU is then the limit. `MissionGunner.Voice.exe --bench 12` measures it.
 
-Each bot keeps one voice for the whole level, and no two members of the fire team share one. Every
-line comes over the squad radio, however close the squadmate is: band-limited, a little distorted,
-with a squelch at each end. Squadmates talk over each other, as in a real firefight: up to 3 lines
-play at once (`Overlapping voices`), each as soon as it is ready.
+Each bot keeps one voice for the whole level, and no two members of the fire team share one. A
+squadmate's line is heard **from where that squadmate is**: it is played at his position in the
+world, full volume within 3 m and gone by the distance set in `Voice carries (m)` (120 by default).
+The man beside you is clear; the man across the field is not there any more. The voice keeps the
+radio's band-limiting, distortion and squelch - that is what the squad's voices sound like - but it
+comes out of the world and through the ear pro with everything else, instead of playing in your head
+at the same volume however far away he is. Squadmates talk over each other, as in a real firefight:
+up to 3 lines play at once (`Overlapping voices`), each as soon as it is ready.
 
-As on a dual-net headset, two nets play in separate ears, set in the `Squad Voices` group of the
-`AHEADS: The Brotherhood` mutator's settings:
+Other squads' leaders are not standing next to the player, so the **platoon net** (feature 10) stays
+a transmission: it plays in the ear picked in the `Squad Voices` group of the `AHEADS: The
+Brotherhood` mutator's settings, past the ear pro so it stays clear over gunfire.
 
 | Setting | Default | Net |
 | --- | --- | --- |
-| `Squad comms` | Left ear | Your fire team. |
+| `Voice carries (m)` | `120` | How far a spoken voice is heard: full volume at 3 m, silent here. |
 | `Platoon comms` | Right ear | Other squads' leaders: the platoon net of feature 10. |
 
-Each can be `Left ear`, `Right ear` or `Both ears`. Nobody talks over
+The platoon ear can be `Left ear`, `Right ear` or `Both ears`. Nobody talks over
 themselves; a squadmate's next line waits until their last one ends. A line that has waited more
 than 8 seconds is dropped, and everything still waiting is dropped when the player dies.
 
@@ -858,7 +886,8 @@ Membership is sticky: a squad already in the platoon keeps its place while it is
 `Platoon range`, so squads walking past each other do not swap the net over every second.
 
 Their leaders talk on the platoon net, which is shown in the squad chat box and voiced in the
-`Platoon comms` ear (by default the right one; your own squad is in the left). Squads are called by
+`Platoon comms` ear (by default the right one; the fire team's own voices are not in an ear at all,
+because you hear them where they stand). Squads are called by
 a callsign made of the NATO phonetic alphabet and their platoon number: "Alpha-One", "Bravo-One",
 "Charlie-Two". The letter is the squad's place within its platoon, the number is the platoon. Squads
 on a team are grouped four to a platoon in the order they are given a callsign, so the first four are
@@ -1422,7 +1451,7 @@ src\MissionGunner\
       Lltb.Status.cs                  the squad's reports about itself: casualties, dry weapons, all present
       Lltb.Vehicles.cs                the fire team rides together or walks together
       Lltb.Hud.cs                     deploy status, squad bar, chat box
-      Lltb.Voice.cs                   squad voices: voice per bot, radio playback
+      Lltb.Voice.cs                   squad voices: voice per bot, spoken where the man is, platoon radio
       VoiceClient.cs                  starts the voice server and talks to it
     Tactics.cs                      feature 8
     EarPro.cs                       feature 9 - the hear-through filter on the audio listener
@@ -1966,3 +1995,13 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   while it is still on its way into the world, and an effect started on that actor is spent before the
   deployment happens. `Actor.SpawnAt` for the actor whose `controller` is an `FpsActorController` is
   the moment itself.
+- `Squad.DropMember` promotes `members[0]` when the leader is dropped, and the mod had moved the AI
+  leader to index 0 itself - so "the next man takes over" was really "the first bot in a list the mod
+  writes". A squad is the men still standing, and the player is one of them; the election is over all
+  of them, and the log says what the odds were. A leader is installed through `Squad.MakeLeader`
+  *and* the front of `members`, because the game reads both.
+- A voice in the world and a voice in the ear are two different things, and the same word - comms -
+  was doing both. A squadmate standing next to you is a source in the world: 3D, rolling off with
+  distance, through the ear pro like any other sound. A leader on another squad calling the platoon
+  net is not in the world at all, so that one stays a transmission in the ear - `spatialBlend` 0 and
+  `bypassListenerEffects`, so it is not muffled by the earpieces.

@@ -106,6 +106,15 @@ namespace MissionGunner
         private static readonly List<int> Roster = new List<int>();
 
         private static SquadRole _playerRole = SquadRole.Rifleman;
+
+        /// <summary>
+        /// The player is leading the fire team because the AI team leader was killed and the squad
+        /// elected them. Their kit role no longer describes what they are doing, so the squad is laid
+        /// out as if they had the leader's slot. Cleared on their next death: a new life forms a new
+        /// team, and command goes with the leader's kit again.
+        /// </summary>
+        private static bool _playerInCommand;
+
         private static bool _active;
         private static bool _announced;
         private static bool _deployPending;
@@ -162,6 +171,7 @@ namespace MissionGunner
             _active = false;
             _playerWasDead = false;
             _playerRole = SquadRole.Rifleman;
+            _playerInCommand = false;
             _formationKey = null;
             _lastOrderKey = null;
             _lastOrderSpoken = -999f;

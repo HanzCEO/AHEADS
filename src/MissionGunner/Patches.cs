@@ -404,6 +404,20 @@ namespace MissionGunner
             }
         }
 
+        // Squad.DropMember: when the fire team's leader is killed the game hands command to
+        // members[0], which is always a bot - the mod put the AI leader at the front of that list,
+        // and the player joins their own squad last. The squad elects instead, and the player is a
+        // candidate. Runs after the game has re-pointed leader and re-issued its order, so the
+        // election replaces that choice rather than racing it.
+        [HarmonyPatch(typeof(Squad), "DropMember")]
+        private static class SquadDropMemberPatch
+        {
+            private static void Postfix(Squad __instance, ActorController a)
+            {
+                Lltb.OnMemberDropped(__instance, a);
+            }
+        }
+
         // Squad.AssignOrder / EnterVehicle / ExitVehicle: an AI leading the player's squad says
         // its commands in the chat box.
         [HarmonyPatch(typeof(Squad), "AssignOrder")]

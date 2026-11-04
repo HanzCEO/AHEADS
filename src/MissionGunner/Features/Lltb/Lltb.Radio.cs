@@ -126,6 +126,10 @@ namespace MissionGunner
                     ResetStatus();
                     ReleaseRally();
 
+                    // Command is a property of this life: the squad the player took over is not the
+                    // squad they deploy with next, and the next team has its own leader's kit.
+                    _playerInCommand = false;
+
                     // A new life picks a new spawn transform; the squad must not keep using the
                     // one the previous deployment landed on.
                     _spawnGeneration++;

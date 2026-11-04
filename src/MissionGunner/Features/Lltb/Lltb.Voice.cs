@@ -11,14 +11,17 @@ namespace MissionGunner
     /// server (<see cref="VoiceClient"/>). Each bot keeps one voice for the whole level, and no two
     /// members of the fire team share one while there are voices to spare.
     ///
-    /// Every line comes over the radio, however close the squadmate is: band-limited and clipped with
-    /// a squelch at each end. As on a dual-net headset, the fire team's own net (squad comms) and
-    /// other squads' leaders (platoon comms) each play in the ear picked on the Squad Voices mutator,
-    /// by default squad left and platoon right. Squadmates talk over each other the way they would in a
-    /// firefight: up to <see cref="VoiceOverlap"/> lines play at once. Nobody talks
-    /// over themselves - a squadmate's next line waits until their last one is finished - and a line
-    /// that waited too long to be spoken is dropped as stale. The server makes several lines at once
-    /// too, so a burst of reports is not spoken one slow line after another.
+    /// A squadmate's line is heard from where that squadmate is, not from a speaker inside the
+    /// player's head: it plays at his position, full volume close by and gone by
+    /// <see cref="CarryMetres"/>. The voice keeps the radio's band-limiting and squelch - that is
+    /// what the squad's voices sound like - but it comes out of the world and through the ear pro
+    /// with everything else. Other squads' leaders are not standing next to the player, so platoon
+    /// comms stay on the radio: a transmission in the ear picked on the Squad Voices mutator, by
+    /// default the right one. Squadmates talk over each other the way they would in a firefight: up
+    /// to <see cref="VoiceOverlap"/> lines play at once. Nobody talks over themselves - a squadmate's
+    /// next line waits until their last one is finished - and a line that waited too long to be
+    /// spoken is dropped as stale. The server makes several lines at once too, so a burst of
+    /// reports is not spoken one slow line after another.
     ///
     /// Each actor has two voices, from a calm and a stressed recording. Contact and incoming-fire
     /// reports use the stressed one, orders the calm one; nothing in between. The stressed voice is
@@ -35,6 +38,12 @@ namespace MissionGunner
         internal static ConfigEntry<float> VoiceVolume;
         internal static ConfigEntry<bool> VoiceStressed;
         internal static ConfigEntry<int> VoiceOverlap;
+
+        // How far a spoken line carries, on the Squad Voices settings: full volume within NearMetres
+        // and silent at this distance. It is the sound of a man shouting, not a radio.
+        internal const string CarryId = "voiceCarry";
+        internal const float DefaultCarry = 120f;
+        private const float NearMetres = 3f;
 
         private const bool StressedVoice = true;
         private const bool CalmVoice = false;
@@ -63,6 +72,7 @@ namespace MissionGunner
         {
             internal Actor Speaker;
             internal AudioSource Source;
+            internal bool Spatial;
             internal float Until;
         }
 
@@ -84,6 +94,19 @@ namespace MissionGunner
         private static bool VoiceOn
         {
             get { return VoiceEnabled.Value && Mutators.Active(Mutators.Feature.Voices); }
+        }
+
+        /// <summary>
+        /// How far a spoken line carries, metres: full volume within <see cref="NearMetres"/> and
+        /// nothing at this distance. A voice is not a radio - it falls away with the ground between.
+        /// </summary>
+        private static float CarryMetres
+        {
+            get
+            {
+                return Mathf.Max(NearMetres + 1f,
+                                 Mutators.Range(Mutators.Feature.Voices, CarryId, DefaultCarry));
+            }
         }
 
         /// <summary>
@@ -299,13 +322,22 @@ namespace MissionGunner
             }
 
             // The gain is read live rather than baked in at play time, so a fade that starts halfway
-            // through a line still applies to it.
+            // through a line still applies to it. A line that comes from where the man is follows him
+            // as he talks, because nobody stops walking to say it.
             for (int i = 0; i < VoicePlaying.Count; i++)
             {
-                var source = VoicePlaying[i].Source;
-                if (source != null)
+                var playing = VoicePlaying[i];
+                var source = playing.Source;
+                if (source == null)
                 {
-                    source.volume = VoiceVolume.Value * RadioGain;
+                    continue;
+                }
+
+                source.volume = VoiceVolume.Value * RadioGain;
+
+                if (playing.Spatial && playing.Speaker != null)
+                {
+                    source.transform.position = playing.Speaker.CenterPosition();
                 }
             }
 
@@ -328,8 +360,15 @@ namespace MissionGunner
 
                 VoiceReady.RemoveAt(i--);
                 AudioSource source;
-                float seconds = Play(line, out source);
-                VoicePlaying.Add(new PlayingLine { Speaker = line.Speaker, Source = source, Until = now + seconds + TransmissionGap });
+                bool spatial;
+                float seconds = Play(line, out source, out spatial);
+                VoicePlaying.Add(new PlayingLine
+                {
+                    Speaker = line.Speaker,
+                    Source = source,
+                    Spatial = spatial,
+                    Until = now + seconds + TransmissionGap
+                });
             }
         }
 
@@ -367,8 +406,11 @@ namespace MissionGunner
             return Roster.Contains(speaker.actorIndex);
         }
 
-        /// <summary>Plays one line over the radio; returns how long it lasts.</summary>
-        private static float Play(ReadyLine line, out AudioSource source)
+        /// <summary>
+        /// Plays one line: where the speaker is when he is on the player's own squad, over the radio
+        /// when he is not. Returns how long it lasts.
+        /// </summary>
+        private static float Play(ReadyLine line, out AudioSource source, out bool spatial)
         {
             float[] samples = RadioFilter(line.Samples, line.SampleRate);
 
@@ -381,11 +423,32 @@ namespace MissionGunner
             source.volume = VoiceVolume.Value * RadioGain;
             source.playOnAwake = false;
             source.dopplerLevel = 0f;
-            source.spatialBlend = 0f;
-            source.panStereo = IsSquadNet(line.Speaker)
-                ? Mutators.CommsEar(Mutators.SquadCommsField, 0)
-                : Mutators.CommsEar(Mutators.PlatoonCommsField, 1);
-            source.bypassListenerEffects = EarPro.RadioBypasses;
+
+            // Your own fire team is standing in the world with you, so their voices come from where
+            // they are: a man beside you is clear and a man across the field is not there any more.
+            // A squad leader elsewhere on the net is not next to you at all - that is a transmission,
+            // so it stays on the radio, in the ear the platoon net is set to.
+            spatial = line.Speaker != null && IsSquadNet(line.Speaker);
+
+            if (spatial)
+            {
+                source.spatialBlend = 1f;
+                source.rolloffMode = AudioRolloffMode.Linear;
+                source.minDistance = NearMetres;
+                source.maxDistance = CarryMetres;
+                source.transform.position = line.Speaker.CenterPosition();
+
+                // A voice is a sound in the world, so the ear pro's microphones hear it too. The radio
+                // is the one thing that stays clear of them.
+                source.bypassListenerEffects = false;
+            }
+            else
+            {
+                source.spatialBlend = 0f;
+                source.panStereo = Mutators.CommsEar(Mutators.PlatoonCommsField, 1);
+                source.bypassListenerEffects = EarPro.RadioBypasses;
+            }
+
             source.Play();
 
             float seconds = samples.Length / (float)line.SampleRate;
@@ -394,7 +457,9 @@ namespace MissionGunner
 
             if (Diagnostic.Value)
             {
-                MissionGunnerPlugin.Log.LogInfo("voice: " + line.Speaker.name + " over the radio, " + seconds.ToString("0.0") + " s");
+                MissionGunnerPlugin.Log.LogInfo(
+                    "voice: " + line.Speaker.name + (spatial ? " aloud, " : " over the radio, ") +
+                    seconds.ToString("0.0") + " s");
             }
 
             return seconds;

@@ -100,7 +100,6 @@ namespace MissionGunner
 
         private const string DeviceField = "device";
 
-        internal const string SquadCommsField = "squadComms";
         internal const string PlatoonCommsField = "platoonComms";
         private static readonly string[] Ears = { "Left ear", "Right ear", "Both ears" };
 
@@ -454,8 +453,9 @@ namespace MissionGunner
         }
 
         /// <summary>
-        /// The stereo pan for a comms net on the Squad voices group: -1 the left ear, 1 the right,
-        /// 0 both. Dual-net headsets put one radio in each ear so two nets can be told apart.
+        /// The stereo pan for the platoon net on the Squad voices group: -1 the left ear, 1 the right,
+        /// 0 both. It is the only net that plays in an ear - the fire team's own voices are heard
+        /// where the men are - so it is how a distant transmission is told apart from the world.
         /// </summary>
         internal static float CommsEar(string field, int fallback)
         {
@@ -627,7 +627,9 @@ namespace MissionGunner
                     break;
 
                 case Feature.Voices:
-                    dropdowns.Add(Ear(SquadCommsField, "Squad comms", order, 0));
+                    // The fire team's voices are heard where the men are, so there is no ear to
+                    // choose for them; only the platoon net is still a transmission.
+                    ranges.Add(Slider(Lltb.CarryId, "Voice carries (m)", order, Lltb.DefaultCarry, 20f, 500f, true));
                     dropdowns.Add(Ear(PlatoonCommsField, "Platoon comms", order + 1, 1));
                     dropdowns.Add(new DropdownConfigurationField
                     {
