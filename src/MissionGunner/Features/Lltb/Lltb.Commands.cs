@@ -149,68 +149,142 @@ namespace MissionGunner
         private static Vector3 _leaderAdvance;
         private static float _leaderReboundAt;
 
-        // Several ways of saying each line, so two drills in a row do not sound the same.
+        // Several ways of saying each line, so two drills in a row do not sound the same. A drill is
+        // the line the player hears most often, so each of these has a long list: the same sentence
+        // twice in a match is the thing that makes a voice sound like a sound effect.
         private static readonly PhraseSet CoverMeCall = new PhraseSet(
             "I'm going {0}, riflemen stay and cover me!",
             "Riflemen, hold here and cover me, I'm going {0}!",
             "Moving to {0}. Riflemen, stay on overwatch and cover me!",
-            "I'm going {0}. Riflemen, cover me from here!");
+            "I'm going {0}. Riflemen, cover me from here!",
+            "Riflemen, cover me, I'm going {0}!",
+            "Heading for {0}! Riflemen, hold and cover!",
+            "I'm on {0}. Riflemen, keep them off me!",
+            "Riflemen, watch my move, I'm going {0}!",
+            "Going to {0}! Riflemen, cover me!",
+            "Riflemen, stay set, I'm going {0}!",
+            "On the move to {0}. Riflemen, cover me!",
+            "I'm taking {0}. Riflemen, hold this ground and cover!");
 
         private static readonly PhraseSet CoverMeCallNoTarget = new PhraseSet(
             "I'm moving up, riflemen stay and cover me!",
             "Riflemen, hold here and cover my move!",
-            "I'm moving! Riflemen, cover me from here!");
+            "I'm moving! Riflemen, cover me from here!",
+            "Riflemen, cover me, I'm moving up!",
+            "I'm pushing forward, riflemen cover me!",
+            "Riflemen, stay put and cover my move!",
+            "Riflemen, hold what you've got, I'm moving!",
+            "Cover me, riflemen, I'm pushing!",
+            "Riflemen, keep them off me, I'm moving!",
+            "I'm going up! Riflemen, cover me!");
 
         private static readonly PhraseSet CoverMeAnswer = new PhraseSet(
             "Copy, we've got you covered!",
             "Roger, we're set. Go, we've got you!",
             "Copy that, covering you. Move!",
-            "We're set on you, go!");
+            "We're set on you, go!",
+            "Roger, covering!",
+            "We've got you, go!",
+            "Copy, cover fire coming!",
+            "Wilco, you're covered, move!",
+            "Set, covering your move!",
+            "Copy, we're on them, go!",
+            "Roger, we've got you, move up!");
 
         private static readonly PhraseSet RegroupCall = new PhraseSet(
             "On me, rally up!",
             "Come on, on me!",
-            "We're done here, on me!");
+            "We're done here, on me!",
+            "Rally on me!",
+            "Everybody on me!",
+            "Back to me, rally up!",
+            "All right, on me, form up!",
+            "Squad, on me!",
+            "That's enough, on me!");
 
         private static readonly PhraseSet BreakContactCall = new PhraseSet(
             "Break contact!",
             "Break contact! We're falling back!",
-            "Breaking contact. Fall back!");
+            "Breaking contact. Fall back!",
+            "Breaking contact, back to the last bound!",
+            "Peel off, break contact!",
+            "Break contact, on me, back!",
+            "We're breaking contact, move!",
+            "Break contact, get back!",
+            "That's too much, break contact!");
 
         private static readonly PhraseSet BreakContactAck = new PhraseSet(
             "Copy, break contact! First team, set!",
             "Roger, breaking contact! First team, set and cover!",
-            "Break contact! First team, get set!");
+            "Break contact! First team, get set!",
+            "Copy, covering! Peel back!",
+            "Breaking! First team, cover us!",
+            "Copy, we're peeling. First team, set!",
+            "Wilco, break contact. First team, hold them!",
+            "Roger, break contact, first team set!");
 
         private static readonly PhraseSet SetCall = new PhraseSet(
             "Set!",
             "Set, covering!",
-            "Set! We've got them!");
+            "Set! We've got them!",
+            "Set, laying it down!",
+            "Set here, go!",
+            "I'm set, move!",
+            "Set, we're up!",
+            "Set! Bring it back!");
 
         private static readonly PhraseSet OnCall = new PhraseSet(
             "On!",
             "On, moving!",
-            "On! Bound back!");
+            "On! Bound back!",
+            "On, coming through!",
+            "On, bounding!",
+            "On, past you!",
+            "On, moving back!",
+            "On! I'm with you!");
 
         private static readonly PhraseSet OnOtherCall = new PhraseSet(
             "First team, on!",
             "First team, on me, move!",
-            "First team, go, on!");
+            "First team, go, on!",
+            "First team, moving!",
+            "First team, on, go!",
+            "First team, bounding back!",
+            "First team, on you, move!",
+            "First team, we're on!");
 
         private static readonly PhraseSet BreakDone = new PhraseSet(
             "Contact broken! On me!",
             "We're clear! On me, rally up!",
-            "That's it, we're clear! On me!");
+            "That's it, we're clear! On me!",
+            "Contact broken, on me!",
+            "We're clear, rally on me!",
+            "Clear! Everybody on me!",
+            "Contact broken! Rally up!",
+            "That's us clear, on me!",
+            "Nobody behind us. On me!");
 
         private static readonly PhraseSet BreakAllPresent = new PhraseSet(
             "Contact broken, all present! On me!",
             "We're clear, everybody's up! On me!",
-            "Contact broken, squad's whole! On me!");
+            "Contact broken, squad's whole! On me!",
+            "Contact broken, all present!",
+            "We're clear, everybody's up, on me!",
+            "Contact broken, all accounted for!",
+            "Everyone up, contact broken!",
+            "All present, on me!",
+            "Contact broken, nobody missing!");
 
         private static readonly PhraseSet BreakShort = new PhraseSet(
             "Contact broken, we're down {0}! On me!",
             "We're clear, {0} missing! On me!",
-            "Contact broken, {0} unaccounted for!");
+            "Contact broken, {0} unaccounted for!",
+            "Contact broken, we're down {0}!",
+            "We're clear, but {0} didn't make it!",
+            "Contact broken, {0} still out there!",
+            "Broken contact. {0} unaccounted!",
+            "Contact broken, {0} is gone!",
+            "We're clear and {0} is missing!");
 
         // The AI leader's cover order. The base of fire is addressed by role - "Rifleman" - and never
         // by name: a squad leader tells his riflemen to hold, and whoever is saying the line already
@@ -219,12 +293,25 @@ namespace MissionGunner
         private static readonly PhraseSet LeaderCoverRiflemen = new PhraseSet(
             "Riflemen, hold! Cover me, I'm pushing forward!",
             "Riflemen, hold here and cover my move, I'm pushing up!",
-            "Riflemen, set here! Cover me, I'm pushing forward!");
+            "Riflemen, set here! Cover me, I'm pushing forward!",
+            "Riflemen, hold! I'm pushing forward!",
+            "Riflemen, cover me, I'm pushing up!",
+            "Riflemen, hold here, cover my move!",
+            "Riflemen, stay set, I'm moving up!",
+            "Keep them off me, riflemen, I'm pushing!",
+            "Riflemen, hold your ground, I'm moving!",
+            "Riflemen, cover me. Going forward!");
 
         private static readonly PhraseSet LeaderCoverRifleman = new PhraseSet(
             "Rifleman, hold! Cover me, I'm pushing forward!",
             "Rifleman, hold here and cover my move!",
-            "Rifleman, set here and cover me, I'm pushing up!");
+            "Rifleman, set here and cover me, I'm pushing up!",
+            "Rifleman, hold! I'm pushing forward!",
+            "Rifleman, cover me, I'm moving up!",
+            "Rifleman, stay set, cover my move!",
+            "Rifleman, keep them off me, I'm pushing!",
+            "Rifleman, hold here, I'm moving!",
+            "Rifleman, cover me. Going forward!");
 
         private static void ResetCommands()
         {

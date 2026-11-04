@@ -112,7 +112,12 @@ namespace MissionGunner
             "Incoming from bearing {0}!",
             "Under fire from bearing {0}!",
             "Getting shot at from bearing {0}!",
-            "We're taking fire, bearing {0}!");
+            "We're taking fire, bearing {0}!",
+            "Contact, incoming from bearing {0}!",
+            "Shots from bearing {0}!",
+            "Taking rounds from bearing {0}!",
+            "Fire from bearing {0}, taking fire!",
+            "Getting hit from bearing {0}!");
 
         private static readonly PhraseSet CloseReport = new PhraseSet(
             "{0} close, bearing {1}, {2}!",
@@ -120,14 +125,22 @@ namespace MissionGunner
             "Close contact, {0} at bearing {1}, {2}!",
             "{0} at bearing {1}, {2}, danger close!",
             "{0} closing in, bearing {1}, {2}!",
-            "They're on us, {0} at bearing {1}, {2}!");
+            "They're on us, {0} at bearing {1}, {2}!",
+            "{0} danger close, bearing {1}, {2}!",
+            "{0} on us, bearing {1}, {2}!",
+            "Contact close, {0}, bearing {1}, {2}!",
+            "{0} at bearing {1}, {2}, they're on top of us!");
 
         private static readonly PhraseSet MovedReport = new PhraseSet(
             "{0} moving, now bearing {1} about {2}!",
             "{0} shifting, bearing {1} about {2}!",
             "{0} on the move, bearing {1}, {2}!",
             "{0} repositioning, now bearing {1}, {2}!",
-            "They're moving, {0} now bearing {1}, {2}!");
+            "They're moving, {0} now bearing {1}, {2}!",
+            "{0} moving, bearing {1}, {2}!",
+            "{0} shifting, now bearing {1}, {2}!",
+            "New bearing on {0}, {1}, {2}!",
+            "{0} crossing, bearing {1}, {2}!");
 
         private static readonly PhraseSet ContactReport = new PhraseSet(
             "{0} bearing {1} about {2}!",
@@ -135,14 +148,24 @@ namespace MissionGunner
             "Contact, {0} bearing {1}, {2}!",
             "I've got {0}, bearing {1}, {2}!",
             "{0} at bearing {1}, {2}!",
-            "Eyes on {0}, bearing {1}, {2}!");
+            "Eyes on {0}, bearing {1}, {2}!",
+            "Contact, {0}, bearing {1}, {2}!",
+            "Got {0} here, bearing {1}, {2}!",
+            "{0} in the open, bearing {1}, {2}!",
+            "Tally {0}, bearing {1}, {2}!",
+            "Got eyes on {0}, bearing {1}, {2}!",
+            "Contact, {0} at bearing {1}, {2}!");
 
         private static readonly PhraseSet VehicleReport = new PhraseSet(
             "{0} bearing {1} about {2}!",
             "{0}, bearing {1}, {2}!",
             "{0} at bearing {1}, {2}!",
             "{0} in the open, bearing {1}, {2}!",
-            "Watch that {0}, bearing {1}, {2}!");
+            "Watch that {0}, bearing {1}, {2}!",
+            "{0} rolling, bearing {1}, {2}!",
+            "Got eyes on {0}, bearing {1}, {2}!",
+            "{0} on the move, bearing {1}, {2}!",
+            "Watch out, {0}, bearing {1}, {2}!");
 
         /// <summary>A squadmate sees <paramref name="target"/>, or was hit by it.</summary>
         private static void ObserveContact(AiActorController observer, Actor target)

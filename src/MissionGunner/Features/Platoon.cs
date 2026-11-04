@@ -100,78 +100,129 @@ namespace MissionGunner
             "{0}, we have contact {1}!",
             "{0}, enemy {1}, engaging!",
             "{0}, targets {1}!",
-            "{0} in contact {1}!");
+            "{0} in contact {1}!",
+            "{0}, contact {1}, engaging!",
+            "{0}, we're in contact {1}!",
+            "{0}, enemy sighted {1}!",
+            "{0}, we've got them {1}!");
 
         private static readonly PhraseSet FireContactLine = new PhraseSet(
             "{0}, taking fire, {1}!",
             "{0}, we're taking fire {1}!",
             "{0}, receiving fire {1}!",
-            "{0}, under fire {1}!");
+            "{0}, under fire {1}!",
+            "{0}, taking fire {1}, engaging!",
+            "{0}, we're under fire {1}!",
+            "{0}, incoming fire {1}!",
+            "{0}, they're shooting at us {1}!");
 
         private static readonly PhraseSet VehicleContactLine = new PhraseSet(
             "{0}, enemy vehicle {1}!",
             "{0}, armour {1}!",
             "{0}, vehicle contact {1}!",
-            "{0}, we've got armour {1}!");
+            "{0}, we've got armour {1}!",
+            "{0}, enemy armour {1}!",
+            "{0}, vehicle {1}, engaging!",
+            "{0}, armour sighted {1}!",
+            "{0}, we've got a vehicle {1}!");
 
         private static readonly PhraseSet SecureLine = new PhraseSet(
             "{0}, {1} is secure.",
             "{0}, we've taken {1}.",
             "{0}, {1} is ours.",
-            "{0}, {1} secured, consolidating.");
+            "{0}, {1} secured, consolidating.",
+            "{0}, {1} is ours, moving up.",
+            "{0}, we hold {1}.",
+            "{0}, {1} taken, we're set.",
+            "{0}, {1} is secure, consolidating.");
 
         private static readonly PhraseSet LostLine = new PhraseSet(
             "{0}, we've lost {1}!",
             "{0}, {1} is gone, enemy has it!",
             "{0}, falling back from {1}!",
-            "{0}, {1} is lost!");
+            "{0}, {1} is lost!",
+            "{0}, they've taken {1}!",
+            "{0}, we're pushed off {1}!",
+            "{0}, {1} is enemy ground now!",
+            "{0}, we lost {1}!");
 
         private static readonly PhraseSet AttackMove = new PhraseSet(
             "{0}, moving on {1}.",
             "{0}, pushing to {1}.",
             "{0}, advancing on {1}.",
-            "{0}, we're on {1}.");
+            "{0}, we're on {1}.",
+            "{0}, on the way to {1}.",
+            "{0}, moving to take {1}.",
+            "{0}, going for {1}.",
+            "{0}, advancing to {1}.");
 
         private static readonly PhraseSet DefendMove = new PhraseSet(
             "{0}, holding {1}.",
             "{0}, setting up at {1}.",
             "{0}, digging in at {1}.",
-            "{0}, we've got {1}.");
+            "{0}, we've got {1}.",
+            "{0}, we're on {1}.",
+            "{0}, taking position at {1}.",
+            "{0}, we hold {1}.",
+            "{0}, set at {1}.");
 
         private static readonly PhraseSet PinnedLine = new PhraseSet(
             "{0}, pinned down, enemy {1}, requesting support!",
             "{0}, we're pinned {1}, need support!",
             "{0}, taking fire {1}, request support!",
-            "{0}, pinned {1}, can anyone flank?");
+            "{0}, pinned {1}, can anyone flank?",
+            "{0}, we're pinned down {1}!",
+            "{0}, need support, pinned {1}!",
+            "{0}, we can't move, enemy {1}, support!",
+            "{0}, held up {1}, send help!");
 
         private static readonly PhraseSet FlankAnswer = new PhraseSet(
             "{0}, copy, flanking from the {1}.",
             "{0}, wilco, going round the {1}.",
             "{0}, roger, flanking {1}.",
-            "{0}, on it, hitting them from the {1}.");
+            "{0}, on it, hitting them from the {1}.",
+            "{0}, copy, taking the {1}.",
+            "{0}, roger, going round your {1}.",
+            "{0}, wilco, on your {1}.",
+            "{0}, copy, coming round the {1}.");
 
         private static readonly PhraseSet SupportCall = new PhraseSet(
             "Platoon, {0}, requesting support at bearing {1}, {2} meters.",
             "Platoon, {0}, need support, bearing {1}, {2} meters.",
             "Platoon, {0}, we need help at bearing {1}, {2} meters.",
-            "All platoon elements, {0}, support at bearing {1}, {2} meters.");
+            "All platoon elements, {0}, support at bearing {1}, {2} meters.",
+            "Platoon, {0}, we're pinned, bearing {1}, {2} meters, need support.",
+            "Platoon, {0}, request support, bearing {1}, {2} meters.",
+            "Platoon, {0}, any element free? Bearing {1}, {2} meters.",
+            "Platoon, {0}, we need a flank at bearing {1}, {2} meters.");
 
         private static readonly PhraseSet SupportAnswer = new PhraseSet(
             "{0}, copy, moving to support, flanking from the {1}.",
             "{0}, wilco, moving to your support, coming from the {1}.",
             "{0}, roger, on the way, flanking {1}.",
-            "{0}, copy that, moving to support from the {1}.");
+            "{0}, copy that, moving to support from the {1}.",
+            "{0}, wilco, on the way, coming from the {1}.",
+            "{0}, roger, moving to you, going round the {1}.",
+            "{0}, copy, en route, flanking your {1}.",
+            "{0}, on the way, we'll take the {1}.");
 
         private static readonly PhraseSet SupportRefused = new PhraseSet(
             "{0}, negative, we're committed.",
             "{0}, negative, we're already tasked.",
             "{0}, can't, we're committed here.",
-            "{0}, negative, we're not free.");
+            "{0}, negative, we're not free.",
+            "{0}, negative, we're in it ourselves.",
+            "{0}, can't help, we're engaged.",
+            "{0}, negative, find another element.",
+            "{0}, no, we're holding here.");
 
         private static readonly PhraseSet NoSupport = new PhraseSet(
             "No platoon squads in range.",
             "No answer on the platoon net.",
-            "Nobody free on the net.");
+            "Nobody free on the net.",
+            "No platoon elements in range.",
+            "The net's quiet, nobody answering.",
+            "No one left on the net to ask.");
 
         private static readonly List<Transmission> Net = new List<Transmission>();
 

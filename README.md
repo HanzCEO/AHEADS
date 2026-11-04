@@ -492,7 +492,8 @@ where it was. Now the fire team rides together or walks together:
 
 A callout is phrased the way a soldier would say it, and each kind of callout has several wordings,
 picked at random with no immediate repeat, so a long firefight does not say one sentence over and
-over:
+over. There are **56 kinds of line and 485 wordings between them** - the longest lists are the
+contact reports and the drills, the shortest are one-line acknowledgements:
 
 > Enemy squad of 6, bearing 280, 100 meters!
 >
@@ -1431,7 +1432,7 @@ src\MissionGunner\
   Mutators.cs                       the nine AHEADS mutators, their groups, and the voice device list
   HudRunner.cs                      per-frame driver for the overlays
   HudStyle.cs                       shared Ravenfield-style look: game font, outlines, team colours
-  Phrases.cs                        several wordings of one radio line, never the same twice in a row
+  Phrases.cs                        the wordings of one radio line: 56 kinds, 485 lines between them
   Callsigns.cs                      squad callsigns: NATO letter and platoon number
   Features\
     Vegetation.cs                   feature 1 - terrain settings and the re-apply runner
@@ -2005,3 +2006,13 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   distance, through the ear pro like any other sound. A leader on another squad calling the platoon
   net is not in the world at all, so that one stays a transmission in the ear - `spatialBlend` 0 and
   `bypassListenerEffects`, so it is not muffled by the earpieces.
+- Three wordings of one line is not variety, it is a rotation: a squad that calls the same contact
+  four times in a minute says the same sentence every fourth time. What the ear notices is not the
+  count but whether a sentence could plausibly be said twice in ten seconds. Every set is now long
+  enough that a match does not get round it - 485 lines over 56 kinds, the busiest being contact
+  reports (11) and drills (9 to 12). Adding a wording is also the cheapest change in the mod, so
+  there is no reason for any line to be short of them.
+- The risk in a phrase set is the placeholders: `CloseReport` takes a target, a bearing and a range,
+  and a wording with the bearing and range the other way round is a call nobody can act on. Every
+  variant in a set has to carry the same `{n}` holes; that is worth checking whenever a set is
+  edited, not by reading 485 strings but by diffing the placeholder signature of each one.

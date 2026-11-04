@@ -37,38 +37,68 @@ namespace MissionGunner
         private static readonly PhraseSet MountNow = new PhraseSet(
             "Mount up!",
             "Everybody in!",
-            "Load up, we're moving!");
+            "Load up, we're moving!",
+            "Get in, we're rolling!",
+            "On the vehicle, mount up!",
+            "Load up, let's go!",
+            "Everybody aboard!",
+            "In you go, we're moving!");
 
         private static readonly PhraseSet MountPrompt = new PhraseSet(
             "Mount up, get in the {0}{1}!",
             "Get in the {0}{1}, let's go!",
             "We're on the {0}{1}, mount up!",
-            "Come on, the {0}{1}, mount up!");
+            "Come on, the {0}{1}, mount up!",
+            "The {0}{1}, get in!",
+            "Over here, the {0}{1}!",
+            "Onto the {0}{1}, we're rolling!",
+            "Your ride, the {0}{1}, get in!");
 
         private static readonly PhraseSet MountWait = new PhraseSet(
             "Waiting on you, the {0}{1}!",
             "We're holding for you, {0}{1}!",
-            "Still waiting on you, {0}{1}!");
+            "Still waiting on you, {0}{1}!",
+            "We need you, the {0}{1}!",
+            "Come on, {0}{1}, we're waiting!",
+            "We can't go without you, {0}{1}!",
+            "Standing by, {0}{1}!",
+            "The {0}{1} is waiting on you!");
 
         private static readonly PhraseSet MountAbandon = new PhraseSet(
             "Forget the {0}, we move on foot!",
             "Leave the {0}, we walk!",
-            "The {0} is not happening, on foot!");
+            "The {0} is not happening, on foot!",
+            "Abandon the {0}, we go on foot!",
+            "The {0} is holding us up, we walk!",
+            "No more waiting, we leave the {0}!",
+            "Ditch the {0}, on foot!");
 
         private static readonly PhraseSet NoRoom = new PhraseSet(
             "No room for all of us, we go on foot!",
             "Not enough seats, we walk!",
-            "We don't all fit, on foot!");
+            "We don't all fit, on foot!",
+            "No seats for the team, we walk!",
+            "Too many of us, we go on foot!",
+            "That's not enough seats, we walk!",
+            "We're not splitting, on foot!");
 
         private static readonly PhraseSet PlayerDismounted = new PhraseSet(
             "Everybody out, we move on foot!",
             "Off the vehicle, we go on foot!",
-            "Dismount, we're walking!");
+            "Dismount, we're walking!",
+            "Out, we're walking!",
+            "Off, everybody, we move!",
+            "Dismount, on foot!",
+            "Everybody off, we're on foot!");
 
         private static readonly PhraseSet ExitVehicle = new PhraseSet(
             "Dismount! Everybody out!",
             "Everybody out!",
-            "Off the vehicle, go!");
+            "Off the vehicle, go!",
+            "Out! Move!",
+            "Dismount, move out!",
+            "Everybody off, go!",
+            "Out of the vehicle!");
 
         private static Vehicle _mountVehicle;
         private static float _mountSince;

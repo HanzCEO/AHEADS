@@ -11,63 +11,122 @@ namespace MissionGunner
             "Move out! We're taking {0}",
             "Let's go, we're on {0}",
             "Push to {0}, on me",
-            "We're taking {0}, move out");
+            "We're taking {0}, move out",
+            "We're on {0}, move!",
+            "Take {0}, on me!",
+            "Go, {0}, move out!",
+            "Pushing to {0} now",
+            "Let's take {0}!",
+            "On me, we're going to {0}!");
 
         private static readonly PhraseSet AttackNoTarget = new PhraseSet(
             "Move out! We're going in",
             "Let's go, we're pushing in",
-            "On me, we're taking it to them");
+            "On me, we're taking it to them",
+            "Move out, we're going in!",
+            "Pushing in, on me!",
+            "Let's go, take it to them!",
+            "We're going in, stay tight!",
+            "On me, we're in",
+            "Everybody up, we're moving!");
 
         private static readonly PhraseSet DefendOrder = new PhraseSet(
             "Dig in, we're holding {0}",
             "Set up on {0}, this is our line",
             "Take cover, we're holding {0}",
-            "We hold {0}, dig in");
+            "We hold {0}, dig in",
+            "Hold {0}, set up!",
+            "We've got {0}, dig in!",
+            "Set up at {0}, we hold!",
+            "Take {0}, hold it!",
+            "Good ground at {0}, we stay",
+            "Dig in on {0}, this is our line");
 
         private static readonly PhraseSet DefendNoTarget = new PhraseSet(
             "Dig in, we hold here",
             "Set up here, this is our line",
-            "We hold this ground, dig in");
+            "We hold this ground, dig in",
+            "Dig in here, we hold",
+            "Set up, this ground is ours",
+            "We're holding here, dig in!",
+            "Take cover, this is our line",
+            "Nobody moves, we hold here",
+            "This is the line, dig in!");
 
         private static readonly PhraseSet MoveOrder = new PhraseSet(
             "On me, moving to {0}",
             "Follow me, we're going to {0}",
             "We're moving out to {0}",
-            "On me, we push to {0}");
+            "On me, we push to {0}",
+            "Move out to {0}!",
+            "We're going to {0}, on me",
+            "Follow me to {0}!",
+            "Heading for {0}!",
+            "On me, {0}, move!",
+            "Everyone on me, we're off to {0}");
 
         private static readonly PhraseSet MoveNoTarget = new PhraseSet(
             "On me, we're moving",
             "Follow me, we're moving out",
-            "Let's go, on me");
+            "Let's go, on me",
+            "On me, moving out!",
+            "Let's move, on me",
+            "Follow me, let's go",
+            "We're moving out, on me",
+            "Come on, on me!",
+            "On me, we're going");
 
         private static readonly PhraseSet PatrolBaseOrder = new PhraseSet(
             "Patrolling around {0}",
             "We'll walk a loop around {0}",
             "Patrol pattern around {0}",
-            "Eyes open, patrolling {0}");
+            "Eyes open, patrolling {0}",
+            "We're on patrol around {0}",
+            "Walking the ground at {0}",
+            "Loop around {0}, eyes open",
+            "We patrol {0}, keep interval");
 
         private static readonly PhraseSet PatrolBaseNoTarget = new PhraseSet(
             "Patrolling the area",
             "We'll walk a loop here",
-            "Patrol pattern, eyes open");
+            "Patrol pattern, eyes open",
+            "We're on patrol here",
+            "Walking the ground here",
+            "Loop here, eyes open",
+            "Patrol pattern, keep interval");
 
         private static readonly PhraseSet RoamOrder = new PhraseSet(
             "We're roaming. Eyes open",
             "No fixed position, stay sharp",
             "We're on patrol, watch your sectors",
-            "Free to roam, keep your eyes up");
+            "Free to roam, keep your eyes up",
+            "Roaming, eyes open",
+            "No position, we're moving",
+            "We're roving, keep your heads up",
+            "Free move, watch your sectors",
+            "No ground to hold, stay sharp");
 
         private static readonly PhraseSet RepairOrder = new PhraseSet(
             "Moving to patch up our vehicles",
             "Let's get the vehicles fixed",
             "Back to the vehicles, they need repairs",
-            "We're on vehicle repairs, cover us");
+            "We're on vehicle repairs, cover us",
+            "To the vehicles, we patch them up",
+            "We're fixing the vehicles, cover us",
+            "Vehicle repairs, on me",
+            "Back to the vehicles, they're hurt",
+            "The vehicles need work, on me");
 
         private static readonly PhraseSet PatrolRouteOrder = new PhraseSet(
             "Patrolling the route. Stay tight",
             "On the route, keep interval",
             "Walking the patrol route, stay sharp",
-            "Patrol route, watch the flanks");
+            "Patrol route, watch the flanks",
+            "On the route, stay tight",
+            "We're on the patrol route",
+            "Patrol route, keep your spacing",
+            "Along the route, eyes open",
+            "The route, keep it tight");
 
         // Two callsigns in every line, speaker first and the squad being helped second. "We're
         // flanking your left" on its own does not say who is talking or who "your" is, and on a net
@@ -76,13 +135,23 @@ namespace MissionGunner
             "{0}, {1}: we're flanking your {2}!",
             "{0} to {1}: we're flanking your {2}!",
             "{0}, {1}, we're flanking your {2}, coming in!",
-            "{1}, {0}: we're flanking your {2}!");
+            "{1}, {0}: we're flanking your {2}!",
+            "{0}, {1}: coming round your {2}!",
+            "{0} to {1}: we're on your {2}, coming in!",
+            "{0}, {1}, we're hitting them from your {2}!",
+            "{1}, {0}: we're coming in on your {2}!",
+            "{0}, {1}: we've got the {2}, coming in!");
 
         private static readonly PhraseSet FlankAway = new PhraseSet(
             "{0}, {1}: we're flanking your {2}, on me!",
             "{0} to {1}: we're flanking your {2}, on me!",
             "{1}, {0}: we're flanking your {2}, moving on it!",
-            "{0}, {1}, we're flanking your {2}, follow me!");
+            "{0}, {1}, we're flanking your {2}, follow me!",
+            "{0}, {1}: taking the {2}, on me!",
+            "{0} to {1}: going round your {2}, follow me!",
+            "{0}, {1}, up the {2}, on me!",
+            "{1}, {0}: we're on their {2}, moving!",
+            "{0}, {1}: round the {2} now, on me!");
 
         /// <summary>Polled from <see cref="HudRunner.Update"/>; callouts and chat expiry live here.</summary>
         internal static void Tick()
