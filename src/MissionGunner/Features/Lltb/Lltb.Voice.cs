@@ -194,10 +194,19 @@ namespace MissionGunner
                 return;
             }
 
-            int id = _voice.Say(VoiceFor(speaker), stressed && VoiceStressed.Value ? 1f : 0f, message);
+            // The chat box shows the line as it is written; the mouth says what a soldier would say
+            // - "six niner" rather than "sixty nine", "anti air" rather than a noise. See Speech.
+            string spoken = Speech.Say(message);
+
+            int id = _voice.Say(VoiceFor(speaker), stressed && VoiceStressed.Value ? 1f : 0f, spoken);
             if (id >= 0)
             {
                 VoicePending[id] = new PendingLine { Speaker = speaker, Requested = Time.realtimeSinceStartup };
+
+                if (Diagnostic.Value && spoken != message)
+                {
+                    MissionGunnerPlugin.Log.LogInfo("\"" + message + "\" is spoken as \"" + spoken + "\"");
+                }
             }
         }
 

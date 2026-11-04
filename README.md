@@ -493,7 +493,9 @@ where it was. Now the fire team rides together or walks together:
 A callout is phrased the way a soldier would say it, and each kind of callout has several wordings,
 picked at random with no immediate repeat, so a long firefight does not say one sentence over and
 over. There are **56 kinds of line and 485 wordings between them** - the longest lists are the
-contact reports and the drills, the shortest are one-line acknowledgements:
+contact reports and the drills, the shortest are one-line acknowledgements. What is *said* differs
+from what is *written* for figures and abbreviations: see [What it says](#what-it-says) under squad
+voices.
 
 > Enemy squad of 6, bearing 280, 100 meters!
 >
@@ -726,6 +728,31 @@ Brotherhood` mutator's settings, past the ear pro so it stays clear over gunfire
 The platoon ear can be `Left ear`, `Right ear` or `Both ears`. Nobody talks over
 themselves; a squadmate's next line waits until their last one ends. A line that has waited more
 than 8 seconds is dropped, and everything still waiting is dropped when the player dies.
+
+### What it says
+
+The chat box is read, so it shows a bearing as `69` and an anti-air gun as `AA`. The voice is heard
+once, with no chance to look again, so it says what a soldier would say:
+
+| Chat | Voice | Why |
+| --- | --- | --- |
+| `bearing 69` | *bearing six niner* | A bearing is read digit by digit - "sixty nine" against "seventy nine" is a call pointing at the wrong place, and nine is "niner" because that is the digit a bad channel turns into "five". |
+| `100 meters` | *one zero zero meters* | A range is a figure too. |
+| `Enemy squad of 12` | *Enemy squad of twelve* | A count is not: nobody counts a fire team thirty at a time, so a number that is not a figure is left to the synthesiser, which says it the way English does. |
+| `AA` | *anti air* | An abbreviation is a shape on a screen and a noise in a mouth. |
+| `APC` | *ay pee see* | Anything in capitals that is not in the table is spelled out, letter names spelled as words - a lone `A` is the article, not the letter. |
+
+Figures are a number of three digits or more, or a number after `bearing`, `grid`, `range`,
+`callsign` or `about`, or before `meters`, `clicks`, `km` or `degrees`. That is the whole rule, and it
+is what keeps a two-digit count from being read out as digits while a two-digit bearing always is.
+
+The line in the chat box is never changed - it is the one that has to be readable - and the spoken
+version is made from it at the moment it is spoken. With `Log diagnostics` on, every line that is said
+differently is logged both ways:
+
+```
+"Taking fire from bearing 69!" is spoken as "Taking fire from bearing six niner!"
+```
 
 Settings, under `[Squad voices]`:
 
@@ -1433,6 +1460,7 @@ src\MissionGunner\
   HudRunner.cs                      per-frame driver for the overlays
   HudStyle.cs                       shared Ravenfield-style look: game font, outlines, team colours
   Phrases.cs                        the wordings of one radio line: 56 kinds, 485 lines between them
+  Speech.cs                         what a chat line sounds like said out loud: figures and abbreviations
   Callsigns.cs                      squad callsigns: NATO letter and platoon number
   Features\
     Vegetation.cs                   feature 1 - terrain settings and the re-apply runner
@@ -2016,3 +2044,13 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   and a wording with the bearing and range the other way round is a call nobody can act on. Every
   variant in a set has to carry the same `{n}` holes; that is worth checking whenever a set is
   edited, not by reading 485 strings but by diffing the placeholder signature of each one.
+- Text that is read and text that is spoken are two different products. The chat box can be scanned at
+  leisure and a bearing written `69` is unambiguous on a screen; a voice is heard once, over gunfire,
+  and "sixty nine" against "seventy nine" is a call pointing the squad at the wrong hill. So the chat
+  line is never altered and the spoken line is derived from it - figures digit by digit, abbreviations
+  as words. Anywhere the two differ, the reason is that one of them is being listened to and the other
+  is being looked at.
+- A lone capital is not a letter to any synthesiser: `A` is the article and comes out as a schwa. An
+  abbreviation that has to be spelled out is written as letter *names* - `ay pee see` - not as capitals
+  with spaces between them. And "niner" is not in the lexicon either, but the neural G2P reads it the
+  way a CMUdict-trained model reads `-iner`: /ˈnaɪnər/, which is what is wanted, so it needs no help.
