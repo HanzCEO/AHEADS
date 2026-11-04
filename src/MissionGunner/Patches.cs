@@ -390,6 +390,7 @@ namespace MissionGunner
             private static void Postfix(Actor __instance)
             {
                 Lltb.OnActorSpawned(__instance);
+                NerveSystem.OnPlayerSpawned(__instance);
             }
         }
 

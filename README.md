@@ -1166,13 +1166,17 @@ crossing the screen. It stays black until you are back in the world, and then th
 the same curve. `Hold the black until you respawn` is on by default; turning it off lifts the black
 after a moment instead and lets the death camera through.
 
-**The black is held until the respawn, not for a moment.** It used to open on a timer about a second
-after the fade finished, which is a fraction of the wait: Ravenfield takes at least six seconds to
-respawn the player, so the death screen appeared to "suddenly open up" while the player was still
-dead and waiting. It now opens for one reason only - the player is alive again - plus the cases where
-there is no respawn coming at all: the match is over, or the game has put the player in the spectator
-view. There is still a long backstop (45 s) so a death that can never resolve cannot leave the screen
-black for the rest of the session.
+**The black is held until the respawn, with no timer at all.** It used to open on a timer about a
+second after the fade finished, which is a fraction of the wait: Ravenfield takes at least six seconds
+to respawn the player, so the death screen appeared to "suddenly open up" while the player was still
+dead and waiting. It opens for one reason only - the player is alive again - plus the cases where there
+is no respawn coming at all: the match is over, or the game has put the player in the spectator view.
+
+It does not lift after a long wait either. There used to be a 45 second backstop "so a death that can
+never resolve cannot leave the screen black for the rest of the session", and 45 seconds is exactly the
+kind of time a player takes to read the spawn map or step away from the keyboard: the screen came back
+on a player who had not spawned. The question the hold asks is *is this death going to resolve?*, and
+that is answered by the match state, not by a stopwatch.
 
 **One fade per death.** The fade used to restart every couple of seconds while the player was dead:
 it finished, the poll saw a still-dead player, and it began again. A death is now recorded once, and
@@ -1201,6 +1205,12 @@ from a clear screen: the player is in black and in the deafened mix from the ins
 appears, with nothing to fade from, and the reveal then opens both together over `RevealSeconds`. It
 reads as waking up rather than as arriving. Coming back from a death is quicker (1.5 s), so the world
 is already there when you can move again.
+
+It is keyed to the **spawn**, not to "the player is alive": the black is put on from the
+`Actor.SpawnAt` postfix for the local player's actor, because the game can have a player actor a
+moment before it actually spawns it, and a black-and-deafen started then opens again within the second
+- so on a slow deployment the whole effect is gone before the player has seen the world, and the real
+spawn has none.
 
 Two things make it work:
 
@@ -1947,3 +1957,12 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 - `RoleSetFor` takes the squad size including the player, so a four-man team is leader plus three and
   a fifth man is the one who tips it into two fire teams. The assault role exists only above that
   line: a single fire team has nothing for an assaulter to do that a rifleman is not already doing.
+- A "backstop" on a hold is just a timer with a longer number. The death black is held until the
+  player is alive again, and the only way out for a death that will never resolve is asking whether
+  the match is over or the player has been put in the spectator view. 45 s looked generous and was
+  not: reading the spawn map, picking a loadout and stepping away all take longer, and the screen came
+  back on a player who had not spawned.
+- "The player is alive" is not "the player has spawned". The game can have the local player's actor
+  while it is still on its way into the world, and an effect started on that actor is spent before the
+  deployment happens. `Actor.SpawnAt` for the actor whose `controller` is an `FpsActorController` is
+  the moment itself.

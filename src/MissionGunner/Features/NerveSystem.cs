@@ -113,10 +113,12 @@ namespace MissionGunner
         // player can move again, not arrive after it.
         private const float RevealSeconds = 0.55f;
 
-        // A death that never resolves must not leave the screen black for the rest of the session.
-        // This is a backstop, not the design: the black is held until the player is back in the
-        // world, and Ravenfield can take well over ten seconds to respawn them in some modes.
-        private const float MaxHoldSeconds = 45f;
+        // The hold has no timer, deliberately. A 45 second backstop was the thing that lifted the
+        // black on a player who had not spawned yet - the wait can be a minute or more when the map
+        // is being read or the player has stepped away, and the screen has no business coming back
+        // before they are actually in the world. DeathIsOver is the way out, and it answers the
+        // question the hold is really asking - is this death going to resolve at all? - rather than
+        // counting seconds.
 
         // The fade is exponential-out: most of the change happens in the first third and the rest
         // settles, which reads as lights going out rather than as a linear wipe. The constant is the
@@ -155,6 +157,10 @@ namespace MissionGunner
         // The level's first deployment has been put on in black and in silence.
         private static bool _woke;
 
+        // The local player's actor has been through Actor.SpawnAt this level: the deployment has
+        // happened, not merely a body existing that the game is about to put in the world.
+        private static bool _spawned;
+
         private static Texture2D _texture;
         private static Color32[] _pixels;
         private static float _textureAt = -1f;
@@ -172,6 +178,30 @@ namespace MissionGunner
             _deathSeen = false;
             _openedAlive = false;
             _woke = false;
+            _spawned = false;
+        }
+
+        /// <summary>
+        /// Called from the <c>Actor.SpawnAt</c> postfix when the local player's actor is put into the
+        /// world - the one moment the first deployment actually happens.
+        ///
+        /// Watching for "the player is alive" instead fires too early: the game can have the player's
+        /// actor while it is still on its way in, and a black-and-deafen put on for that actor opens
+        /// again within the second, long before the player has deployed. On a slow spawn that is the
+        /// whole effect, gone before it was due. This is the spawn itself, so the black is on the
+        /// instant the player appears.
+        /// </summary>
+        internal static void OnPlayerSpawned(Actor actor)
+        {
+            // The local player is the only actor in the game driven by an FpsActorController, so
+            // this needs nothing else: no reliance on LocalPlayer being wired up yet, and no
+            // mistaking a bot for the player.
+            if (actor == null || !(actor.controller is FpsActorController))
+            {
+                return;
+            }
+
+            _spawned = true;
         }
 
         /// <summary>Watches the player's death and runs the fade. Called from <see cref="HudRunner"/>'s Update.</summary>
@@ -193,8 +223,10 @@ namespace MissionGunner
             // The level's first deployment: the player comes out of the black and out of the
             // silence rather than into them. Nothing has been seen or heard yet, so there is nothing
             // to fade from - both are simply on at the instant the world appears, and the reveal
-            // below opens them together.
-            if (alive && !_woke)
+            // below opens them together. It waits for the spawn itself, not for "alive": an actor
+            // that exists a moment before it is spawned would put the black on a screen the player
+            // never sees, and the real deployment would then have none.
+            if (alive && !_woke && _spawned)
             {
                 Wake(now);
             }
@@ -225,10 +257,13 @@ namespace MissionGunner
                     break;
 
                 case Phase.Held:
-                    // The black stays until the player is back in the world. Opening it on a timer
-                    // was the bug: a death takes at least six seconds to resolve and the view was
-                    // opening on a still-dead player about a second after it went dark, so the death
-                    // screen appeared to "suddenly open up" before the respawn had happened at all.
+                    // The black stays until the player is back in the world, however long that
+                    // takes. Opening it on a timer was the bug: a death takes at least six seconds
+                    // to resolve and the view was opening on a still-dead player about a second
+                    // after it went dark, so the death screen appeared to "suddenly open up" before
+                    // the respawn had happened at all. A backstop long enough not to matter in a
+                    // normal death is still short enough to lift the black on a player who is
+                    // taking their time over the spawn map.
                     if (alive || DeathIsOver(player))
                     {
                         Begin(Phase.Opening, now);
@@ -236,12 +271,6 @@ namespace MissionGunner
                     else if (!StayBlack && now - _phaseStart >= HoldSeconds)
                     {
                         // Turned off deliberately: the death camera is shown instead of held.
-                        Begin(Phase.Opening, now);
-                    }
-                    else if (now - _phaseStart >= MaxHoldSeconds)
-                    {
-                        // Backstop for a death that can never resolve. Long enough that a normal
-                        // respawn always comes first.
                         Begin(Phase.Opening, now);
                     }
 
@@ -386,6 +415,10 @@ namespace MissionGunner
 
             Fade(true, 0f);
             Begin(Phase.Opening, now);
+
+            MissionGunnerPlugin.Log.LogInfo(
+                "nerve system: the first deployment - black and deaf from the spawn, opening over " +
+                RevealSeconds + "s.");
         }
 
         private static void StartDeafen(float now)
