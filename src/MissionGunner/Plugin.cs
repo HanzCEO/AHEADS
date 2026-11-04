@@ -525,6 +525,14 @@ namespace MissionGunner
                 "where it fell. The key and how long dropped kit stays are on the AHEADS: Inventory " +
                 "System mutator.");
 
+            Penetration.Enabled = Config.Bind(
+                "Shoot through walls", "Enabled", true,
+                "Master switch. A round that hits cover it can get through keeps going instead of " +
+                "stopping at it, with less energy on the far side: fences, glass and thin walls cost " +
+                "a rifle little, thick masonry stops it, and a rocket passes a fence and detonates " +
+                "on the wall behind. How hard rounds hit the world is on the AHEADS: Shoot Through " +
+                "Walls mutator.");
+
             Logger.LogInfo("Mission Gunner loaded.");
 
             // PatchAll(Type) only scans that type's nested types, and it silently found none of this
@@ -591,6 +599,7 @@ namespace MissionGunner
             NerveSystem.Reset();
             Fx.Reset();
             Inventory.Reset();
+            Penetration.Reset();
             BotDirector.Reset();
 
             // Squad callsigns are handed out per squad object; the squads belong to the old level.

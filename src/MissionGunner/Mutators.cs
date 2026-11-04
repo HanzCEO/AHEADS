@@ -13,7 +13,7 @@ using UnityEngine;
 namespace MissionGunner
 {
     /// <summary>
-    /// The mod's mutators in the game's own mutator picker: nine of them, named "AHEADS: Name".
+    /// The mod's mutators in the game's own mutator picker: ten of them, named "AHEADS: Name".
     ///
     /// Several features share one mutator, because they are one way to play rather than one apiece:
     /// Compass and Harp Visor are what you see (Vision Pro), the four bot behaviour features are how
@@ -45,6 +45,8 @@ namespace MissionGunner
     /// feels rather than about what the bots do. Everything it will grow into belongs there. FX is
     /// the other one that is about the player's picture of the battle rather than about the bots,
     /// and the Inventory System is the other one about the player's kit rather than about the game's.
+    /// Shoot Through Walls is the one about what the world is made of: it changes what every round in
+    /// the fight does to cover, both teams' alike, so it is neither a bot feature nor a player one.
     ///
     /// Full Vegetation Render carries every draw distance (<see cref="Vegetation"/>): grass, the
     /// full-detail radius, the vegetation and tree cut-offs, the terrain-tree LOD knobs and the
@@ -52,7 +54,9 @@ namespace MissionGunner
     /// Suppression (<see cref="Suppression"/>): the vignette, the chromatic aberration and saturation
     /// shift of the picture, the concussion and how long it lasts. The
     /// Inventory System carries two, the one key and how long dropped kit stays: the key is a
-    /// dropdown because the game's mutator panels have no key field.
+    /// dropdown because the game's mutator panels have no key field. Shoot Through Walls carries four:
+    /// how hard rounds hit cover, how many surfaces one round may cross, how much damage is left
+    /// after each, and whether every crossing is logged.
     /// The Harp Visor carries two (<see cref="Visor"/>): marker size and spotting range. Bot
     /// Navigation carries three (<see cref="Milsim"/>): bound length, corner check and squad spacing.
     /// Squad Voices carries three: which ear the squad net and the platoon net each play in
@@ -81,7 +85,8 @@ namespace MissionGunner
             Platoon,
             NerveSystem,
             Explosions,
-            Inventory
+            Inventory,
+            ShootThroughWalls
         }
 
         /// <summary>The mutators in the picker. <see cref="Names"/> is in this order.</summary>
@@ -95,7 +100,8 @@ namespace MissionGunner
             Brotherhood,
             NerveSystem,
             Fx,
-            Inventory
+            Inventory,
+            ShootThroughWalls
         }
 
         private const string DeviceField = "device";
@@ -143,7 +149,9 @@ namespace MissionGunner
 
             Row(Feature.Explosions, Picker.Fx, "explosions", null),
 
-            Row(Feature.Inventory, Picker.Inventory, "inventory", null)
+            Row(Feature.Inventory, Picker.Inventory, "inventory", null),
+
+            Row(Feature.ShootThroughWalls, Picker.ShootThroughWalls, "shootThroughWalls", null)
         };
 
         private static readonly string[] Names =
@@ -156,7 +164,8 @@ namespace MissionGunner
             "AHEADS: The Brotherhood",
             "AHEADS: Nerve System",
             "AHEADS: FX",
-            "AHEADS: Inventory System"
+            "AHEADS: Inventory System",
+            "AHEADS: Shoot Through Walls"
         };
 
         private static readonly string[] Descriptions =
@@ -185,7 +194,10 @@ namespace MissionGunner
                 "close one whites out the screen, shakes the camera and lights the ground.",
             "Kit changes hands: put the weapon in your hands on the ground with one key and pick up " +
                 "what you are aiming at, and a bot that dies leaves everything it was carrying where " +
-                "it fell. Nothing is carried in an inventory - the five slots are the inventory."
+                "it fell. Nothing is carried in an inventory - the five slots are the inventory.",
+            "Rounds go through cover instead of stopping at it: a fence or a window costs a rifle round " +
+                "almost nothing, plasterboard and planks cost it some of its energy, and a concrete " +
+                "wall still stops it. A rocket goes through a fence and detonates on the wall behind it."
         };
 
         private static readonly Color32[] Accents =
@@ -198,7 +210,8 @@ namespace MissionGunner
             new Color32(150, 60, 50, 255),
             new Color32(48, 44, 52, 255),
             new Color32(112, 66, 30, 255),
-            new Color32(86, 84, 60, 255)
+            new Color32(86, 84, 60, 255),
+            new Color32(58, 66, 74, 255)
         };
 
         private static readonly MethodInfo RegisterMutator = AccessTools.Method(typeof(ModManager), "RegisterMutator");
@@ -661,6 +674,14 @@ namespace MissionGunner
                 case Feature.Inventory:
                     dropdowns.Add(Choice(Inventory.KeyId, "Drop / pick up key", order, Inventory.KeyLabels, 0));
                     ranges.Add(Slider(Inventory.LifetimeId, "Items last (s)", order + 1, Inventory.DefaultLifetime, 10f, 300f, true));
+                    break;
+
+                // How hard rounds hit the world, and what is left of them afterwards.
+                case Feature.ShootThroughWalls:
+                    ranges.Add(Slider(Penetration.PowerId, "Penetration power", order, Penetration.DefaultPower, 0.2f, 3f, false));
+                    ranges.Add(Slider(Penetration.LayersId, "Walls per round", order + 1, Penetration.DefaultLayers, 1f, 6f, true));
+                    ranges.Add(Slider(Penetration.KeepId, "Damage kept per wall", order + 2, Penetration.DefaultKeep, 0.1f, 1f, false));
+                    bools.Add(Checkbox(Penetration.LogId, "Log every penetration", order + 3, false));
                     break;
             }
         }

@@ -9,7 +9,7 @@ mutators you want when you set up a match; a feature runs only in a match its mu
 and only while its own box on that mutator is still on. They are off until you tick them, and the
 game saves them with the rest of the setup, like any mutator.
 
-There are nine mutators. Features that are one way of playing share one of them:
+There are ten mutators. Features that are one way of playing share one of them:
 
 | Mutator | Groups on its settings button |
 | --- | --- |
@@ -22,6 +22,7 @@ There are nine mutators. Features that are one way of playing share one of them:
 | `AHEADS: Nerve System` | 14 - what the player feels; it starts with dying |
 | `AHEADS: FX` | 15 - explosions |
 | `AHEADS: Inventory System` | 16 - dropping, picking up, and what the dead leave behind |
+| `AHEADS: Shoot Through Walls` | 17 - what a round does to the cover it hits |
 
 Ticking a mutator does not switch its features on by itself. Each feature has its own tick box on
 the mutator's settings button, under a header naming it, and every box starts on: tick `AHEADS: Bot
@@ -43,9 +44,11 @@ its own because it is not about the bots (feature 14): it holds the blackout len
 black holds until you respawn. FX stands on its own for the same reason (feature 15): it holds the
 size of an explosion, how long its smoke hangs, how hard it shakes the camera and whether a close one
 whites out the screen. The Inventory System stands on its own because it is about the player's kit
-(feature 16): it holds the one key and how long dropped kit stays. A feature's `Enabled`
-(or `Full vegetation render`) entry in the config is still a master switch: off, its box on the
-mutator does nothing.
+(feature 16): it holds the one key and how long dropped kit stays. Shoot Through Walls stands on its
+own because it is about the world rather than about either side (feature 17): it holds how hard rounds
+hit cover, how many surfaces one round may cross, and how much of it is left after each. A feature's
+`Enabled` (or `Full vegetation render`) entry in the config is still a master switch: off, its box on
+the mutator does nothing.
 
 The game only knows mutators from content mods, so the plugin adds these to its list
 (`Mutators.cs`) whenever the game finishes loading content. The game renders a mutator's
@@ -1450,13 +1453,77 @@ Under `[Inventory system]` in the config:
 At most 100 items are kept; dropping a hundred and first removes the oldest. A new level clears them
 all.
 
+## Feature 17 - shoot through walls
+
+A round that hits cover it can get through keeps going instead of being spent on it, with less energy
+on the far side. Vanilla is binary: a projectile hits a collider and dies, unless that collider carries
+the `Piercable` tag, in which case the old "piercing" path disables it for one raycast, finds what is
+behind within five metres, damages *that* - and kills the round anyway. So a fence in vanilla does not
+save the man behind it, but it does eat the bullet, and a wall always does.
+
+Two numbers decide it, and both are measured rather than guessed:
+
+| Question | How it is answered |
+| --- | --- |
+| **How much wall is it?** | The thickness is measured where the round met it: a ray is cast back at the surface from just beyond it, restricted to static level geometry, and the distance from the entry face to the far face of the same collider is the thickness. A mesh with no far face within reach is treated as solid - guessing "thin" is how a round ends up flying through a warehouse. |
+| **What is it made of?** | A `Piercable` collider is the game's own list of fences, railings and glass, and costs a round almost nothing. A collider whose name says it is flimsy - fence, wire, glass, window, plank, board, wood, door, sheet, grill - costs a third of its measured thickness. Everything else costs its full thickness. |
+
+Each projectile carries a budget in metres of plain wall, taken from its own damage: a 5.56 rifle is
+about **18 cm**, which is a plasterboard wall with room to spare and a concrete wall not at all. A
+weapon with twice the damage gets twice the budget, which is roughly how full-power rifle and
+machine-gun rounds behave against masonry. Ground absorbs outright, and so does anything with a
+rigidbody - a crate is knocked over, not passed through - and so is a `Destructible`, because a pallet
+or a fence panel is meant to be shot to pieces rather than shot through.
+
+| Round | Crosses | Does not |
+| --- | --- | --- |
+| Rifle, 18 cm budget | A fence, a window, a plasterboard wall, a shed | A 30 cm concrete wall, a bunker, the ground |
+| Pistol, 5 cm budget | A fence, a pane of glass, a plywood door | A plasterboard wall at distance |
+| Rocket | Nothing by penetration - it passes a fence and detonates on the first wall behind it | - |
+
+**What is left of it.** Crossing a surface costs a round part of its damage, in proportion to how much
+of its budget the surface took: a chain-link fence barely touches it, a wall of its full thickness
+costs the whole of `Damage kept per wall` (0.55 by default). That is why a rifle comes out of a fence
+almost whole and out of a plasterboard wall doing a bit over half - and out of a brick wall not at all,
+because it never gets that far. The velocity drops with it, so the round also slows, and drops a little
+more over the distance left. Damage is scaled per projectile, never on the weapon's shared
+configuration asset, which every round of that weapon reads from.
+
+**A wall is not a shield.** The round is put down just past the far face of the surface it crossed,
+not at the end of the frame's step, so a man standing a metre behind plasterboard is still in front of
+it when it comes out. Without that a five-metre step would carry the round clean over him and the wall
+would save him by accident.
+
+**Cost.** Nothing per frame. The decision is hung on the projectile's own line-of-sight test, which the
+game already performs once per frame per round; the answer is turned into "nothing there", and the only
+added work is on the frame a round actually meets something it can cross - one probe raycast to measure
+the surface, against a 16-result buffer that is reused, and a dictionary lookup for its budget.
+
+### Settings
+
+On the `AHEADS: Shoot Through Walls` mutator's settings button:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | on | The feature's box on the mutator. |
+| `Penetration power` | `1` | Scales every round's budget. `2` makes every wall half as thick and lets a rifle through brick; `0.5` turns a rifle into a pistol. 0.2 to 3. |
+| `Walls per round` | `3` | The most *walls* one round may cross before it is spent. A fence panel or a pane of glass is not one of them - thin cover costs the round budget, not one of its three walls. 1 to 6. |
+| `Damage kept per wall` | `0.55` | What is left of the round's damage after crossing a wall of its full thickness. A fence costs a fraction of that, because it costs a fraction of the round's budget. 0.1 to 1. |
+| `Log every penetration` | off | Write every surface a round crosses to the log, with its measured thickness and what the round had left. |
+
+Under `[Shoot through walls]` in the config:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | `true` | Master switch. |
+
 ## Layout
 
 `
 src\MissionGunner\
   Plugin.cs                         entry point: config binding, Harmony, scene hooks, feature 1
   Patches.cs                        every Harmony patch, each forwarding to its feature
-  Mutators.cs                       the nine AHEADS mutators, their groups, and the voice device list
+  Mutators.cs                       the ten AHEADS mutators, their groups, and the voice device list
   HudRunner.cs                      per-frame driver for the overlays
   HudStyle.cs                       shared Ravenfield-style look: game font, outlines, team colours
   Phrases.cs                        the wordings of one radio line: 56 kinds, 485 lines between them
@@ -1493,6 +1560,7 @@ src\MissionGunner\
     NerveSystem.cs                  feature 14 - the death blackout, and what the player feels
     Fx.cs                           feature 15 - explosions: flash, fireball, shockwave, smoke
     Inventory.cs                    feature 16 - dropping and picking up kit, and what the dead leave
+    Penetration.cs                  feature 17 - what a round does to the cover it hits
     BotDirector.cs                  the arbiter: one decision per bot, for every movement seam
   MissionGunner.cfg.example         default config template
 build.ps1                           builds every .cs under src\MissionGunner and deploys
@@ -2054,3 +2122,23 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   abbreviation that has to be spelled out is written as letter *names* - `ay pee see` - not as capitals
   with spaces between them. And "niner" is not in the lexicon either, but the neural G2P reads it the
   way a CMUdict-trained model reads `-iner`: /ˈnaɪnər/, which is what is wanted, so it needs no help.
+- The game's own `piercing` path is not penetration: it disables the piercable collider for exactly one
+  raycast, finds what is behind it, damages that instead, and then spends the round anyway. A fence
+  therefore does not protect the man behind it in vanilla, but it does eat the bullet - which is why
+  shooting through a chain-link fence reads as the fence stopping the round.
+- A projectile's hit test is `ProjectileRaycast`, one call per round per frame, and it is called with
+  twice the frame's step. Turning its answer into "nothing there" is the whole mechanism: `Travel` then
+  moves the round its normal step, which is what carries it through. The reach asked for is therefore
+  exactly half of a distance already known, which is how the round can be placed precisely past the far
+  face instead of at the end of a five-metre jump - and a round that jumps five metres through a wall
+  skips the man standing behind it.
+- The thickness has to come from the *same collider* the round met, not from the first thing the probe
+  ray finds: casting back from beyond a wall passes through whatever else is standing behind it first.
+  Matching the collider is also what makes a 4 cm fence panel and a 40 cm bunker distinguishable with
+  one raycast.
+- Projectiles are pooled, so anything hung on one has to be cleared when it is fired again as well as
+  when it is put back: the instance id of the round that crossed a wall is the instance id of the next
+  round out of that pool.
+- Harmony does accept a `ref` parameter in a postfix for a method's `out` parameter, and the value the
+  method wrote is there. That was checked outside the game before being relied on, because a postfix
+  that fails to bind fails silently.

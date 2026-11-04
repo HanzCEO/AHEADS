@@ -591,5 +591,64 @@ namespace MissionGunner
                 Suppression.OnExplosion(info);
             }
         }
+
+        // Projectile.ProjectileRaycast: the projectile's own line-of-sight test, and the single place
+        // the game decides a round has met something. Turning the result back into "nothing there"
+        // makes Travel move the round its whole step, which carries it through the surface - no extra
+        // raycast per frame, and the round is still a round on the far side.
+        [HarmonyPatch(typeof(Projectile), "ProjectileRaycast")]
+        private static class ProjectileRaycastPatch
+        {
+            private static void Postfix(Projectile __instance, Ray ray, float distance,
+                                        ref RaycastHit hitInfo, ref bool __result)
+            {
+                if (__result && Penetration.Pierces(__instance, ray, distance, hitInfo))
+                {
+                    __result = false;
+                }
+            }
+        }
+
+        // Projectile.Damage / BalanceDamage: a round that has crossed a wall does less than a round
+        // that has not. The scale is per projectile, because the configuration is shared by every
+        // round of that weapon and must never be written to.
+        [HarmonyPatch(typeof(Projectile), "Damage")]
+        private static class ProjectileDamagePatch
+        {
+            private static void Postfix(Projectile __instance, ref float __result)
+            {
+                __result *= Penetration.Scale(__instance);
+            }
+        }
+
+        [HarmonyPatch(typeof(Projectile), "BalanceDamage")]
+        private static class ProjectileBalanceDamagePatch
+        {
+            private static void Postfix(Projectile __instance, ref float __result)
+            {
+                __result *= Penetration.Scale(__instance);
+            }
+        }
+
+        // A projectile is a pooled object, so its penetration state has to be cleared when it is
+        // fired again as well as when it is put back: an id that has been through a wall once is the
+        // same id the next round out of that pool uses.
+        [HarmonyPatch(typeof(Projectile), "StartTravelling")]
+        private static class ProjectileStartTravellingPatch
+        {
+            private static void Postfix(Projectile __instance)
+            {
+                Penetration.OnStartTravelling(__instance);
+            }
+        }
+
+        [HarmonyPatch(typeof(Projectile), "OnReturnedToPool")]
+        private static class ProjectileReturnedToPoolPatch
+        {
+            private static void Postfix(Projectile __instance)
+            {
+                Penetration.OnReturnedToPool(__instance);
+            }
+        }
     }
 }
