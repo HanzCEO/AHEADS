@@ -207,6 +207,17 @@ namespace MissionGunner
                 return false;
             }
 
+            // The game looks two steps ahead but the round only moves one. A wall in the second
+            // step is not reached this frame: let the round fly its step untouched and pay for the
+            // wall next frame, when it actually gets there. Charging now would charge the same wall
+            // again on the next frame - a round through one plasterboard wall arriving with a third
+            // of its damage, which is a hit that does nothing.
+            float step = distance * 0.5f;
+            if (hit.distance > step)
+            {
+                return true;
+            }
+
             // What the surface takes out of the round is in proportion to what it takes out of the
             // budget: a chain-link fence costs almost nothing and barely touches the round, a wall of
             // its full thickness costs the whole fraction. That is the difference between shooting
@@ -240,7 +251,6 @@ namespace MissionGunner
             // by that step. Next frame the round carries on from the hole rather than from the end of
             // a step five metres further on, which is what would otherwise let it fly straight past
             // the man standing behind the wall.
-            float step = distance * 0.5f;
             Vector3 exit = hit.point + ray.direction * (thickness + 0.02f);
             float advance = (exit - ray.origin).magnitude;
             if (advance > step)
@@ -352,6 +362,37 @@ namespace MissionGunner
         private static bool Thickness(Vector3 point, Vector3 direction, Collider target, out float thickness)
         {
             thickness = 0f;
+
+            // A concave mesh - a whole house baked into one collider - has more than one far face
+            // along the ray, and a raycast reports only one hit per collider: the backwards probe
+            // below would find the outer face of the far wall, measure the room in between as
+            // "wall", and put the round down on the far side of the house, straight past the man
+            // standing in the room. For those, look forward from inside instead, with back faces
+            // enabled: the first face met from inside is the exit of this wall and no other.
+            var mesh = target as MeshCollider;
+            if (mesh != null && !mesh.convex)
+            {
+                bool backfaces = Physics.queriesHitBackfaces;
+                Physics.queriesHitBackfaces = true;
+                RaycastHit exit;
+                bool found;
+                try
+                {
+                    found = target.Raycast(new Ray(point + direction * 0.002f, direction), out exit, ProbeMetres);
+                }
+                finally
+                {
+                    Physics.queriesHitBackfaces = backfaces;
+                }
+
+                if (!found)
+                {
+                    return false;
+                }
+
+                thickness = exit.distance + 0.002f;
+                return thickness > 0.003f;
+            }
 
             Vector3 from = point + direction * ProbeMetres;
             int count = Physics.RaycastNonAlloc(from, -direction, Hits, ProbeMetres, LevelMask);
