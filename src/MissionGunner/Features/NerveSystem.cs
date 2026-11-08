@@ -612,10 +612,19 @@ namespace MissionGunner
         }
 
         /// <summary>
-        /// A material from the game's own particle shaders, which are the only transparent ones this
-        /// build is known to have. The legacy particle shaders multiply their output by two, so the
-        /// tint is halved to keep the alpha that is asked for; the texture is black, so premultiplying
-        /// for the sprite fallback changes nothing.
+        /// A transparent material for the fade, drawn last and over everything the camera has drawn.
+        ///
+        /// It has to be both. In the normal transparent queue the quad is sorted with everything else
+        /// that is see-through, and a map's grass with its own alpha-blended shader in a later queue
+        /// is drawn on top of it - grass on a black screen. And with an ordinary depth test, a blade
+        /// of grass between the camera and the quad - a dead man's camera is lying in it - is in
+        /// front of the black. So the queue is the very last one, and the depth test is off.
+        ///
+        /// <c>UI/Default</c> is first because its depth test is a material setting
+        /// (<c>unity_GUIZTestMode</c>) and it is always in a build. The legacy particle shaders are the
+        /// fallback: they multiply their output by two, so their tint is halved to keep the alpha that
+        /// is asked for; the texture is black, so premultiplying for the sprite fallback changes
+        /// nothing.
         /// </summary>
         private static Material FadeMaterial()
         {
@@ -626,8 +635,8 @@ namespace MissionGunner
 
             string[] names =
             {
-                "Particles/Alpha Blended", "Legacy Shaders/Particles/Alpha Blended", "Sprites/Default",
-                "UI/Default"
+                "UI/Default", "Particles/Alpha Blended", "Legacy Shaders/Particles/Alpha Blended",
+                "Sprites/Default"
             };
 
             for (int i = 0; i < names.Length; i++)
@@ -650,6 +659,14 @@ namespace MissionGunner
                 }
 
                 _material.mainTexture = Texture2D.whiteTexture;
+
+                // Last thing the camera draws, and not hidden behind anything it drew.
+                _material.renderQueue = 5000;
+                _material.SetFloat("unity_GUIZTestMode", (float)UnityEngine.Rendering.CompareFunction.Always);
+                if (_material.HasProperty("_ZTest"))
+                {
+                    _material.SetFloat("_ZTest", (float)UnityEngine.Rendering.CompareFunction.Always);
+                }
 
                 MissionGunnerPlugin.Log.LogInfo(
                     "nerve system: the death fade is drawn under the game's UI, through the \"" + names[i] + "\" shader.");
