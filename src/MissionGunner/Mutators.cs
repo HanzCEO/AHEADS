@@ -107,6 +107,7 @@ namespace MissionGunner
         private const string DeviceField = "device";
 
         internal const string PlatoonCommsField = "platoonComms";
+        internal const string SquadCommsField = "squadComms";
         private static readonly string[] Ears = { "Left ear", "Right ear", "Both ears" };
 
         /// <summary>
@@ -466,9 +467,9 @@ namespace MissionGunner
         }
 
         /// <summary>
-        /// The stereo pan for the platoon net on the Squad voices group: -1 the left ear, 1 the right,
-        /// 0 both. It is the only net that plays in an ear - the fire team's own voices are heard
-        /// where the men are - so it is how a distant transmission is told apart from the world.
+        /// The stereo pan for a radio net on the Squad voices group: -1 the left ear, 1 the right,
+        /// 0 both. The squad net and the platoon net each have their own, so the fire team's radio
+        /// is told apart from another squad's transmission.
         /// </summary>
         internal static float CommsEar(string field, int fallback)
         {
@@ -640,15 +641,16 @@ namespace MissionGunner
                     break;
 
                 case Feature.Voices:
-                    // The fire team's voices are heard where the men are, so there is no ear to
-                    // choose for them; only the platoon net is still a transmission.
+                    // The fire team is heard both where the men are and on the squad radio, in its
+                    // own ear; the platoon net is radio only, in the other ear by default.
                     ranges.Add(Slider(Lltb.CarryId, "Voice carries (m)", order, Lltb.DefaultCarry, 20f, 500f, true));
-                    dropdowns.Add(Ear(PlatoonCommsField, "Platoon comms", order + 1, 1));
+                    dropdowns.Add(Ear(SquadCommsField, "Squad comms", order + 1, 0));
+                    dropdowns.Add(Ear(PlatoonCommsField, "Platoon comms", order + 2, 1));
                     dropdowns.Add(new DropdownConfigurationField
                     {
                         id = DeviceField,
                         displayName = "Voice device",
-                        orderPriority = order + 2,
+                        orderPriority = order + 3,
                         value = new DropdownConfigurationField.FieldData { index = DefaultDevice(), labels = DeviceLabels() }
                     });
                     break;

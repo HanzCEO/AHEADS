@@ -270,13 +270,15 @@ namespace MissionGunner
         internal static void Tick()
         {
             var player = LocalPlayer.actor;
-            if (!On || GameManager.instance == null || ActorManager.instance == null || player == null || player.dead)
+            if (!On || GameManager.instance == null || ActorManager.instance == null || player == null)
             {
                 Net.Clear();
                 return;
             }
 
-            if (SupportKey.Value.IsDown())
+            // The platoon net stays live while the player is dead - they hear it from where they
+            // fell - but a dead man does not call for support.
+            if (!player.dead && SupportKey.Value.IsDown())
             {
                 RequestSupport();
             }

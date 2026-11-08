@@ -180,11 +180,10 @@ namespace MissionGunner
                 return;
             }
 
-            // A dead player still hears the radio. The squad is still out there, the net is still
-            // live, and a fire team that goes quiet the instant you are hit reads as the game cutting
-            // out rather than as you dying. What is already queued or in flight keeps playing, and
-            // the chat box keeps its lines for their normal lifetime; NerveSystem then fades the
-            // whole mix down a few seconds later. Only a new deployment clears the net.
+            // A dead player still hears the radio, for as long as they are dead. The squad is still
+            // out there and the net is still live: the fire team keeps calling contacts and casualties
+            // over it, deafened or not - NerveSystem takes the world down, never the radio. Only a new
+            // deployment clears the net.
             if (player.dead)
             {
                 if (!_playerWasDead)
@@ -202,6 +201,17 @@ namespace MissionGunner
                     // A new life picks a new spawn transform; the squad must not keep using the
                     // one the previous deployment landed on.
                     _spawnGeneration++;
+                }
+
+                // The fire team of the life that just ended: the game drops the player from it on
+                // death and hands them a fresh squad only at the next spawn, so until then this is
+                // still the squad that is out there fighting.
+                var oldTeam = LocalPlayer.controller != null ? LocalPlayer.controller.playerSquad : null;
+                if (oldTeam != null && oldTeam.aiMembers != null && oldTeam.aiMembers.Count > 0)
+                {
+                    ObserveSquad(oldTeam, player);
+                    ReportThreats();
+                    TickStatus();
                 }
 
                 return;
@@ -249,6 +259,14 @@ namespace MissionGunner
             _active = squad != null && squad.members.Count > 1;
             UpdateSquadVehicle(squad);
 
+            ObserveSquad(squad, player);
+            ReportThreats();
+            TickStatus();
+        }
+
+        /// <summary>What each living squadmate can see or is being shot by goes on the squad's picture.</summary>
+        private static void ObserveSquad(Squad squad, Actor player)
+        {
             for (int i = 0; i < squad.aiMembers.Count; i++)
             {
                 var ai = squad.aiMembers[i];
@@ -270,9 +288,6 @@ namespace MissionGunner
                     ObserveFire(ai, ai.takingFireDirection);
                 }
             }
-
-            ReportThreats();
-            TickStatus();
         }
 
         /// <summary>Called from the <c>Actor.Damage</c> postfix, so a hit from a known shooter puts

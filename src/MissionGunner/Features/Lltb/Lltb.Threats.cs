@@ -367,9 +367,16 @@ namespace MissionGunner
         private static bool CanReport(AiActorController reporter)
         {
             var player = LocalPlayer.actor;
-            if (reporter == null || reporter.actor == null || reporter.actor.dead || player == null || player.dead)
+            if (reporter == null || reporter.actor == null || reporter.actor.dead || player == null)
             {
                 return false;
+            }
+
+            // A dead player is only listening, and the radio carries however far the team has moved
+            // on from where they fell.
+            if (player.dead)
+            {
+                return true;
             }
 
             return Flat(reporter.actor.Position() - player.Position()).magnitude <= ReporterRange;

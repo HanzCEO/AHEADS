@@ -104,7 +104,7 @@ namespace MissionGunner
             var fps = LocalPlayer.controller;
             var squad = fps != null ? fps.playerSquad : null;
 
-            if (player == null || player.dead || squad == null || squad.aiMembers == null)
+            if (player == null || squad == null || squad.aiMembers == null)
             {
                 ResetStatus();
                 return;
