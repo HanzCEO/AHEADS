@@ -1379,9 +1379,12 @@ things fix that:
 | --- | --- | --- |
 | **Drop** | the key (`F`), with nothing pickable under the crosshair | The weapon, gear or equipment in your hands goes on the ground in front of you, with the ammunition it has left, and the slot is freed. |
 | **Pick up** | the key (`F`), with a dropped item under the crosshair | The item goes into the slot it belongs in - primary, secondary, or a gear slot - with the ammunition it went down with, and whatever was already in that slot takes its place on the ground. |
+| **Take ammo** | the key (`F`), aiming at a weapon you already carry | Its rounds, loaded and spare, go into your own copy's reserve, up to that weapon's full reserve. What does not fit stays in the item; an item emptied this way is gone. |
 | **Loot the dead** | nothing - it happens by itself | A bot that dies leaves everything it was carrying where it fell, spread over about a metre. |
 
-The prompt under the crosshair (`F   PICK UP   M1 CARBINE`) is the only thing this draws.
+The prompt under the crosshair (`F   PICK UP   M1 CARBINE`, `F   TAKE AMMO   M1 CARBINE`, or a dim
+`M1 CARBINE   AMMO FULL`) is the only thing this draws, and it is only drawn when the key would
+actually do something: not seated, not on a ladder, not swimming, not knocked down.
 
 **A pickup is not "replace what is in my hands".** The slot a weapon belongs in is a property of the
 weapon, and the game's own cycling and HUD read from that slot. Picking a rifle up while holding the
@@ -1393,22 +1396,38 @@ the game skips an empty slot when the player switches. Pickups now go to:
 | --- | --- |
 | Primary | 0 |
 | Secondary | 1 |
-| Large gear | 3 |
-| Small gear | 2, or 4 when 2 is taken |
+| Large gear | 3 - and it takes 4 as well, as on the loadout screen: what was in 4 moves to 2 if 2 is free, and goes on the ground if not |
+| Small gear | the first free one of 2, 3 and 4 (not 4 behind large gear); with all full, it swaps with the gear in your hands, or with 2 |
 
 So a primary picked up while holding a pistol goes to the primary slot and the pistol stays where it
 is; picking up a primary when you already have one swaps that one, and the weapon you were holding is
 untouched. The weapon is also put in the hands, with the active slot index moved to match - the game
-unholsters a weapon without touching that index, which is what made switching misbehave.
+unholsters a weapon without touching that index, which is what made switching misbehave. Toggleable
+gear (a flashlight) is the exception: it goes in its slot and is never put in the hands, and dropping
+your last gun does not leave you holding one.
 
-Two rules keep the key from fighting the game:
+Ammunition is kept for the whole weapon, an underbarrel launcher's included, and the game's "carries
+an ammo bag / medkit / repair tool / smoke" flags are re-read from the slots after every change - the
+game sets them at spawn and never clears them, so a dropped ammo bag used to still count.
 
-- **Near a vehicle the key is not ours.** `F` is the game's own use key, and near a vehicle it means
-  "get in". Inside 9 m of any vehicle the drop half does nothing, so someone running for the driver's
-  seat does not lose their rifle on the way. The pick-up half still works, because aiming at a weapon
-  on the ground is unambiguous.
-- **Seated, the key does nothing.** Strapped into a vehicle your hands are on the vehicle; the slots
-  are not yours to change.
+The rules that keep the key from fighting the game:
+
+- **The game's use comes first.** `F` is the game's own use key: it gets in the seat, opens the door
+  or presses the button its use ray is on, and with none of those it grabs a ladder in front of you.
+  When the press is also the game's use and the game has one of those to act on, the drop half does
+  nothing. This replaces an older rule that blocked dropping anywhere within 9 m of any vehicle,
+  wrecks included, whichever key the drop was on.
+- **An item under the crosshair wins.** The prompt has already said what the key does, so a pickup
+  takes the press, and the game's own use of that press is cancelled the way the game cancels its own
+  (a pickup beside a jeep used to put you in the driver's seat as well). The decision is made at the
+  start of the game's `FpsActorController.UpdateUse`, before the game acts on the key.
+- **Hands busy, the key does nothing.** Seated, on a ladder, swimming or knocked down, the game will
+  not put a weapon in your hands; a pickup there used to destroy what you held without handing over
+  the new one, and a drop pulled your next weapon out on the ladder. Only what is really in your hands
+  can be dropped - not a rifle that is holstered for a ladder.
+- **The crosshair looks past bodies.** Your own legs when you look down, a corpse lying across the rifle
+  it dropped, and trigger volumes like capture zones are passed over; a wall is not. The item's box is
+  fitted to its model once it is built, so the stock and the muzzle count, not just the middle.
 
 **What a dropped item is.** The game's own weapon prefab, stripped exactly the way the game's blueprint
 pickups strip it (`WeaponPickup`: `CullFpsObjects`, then keep the third-person transform), which throws
@@ -1416,11 +1435,21 @@ away the animator, the first-person parts and every script on it. It is built on
 at spawn: a squad's death can leave twenty-five items, and instantiating twenty-five weapon prefabs in
 one frame is a visible hitch for something the player cannot see yet.
 
-**It is on the ground, not in the air.** The drop point is found with a downward ray that skips every
-actor, because the first thing a ray from just above a dead bot hits is the bot itself - that is what
-used to lay its rifle out at chest height. The lowest point of the model is then put at the item's own
-ground level, and the item takes one last look at the ground once the model exists, so a drop beside a
-ledge still lands.
+**It is on the ground, not in the air.** The drop point is found with a downward ray against the
+game's own ground mask (`Actor.PROJECT_TO_GROUND_MASK`) that skips every actor, because the first thing
+a ray from just above a dead bot hits is the bot itself - that is what used to lay its rifle out at
+chest height. It also skips vehicles and loose props, which drive off or fall over and leave the item
+hanging. The ray starts no more than 1.2 m above the feet of whoever dropped it, so indoors the rifle
+lands on your floor and not on the ceiling or the floor above, and it reaches 500 m down, so a bot
+shot out of a helicopter drops its kit on the ground under it. A drop is pulled back short of a wall
+in front of it, rather than landing on the far side. Kit that would land in water deeper than a metre,
+or over nothing at all, is lost. The lowest point of the model is then put at the item's own ground
+level, and the item takes one last look at the ground once the model exists, so a drop beside a ledge
+still lands.
+
+**Rounds go through it.** An item is a trigger on Unity's `Ignore Raycast` layer, which the game's
+hit, ground and use masks all leave out. On the default layer, a pile of kit was a target the game's
+own projectile ray could stop on.
 
 **It lies flat, and it stays where it landed.** A weapon prefab is built to be held, and there is no
 convention for which way its axes point, so a fixed tilt stands some weapons on end - which is what a
@@ -1450,8 +1479,11 @@ Under `[Inventory system]` in the config:
 | --- | --- | --- |
 | `Enabled` | `true` | Master switch. |
 
-At most 100 items are kept; dropping a hundred and first removes the oldest. A new level clears them
-all.
+At most 100 items are kept across the whole map; the hundred and first removes the one furthest from
+you, not the oldest - in a big battle the oldest is often the one at your feet. An item whose time is
+up stays while you are within reach of it, and goes once you step away. A bot the game removes from
+play (a silent kill) leaves nothing, and neither does a second death of an actor already dead. A new
+level clears them all.
 
 ## Feature 17 - shoot through walls
 

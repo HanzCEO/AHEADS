@@ -531,10 +531,11 @@ namespace MissionGunner
         private static class ActorDiePatch
         {
             // The kit has to be read before the game's own death routine, which drops all five slots
-            // and destroys the weapons; a postfix would find nothing but destroyed components.
-            private static void Prefix(Actor __instance, out Inventory.DeathDrop __state)
+            // and destroys the weapons; a postfix would find nothing but destroyed components. A
+            // silent kill is the game removing a bot from play, not a death, and leaves nothing.
+            private static void Prefix(Actor __instance, bool isSilentKill, out Inventory.DeathDrop __state)
             {
-                __state = Inventory.CaptureDeath(__instance);
+                __state = Inventory.CaptureDeath(__instance, isSilentKill);
             }
 
             // Laid on the ground after the actor has left its vehicle, so a bot killed in a seat does
@@ -542,6 +543,27 @@ namespace MissionGunner
             private static void Postfix(Actor __instance, Inventory.DeathDrop __state)
             {
                 Inventory.SpawnDeathDrop(__instance, __state);
+            }
+        }
+
+        // FpsActorController.UpdateUse: the game reads its use key here, and the inventory's key is
+        // the use key by default. The inventory decides first whether this press is its own, and
+        // when it is, it marks the game's press as spent so a pickup beside a jeep does not also put
+        // the player in the driver's seat.
+        [HarmonyPatch(typeof(FpsActorController), "UpdateUse")]
+        private static class UpdateUsePatch
+        {
+            private static void Prefix()
+            {
+                // Never let the inventory take the game's own use key down with it.
+                try
+                {
+                    Inventory.Poll();
+                }
+                catch (Exception e)
+                {
+                    MissionGunnerPlugin.Log.LogWarning("inventory: " + e.Message);
+                }
             }
         }
 
