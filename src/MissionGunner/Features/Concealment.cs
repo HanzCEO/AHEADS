@@ -24,6 +24,9 @@ namespace MissionGunner
     /// inside a box is concealed, and (with 'Require full cover') a box lying across the line of
     /// sight conceals them too.
     ///
+    /// Grass is a third case, and a different kind of thing again: terrain detail, read back from
+    /// the terrain's detail layers by <see cref="GrassCover"/>.
+    ///
     /// Vehicle hulls are a separate case. The sight ray deliberately drops the vehicle layer
     /// (<c>CAN_SEE_RAY_NO_VEHICLE_MASK</c>) whenever either party is seated, so vanilla lets bots see
     /// straight through a tank. <c>Seat.enclosed</c> already marks "inside the hull" for armour and
@@ -335,6 +338,13 @@ namespace MissionGunner
             if (InConcealingVehicle(player))
             {
                 LogVehicle(player);
+                return true;
+            }
+
+            // Low in the grass. The grass is terrain detail with no colliders, so the game's own
+            // sight ray goes straight through it; see GrassCover.
+            if (GrassCover.Hides(player, eye, body))
+            {
                 return true;
             }
 

@@ -82,6 +82,19 @@ namespace MissionGunner
                     "still get you shot at. 0 turns it into instant-forget.",
                     new AcceptableValueRange<float>(0f, 120f)));
 
+            GrassCover.Enabled = Config.Bind(
+                "Concealment", "Grass conceals", true,
+                "A player lying in grass, crouching in tall grass, or standing in reeds taller than a " +
+                "man is hidden from bots that are not close by. Running through it, firing from it, or " +
+                "a bot looking down into it from above gives the player away.");
+
+            GrassCover.SeenWithinMetres = Config.Bind(
+                "Concealment", "Seen in grass within (m)", 8f,
+                new ConfigDescription(
+                    "How close a bot has to be to see a player in the thickest, tallest grass. Thinner " +
+                    "or shorter grass is seen through from further, up to four times this.",
+                    new AcceptableValueRange<float>(1f, 60f)));
+
             Concealment.Diagnostic = Config.Bind(
                 "Concealment", "Log diagnostics", false,
                 "Writes concealment setup and per-detection results to the BepInEx log.");
@@ -581,6 +594,7 @@ namespace MissionGunner
         {
             // Bot sight memory must not survive into a new level.
             Concealment.ResetSight();
+            GrassCover.Reset();
 
             // The compass follows whichever actor it is pointed at; that actor is gone now.
             Compass.Reset();
