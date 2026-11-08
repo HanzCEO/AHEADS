@@ -57,6 +57,11 @@ namespace MissionGunner
                 "distances themselves are on the AHEADS: Full Vegetation Render mutator, saved with " +
                 "the match setup.");
 
+            // First: the game starts loading mods as soon as its manager is up, and the cache has to
+            // know its settings by then.
+            ModCache.Bind(Config);
+            ModLoadProfile.Bind(Config);
+
             Concealment.Enabled = Config.Bind(
                 "Concealment", "Enabled", true,
                 "Master switch for foliage concealment. When on, foliage blocks bot sight of the " +
