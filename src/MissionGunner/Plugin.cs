@@ -271,7 +271,9 @@ namespace MissionGunner
             Lltb.MaxWait = Config.Bind(
                 "Long Live The Brotherhood", "Give up waiting for squad after (seconds)", 0f,
                 new ConfigDescription(
-                    "0 holds the player's spawn until the fire team is full, however long that takes. " +
+                    "0 holds the player's spawn until the fire team is full, unless the wait stops making " +
+                    "progress for about two respawn waves - then the player deploys and the team is drafted " +
+                    "from living bots instead. " +
                     "Any other value is how long the spawn may be held before the player deploys alone; " +
                     "the squadmates still being held then respawn with the AI squads instead.",
                     new AcceptableValueRange<float>(0f, 600f)));

@@ -165,7 +165,10 @@ namespace MissionGunner
 
             _deployPending = true;
             _deployTimedOut = false;
+            _deployDraft = false;
             _deployStarted = Time.time;
+            _deployProgressAt = Time.time;
+            _deployProgressKey = -1;
             _deployHave = 0;
 
             // Wait for a full fire team. Squadmates are held out of the waves until enough have
@@ -210,13 +213,36 @@ namespace MissionGunner
                     }
 
                     // A squadmate trimmed out of the wave by the active-soldier cap is still dead
-                    // and ready, so it comes back in the next wave; keep waiting for it.
+                    // and ready, so it comes back in the next wave; keep waiting for it - but only
+                    // while the wait is going somewhere. When the team's living bots already fill
+                    // the active-soldier cap, no wave can spawn the squadmates at all (and a wave
+                    // with fewer than two free slots spawns nobody), and a reserved bot the wave put
+                    // in a vehicle never counts as ready. Without this the player waits forever.
+                    int key = Roster.Count * 64 + _deployHave;
+                    if (key != _deployProgressKey)
+                    {
+                        _deployProgressKey = key;
+                        _deployProgressAt = Time.time;
+                    }
+                    else if (Time.time - _deployProgressAt >= StallSeconds())
+                    {
+                        _deployTimedOut = true;
+                        _deployDraft = true;
+                        if (Diagnostic.Value)
+                        {
+                            MissionGunnerPlugin.Log.LogInfo(
+                                "lltb: squad wait stalled at " + _deployHave + "/" + _deployNeed +
+                                "; deploying and drafting living bots into the fire team");
+                        }
+                        break;
+                    }
                 }
                 else
                 {
                     // No spawn point means the loadout or deploy screen is still open. Do not let
                     // that time count against the squad wait.
                     _deployStarted = Time.time;
+                    _deployProgressAt = Time.time;
                 }
 
                 // A wiped team is no reason to deploy early: every dead bot is in the next wave,
@@ -247,6 +273,26 @@ namespace MissionGunner
 
             _deployPending = false;
             _deployRoutine = null;
+        }
+
+        /// <summary>
+        /// How long the squad wait may go without a single squadmate being gathered or getting on
+        /// his feet before it is called stalled: two respawn waves and a little, so a wave that
+        /// was trimmed by the soldier cap gets a second chance before the player gives up on it.
+        /// </summary>
+        private static float StallSeconds()
+        {
+            float wave = 10f;
+            try
+            {
+                wave = Mathf.Clamp(GameManager.GameParameters().GetRespawnTime(), 1f, 120f);
+            }
+            catch (Exception)
+            {
+                wave = 10f;
+            }
+
+            return Mathf.Max(15f, wave * 2f + 4f);
         }
 
         private static SpawnPoint ResolveSpawn(Actor player)
@@ -357,9 +403,21 @@ namespace MissionGunner
 
             // The reserved wave bots are fresh spawns, so they are the team. Fall back to nearby
             // bots only for game modes that never hand the player a spawn wave.
-            bool rosterOnly = Roster.Count > 0;
+            // When the wait stalled, the waves could not bring the team, so it is drafted from the
+            // living bots instead - the reserved ones first, then whoever is nearest, from any AI
+            // squad on the map - and brought to the player's spawn. The player's fire team comes
+            // before the AI's own squads: that is what the whole wait was for.
+            bool draft = _deployDraft;
+            _deployDraft = false;
+            bool rosterOnly = Roster.Count > 0 && !draft;
 
-            if (!FormSquad(actor, _playerRole, allowPartial, true, place, rosterOnly))
+            if (draft)
+            {
+                PushChat("Squad", HudStyle.TeamColor(actor.team),
+                         "No squadmates could reach your spawn - pulling men off the line to join you.");
+            }
+
+            if (!FormSquad(actor, _playerRole, allowPartial, true, place, rosterOnly, draft))
             {
                 _nextFormAttempt = Time.time + 1f;
             }

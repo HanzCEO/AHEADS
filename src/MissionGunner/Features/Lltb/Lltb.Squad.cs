@@ -78,8 +78,12 @@ namespace MissionGunner
         /// Only use bots reserved out of the player's spawn wave. False is the fallback for game
         /// modes that spawn the player without that wave.
         /// </param>
+        /// <param name="anywhere">
+        /// Draft living bots from anywhere on the map, not only near the player. Used when the squad
+        /// wait stalled and the waves could not deliver the team.
+        /// </param>
         private static bool FormSquad(Actor player, SquadRole playerRole, bool allowPartial,
-                                      bool rally, bool place, bool rosterOnly)
+                                      bool rally, bool place, bool rosterOnly, bool anywhere = false)
         {
             var fps = LocalPlayer.controller;
             if (fps == null || player == null)
@@ -118,7 +122,7 @@ namespace MissionGunner
             }
 
             int missing = need - squad.aiMembers.Count;
-            var candidates = FindCandidates(player, player.Position(), rosterOnly);
+            var candidates = FindCandidates(player, player.Position(), rosterOnly, anywhere);
 
             // FindCandidates also returns bots that are already in this squad (the old fire team
             // survives the player's death), so filter those out before filling the empty slots.
@@ -771,7 +775,7 @@ namespace MissionGunner
         /// other side of the map.
         /// </summary>
         private static List<AiActorController> FindCandidates(Actor player, Vector3 around,
-                                                             bool rosterOnly)
+                                                             bool rosterOnly, bool anywhere = false)
         {
             var result = new List<AiActorController>();
 
@@ -806,7 +810,7 @@ namespace MissionGunner
                     continue;
                 }
 
-                if (!reserved && !IsNearSpawn(actor.Position(), around))
+                if (!reserved && !anywhere && !IsNearSpawn(actor.Position(), around))
                 {
                     continue;
                 }

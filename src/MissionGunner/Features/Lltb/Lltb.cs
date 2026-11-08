@@ -119,6 +119,14 @@ namespace MissionGunner
         private static bool _announced;
         private static bool _deployPending;
         private static bool _deployTimedOut;
+
+        /// <summary>
+        /// The squad wait stalled - the waves could not deliver the fire team - so the player
+        /// deployed anyway and the team is drafted from living bots wherever they are.
+        /// </summary>
+        private static bool _deployDraft;
+        private static float _deployProgressAt;
+        private static int _deployProgressKey;
         private static bool _playerWasDead;
         private static float _deployStarted;
         private static int _deployHave;
@@ -165,6 +173,9 @@ namespace MissionGunner
             _deployRoutine = null;
             _deployPending = false;
             _deployTimedOut = false;
+            _deployDraft = false;
+            _deployProgressAt = 0f;
+            _deployProgressKey = 0;
             _deployHave = 0;
             _deployNeed = 0;
             _announced = false;
