@@ -459,7 +459,7 @@ namespace MissionGunner
             _lastOrderSpoken = Time.time;
 
             var target = order.target != null ? order.target : order.source;
-            string where = target != null && !string.IsNullOrEmpty(target.shortName) ? target.shortName : null;
+            string where = target != null && !string.IsNullOrEmpty(target.shortName) ? PlaceNames.Of(target) : null;
             string message;
 
             switch (order.type)

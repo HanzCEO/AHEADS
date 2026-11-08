@@ -523,8 +523,8 @@ namespace MissionGunner
                     OwnerReported[point] = Time.time;
                     string callsign = Callsigns.Of(squad);
                     Queue(squad,
-                        taken ? SecureLine.Format(callsign, point.shortName)
-                              : LostLine.Format(callsign, point.shortName),
+                        taken ? SecureLine.Format(callsign, PlaceNames.Of(point))
+                              : LostLine.Format(callsign, PlaceNames.Of(point)),
                         Urgency.Objective, lost, false);
                 }
             }
@@ -559,8 +559,8 @@ namespace MissionGunner
             OrderKey[squad] = key;
             OrderReported[squad] = Time.time;
             Queue(squad, order.type == Order.OrderType.Attack
-                ? AttackMove.Format(Callsigns.Of(squad), target.shortName)
-                : DefendMove.Format(Callsigns.Of(squad), target.shortName), Urgency.Movement, false, false);
+                ? AttackMove.Format(Callsigns.Of(squad), PlaceNames.Of(target))
+                : DefendMove.Format(Callsigns.Of(squad), PlaceNames.Of(target)), Urgency.Movement, false, false);
         }
 
         /// <summary>
@@ -795,11 +795,11 @@ namespace MissionGunner
             {
                 if (best < AtLandmark)
                 {
-                    return "at " + landmark.shortName;
+                    return "at " + PlaceNames.Of(landmark);
                 }
 
                 float angle = Compass.BearingOf(landmark.transform.position, position);
-                return Directions[Mathf.RoundToInt(angle / 45f) % 8] + " of " + landmark.shortName;
+                return Directions[Mathf.RoundToInt(angle / 45f) % 8] + " of " + PlaceNames.Of(landmark);
             }
 
             var leader = from.Leader();

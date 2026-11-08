@@ -1787,7 +1787,7 @@ namespace MissionGunner
 
             if (nearest != null)
             {
-                return nearest.shortName;
+                return PlaceNames.Of(nearest);
             }
 
             Vector3 from = player.Position();
