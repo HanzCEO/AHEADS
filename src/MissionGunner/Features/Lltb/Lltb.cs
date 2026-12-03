@@ -208,5 +208,41 @@ namespace MissionGunner
             Roster.Clear();
             ResetVoice();
         }
+
+        /// <summary>
+        /// The role the fire team gave this member, for the visor's squad labels: a man is known
+        /// by what he carries, not by the codename the game generated for his body. Null when the
+        /// actor is not one of ours (another squad's bot, or a life before this one).
+        /// </summary>
+        internal static SquadRole? RoleOf(Actor actor)
+        {
+            SquadRole role;
+            return actor != null && Roles.TryGetValue(actor.actorIndex, out role)
+                ? (SquadRole?)role
+                : null;
+        }
+
+        /// <summary>
+        /// What the visor calls a fire team member: his role, with the leader named for what he
+        /// is. Role names are the words the radio already uses, so one man sounds like one man.
+        /// </summary>
+        internal static string RoleLabel(Actor actor)
+        {
+            var role = RoleOf(actor);
+            if (role == null)
+            {
+                return null;
+            }
+
+            switch (role.Value)
+            {
+                case SquadRole.TeamLeader: return "TL";
+                case SquadRole.Grenadier: return "Gren";
+                case SquadRole.AutomaticRifleman: return "AR";
+                case SquadRole.Assault: return "Aslt";
+                case SquadRole.Rifleman: return "Rfm";
+                default: return null;
+            }
+        }
     }
 }

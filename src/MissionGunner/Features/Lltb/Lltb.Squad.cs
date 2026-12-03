@@ -729,8 +729,8 @@ namespace MissionGunner
                 return;
             }
 
-            var elected = candidates[UnityEngine.Random.Range(0, candidates.Count)];
-            bool playerWins = elected.actor == player;
+            var elected = ElectLeader(squad, candidates, player);
+            bool playerWins = elected != null && elected.actor == player;
 
             Roles.Remove(dropped.actor.actorIndex);
 
@@ -761,6 +761,49 @@ namespace MissionGunner
             MissionGunnerPlugin.Log.LogInfo(
                 "lltb: the team leader is down - command goes to " +
                 (playerWins ? "the player" : name) + ", one chance in " + candidates.Count + ".");
+        }
+
+        /// <summary>
+        /// Who takes over a fire team whose leader has been killed. The player is a candidate like
+        /// anyone else, and a *heavy* one: a fire team that has lost its leader turns to the man
+        /// who is actually playing this game, not to whichever bot stood first in a list. The
+        /// player carries half the surviving team's weight in the draw, so with two men left the
+        /// player takes it every other time rather than one draw in three, and with a full team
+        /// the player is still likely but not certain. A bot that wins does so on merit drawn
+        /// from the same hat, and the odds are logged.
+        /// </summary>
+        private static ActorController ElectLeader(Squad squad, List<ActorController> candidates,
+                                                   Actor player)
+        {
+            // The player's weight: as many tickets as half the men still standing, so the player
+            // is the favourite in a small team and one strong voice in a big one.
+            int botTickets = 1;
+            int playerTickets = Mathf.Max(2, candidates.Count / 2);
+
+            int total = 0;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                total += candidates[i].actor == player ? playerTickets : botTickets;
+            }
+
+            if (total <= 0)
+            {
+                return candidates[0];
+            }
+
+            int draw = UnityEngine.Random.Range(0, total);
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                int weight = candidates[i].actor == player ? playerTickets : botTickets;
+                if (draw < weight)
+                {
+                    return candidates[i];
+                }
+
+                draw -= weight;
+            }
+
+            return candidates[candidates.Count - 1];
         }
 
         /// <summary>

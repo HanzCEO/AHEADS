@@ -76,6 +76,24 @@ namespace MissionGunner
             return squad == null ? 0 : SlotOf(squad) / PlatoonSize + 1;
         }
 
+        /// <summary>
+        /// The callsign in the short form a map or a HUD uses: "A1" for Alpha-One, "C2" for
+        /// Charlie-Two. The letter is the squad's place in its platoon, the digit the platoon -
+        /// the same two facts the full callsign spells out, said the way a marker says them.
+        /// </summary>
+        internal static string Short(Squad squad)
+        {
+            if (squad == null)
+            {
+                return "--";
+            }
+
+            int slot = SlotOf(squad);
+            string letter = Phonetic[slot % PlatoonSize].Substring(0, 1);
+            int platoon = slot / PlatoonSize + 1;
+            return letter + platoon.ToString(CultureInfo.InvariantCulture);
+        }
+
         private static string Number(int value)
         {
             return value >= 1 && value <= Numbers.Length

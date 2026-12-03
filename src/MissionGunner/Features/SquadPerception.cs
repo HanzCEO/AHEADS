@@ -42,6 +42,39 @@ namespace MissionGunner
                    Time.time - report.BotSeen <= 1f;
         }
 
+        /// <summary>
+        /// The squad's freshest sighting, for the visor's contact ping: the enemy a squadmate has
+        /// just seen, where he saw it, and when. Null when no bot sighting is fresh enough to
+        /// point at - a stale position behind a wall is not a contact, it is a memory, and the
+        /// visor does not draw memories.
+        /// </summary>
+        internal static bool FreshestSighting(Squad squad, out Actor target, out Vector3 position,
+                                               out float seen)
+        {
+            target = null;
+            position = Vector3.zero;
+            seen = -999f;
+            Sighting report;
+            if (squad == null || !Reports.TryGetValue(squad, out report) || report.Target == null ||
+                report.Target.dead)
+            {
+                return false;
+            }
+
+            // Fresh enough to act on: a bot had eyes on the target within the last second and a
+            // half. The position is the fixed snapshot taken at the sighting, never the hidden
+            // actor's live position.
+            if (Time.time - report.BotSeen > 1.5f)
+            {
+                return false;
+            }
+
+            target = report.Target;
+            position = report.Position;
+            seen = report.BotSeen;
+            return true;
+        }
+
         internal static bool Sees(AiActorController ai, Actor target)
         {
             return ai != null && ai.actor != null && !ai.actor.dead && target != null && !target.dead &&

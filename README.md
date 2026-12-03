@@ -16,7 +16,8 @@ The December 3 refresh uses assembly SHA-256
 `build.ps1` still builds against the installed game's assemblies. Neither script launches Ravenfield.
 
 Run `powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run.ps1` for standalone callout
-policy tests, and `.\tests\run-math.ps1` for the direction-sector and magnification tests; these
+policy tests, `.\tests\run-math.ps1` for the direction-sector and magnification tests, and
+`.\tests\run-callsigns.ps1` for the short callsign form; these
 exercise the production decision code with small game API doubles, not a live match.
 
 ## Turning features on: the AHEADS mutators
@@ -380,8 +381,11 @@ leader at the front of that list, so the man who succeeded him was always the fi
 the player, who is added to their own squad last, could never be picked. That is not the squad
 deciding anything; it is a side effect of the list.
 
-So when the fire team's leader is killed, one of the living members is elected at random - the player
-included - and takes command. The log records what the chance was:
+So when the fire team's leader is killed, one of the living members is elected - the player included,
+and the player is the heavy candidate: he carries as many tickets in the draw as half the men still
+standing, so with two left the player takes it every other time rather than one draw in three, and
+in a full team he is the favourite but not a certainty. A bot that wins does so from the same hat,
+and the log records the field:
 
 ```
 lltb: the team leader is down - command goes to the player, one chance in 4.
@@ -813,6 +817,9 @@ the team's bots know: an enemy counts only once a bot on that team has spotted i
 | Behaviour | Vanilla | Now |
 | --- | --- | --- |
 | Cover when engaged | Temporary cover only inside close-quarters areas, and only with a spotted target | A bot under fire anywhere takes cover facing its target, or facing the direction the fire comes from. The game's own squad timer (16 s, then a 12 s cooldown) still gets it moving again. |
+| Cover quality | The closest vacant cover point in one grid cell, distance the only measure | Every point within 25 m is scored: it must block the *actual* threat direction, then coverage wins, then a firing view, then distance. A bot in cover re-checks when the threat moves, so a squad no longer hides from an enemy that walked round its flank. |
+| Support weapon | The automatic rifleman takes the same closest-point cover as everyone else, usually a hiding spot with no view | The gun seeks a *firing position*: cover that both protects against the contact and can see it, so the squad's heaviest weapon fights from behind something instead of from inside it. |
+| Suppressive fire | A squad that knows where the enemy is but cannot see it does nothing | One member - the support weapon when it can - fires real rounds at the contact's known position in short bursts: real ammunition, noise, trajectories and heat, through the game's own weapon code. |
 | Keep the squad together | The leader waits for lagging followers only on attack orders | On every order |
 | Watch the contact | A bot without a target looks at random spawn points | Stationary squadmates watch the squad's last contact, fanned 12 degrees apart, for 20 s |
 | Flanking support | Squads never help each other | A squad in a firefight gets one nearby squad (within 250 m, on an attack or move order, not fighting itself) sent to a point 80-200 m beside the enemy - about a third of the range to it, on the side it is already on, and set back from the enemy line. It holds there for 30 s supporting by fire before going back to its own order. If it is still fighting its way there after 20 s it gives up: it has become part of the problem. |
@@ -880,6 +887,41 @@ the point's landing zones, marks that segment `exitVehicleOnComplete`, and only 
 ashore to walk the rest of the way. A point that has a landing zone is therefore reachable by boat, and
 the answer to `CanReachSpawnPoint` says so. Points with no shore are still out of reach, as before.
 
+### How a squad fights its cover
+
+Vanilla picks the closest vacant cover point in one grid cell, and distance is the only measure:
+a bot under fire runs three metres to a fence post while a waist-high wall with a firing view sits
+ten metres further on. The mod's selector scores every point within reach instead - it must block
+the actual threat direction first, then coverage wins, then whether the firer can see the enemy
+from it, then distance - and only six candidates ever get the physics ray that a firing view
+costs. A bot already in cover re-evaluates when the threat moves, which vanilla never does: that
+is how a squad ends up hiding from an enemy that walked round its flank. When nothing within reach
+beats where the bot already is, the vanilla search runs as before.
+
+The automatic rifleman gets a different rule, because he is a different weapon. A support gun that
+takes the same closest-point cover as everyone else usually ends up in a hiding spot with no view,
+and the squad's heaviest weapon stops firing - exactly when it matters most. The gun seeks a firing
+position: cover that both protects against the contact and can see it, and it will reposition
+further (40 m rather than 25) to get one. It is still one reposition per gun per twelve seconds,
+so a moving contact does not march the gun around the field.
+
+### Suppressive fire
+
+A squad that knows where the enemy is - a located contact - but has nobody shooting at it (the
+enemy has ducked back behind cover, or nobody has spotted him) keeps that ground dangerous: one
+member fires real rounds at the contact's known position in short bursts, walked a little so the
+beaten zone is a patch of ground rather than one man's footprints. The rounds are real - real
+ammunition, real noise, real trajectories, real heat, through the game's own `Weapon.Fire` - so
+suppression costs what it costs and the enemy's own bots feel it through this mod's feature 11.
+
+Who fires is a decision, not a rotation: the support weapon when it can, otherwise the nearest man
+with a working weapon. The suppressor must be standing, alert, not already fighting his own target,
+not the one being shot at, inside the weapon's effective range and outside 25 m, and the squad's
+own engagement rules (`MayEngageTarget`) still decide whether that enemy may be shot at at all.
+Nobody on our side may be within a couple of metres of the firing line - the whole segment is
+checked, not just the muzzle's forward ray, because a burst a squadmate walks across is the one
+thing suppressive fire must never do.
+
 ### Settings
 
 Under `[Squad tactics]`:
@@ -888,6 +930,9 @@ Under `[Squad tactics]`:
 | --- | --- | --- |
 | `Enabled` | `true` | Master switch. |
 | `Cover when engaged` | `true` | Cover under fire everywhere, not only in close quarters. |
+| `Better cover` | `true` | Score cover points for quality against the actual threat, not distance. |
+| `Support firing positions` | `true` | The automatic rifleman seeks cover that can also see the contact. |
+| `Suppressive fire` | `true` | Fire real rounds at a known contact nobody is shooting at. |
 | `Keep squad together` | `true` | The leader does not sprint away from lagging followers. |
 | `Watch the contact` | `true` | Idle squadmates watch the squad's last contact. |
 | `Flanking support` | `true` | Send a nearby squad round the flank of a squad in contact. |
@@ -1002,6 +1047,17 @@ A squad is free when it is on foot, on an attack or move order and not fighting.
 nearest platoon squad says it is committed. Once every 10 s. This works whether or not the squad
 tactics mutator is on.
 
+### The platoon map
+
+Hold the map key and the squads are named on it: each friendly squad is labelled at its leader's
+position with its callsign in NATO short form - Alpha-One is `A1`, Charlie-Two is `C2` - the same
+name the platoon net uses, so the map, the radio and the support call all call one squad one name.
+The letter is the squad's place in its platoon and the digit is the platoon, which is the same two
+facts the spoken callsign spells out. Your own squad is boxed rather than just lettered, labels that
+land on the same patch of map push apart so two squads on one spot stay readable, and the labels
+wait for the map to finish its slide open before they appear. Friendly squads only: enemy
+positions are what the visor, the radio and the fire fight are for.
+
 ### Settings
 
 Under `[Platoon coordination]`:
@@ -1012,6 +1068,7 @@ Under `[Platoon coordination]`:
 | `Platoon range (metres)` | `400` | How close a squad's leader must be to join the platoon. |
 | `Platoon squads` | `4` | Squads in the platoon, your own included. 2 to 4. |
 | `Call for support` | `N` | Calls in the spot under your crosshair. |
+| `Squad callsigns on map` | `true` | Name every friendly squad on the map with its short callsign. |
 | `Log diagnostics` | `false` | Logs every transmission, support call and platoon change. |
 
 ## Feature 11 - suppression
@@ -1169,6 +1226,19 @@ way: an enemy squad that has genuinely spotted *you* shares that sighting among 
 same way yours does, so their eyes are your eyes and your eyes are theirs - with nobody handed a
 target they could not legitimately see, since the game's own detection, alert and engagement rules
 still decide who may shoot.
+
+**Contact pings.** A squadmate's fresh sighting is announced, not just recorded: when he sees an
+enemy the player cannot yet see, a team-coloured ring shrinks onto the spot he saw him, with the
+range beside it, and fades over about two and a half seconds. The ring marks the *ground he saw him
+on* - the sighting's fixed snapshot, never the hidden actor's live position - so a contact that
+moves does not drag the ring after him through a wall, and the ring decays on a timer into nothing
+rather than into a silhouette: a ping is news, not a wall-hack. A sighting of an enemy the player
+can already see is left to its ordinary marker; a ping on top of a marker is noise.
+
+**Who is who.** The fire team is labelled by role, not by the codename the game generated for each
+body: the marker reads `TL`, `Gren`, `AR`, `Aslt` or `Rfm`, with the range appended once a man is
+more than 25 m away. Close up the marker is the bar alone - the men around you do not need labels -
+and the labels vanish entirely while aiming, as before.
 
 ### Settings
 
@@ -1619,7 +1689,7 @@ src\MissionGunner\
   HudStyle.cs                       shared Ravenfield-style look: game font, outlines, team colours
   Phrases.cs                        the wordings of one radio line: 56 kinds, 485 lines between them
   Speech.cs                         what a chat line sounds like said out loud: figures and abbreviations
-  Callsigns.cs                      squad callsigns: NATO letter and platoon number
+  Callsigns.cs                      squad callsigns: NATO letter and platoon number, long and short ("A1")
   Features\
     Vegetation.cs                   feature 1 - terrain settings and the re-apply runner
     Concealment.cs                  feature 2
@@ -1640,12 +1710,14 @@ src\MissionGunner\
       Lltb.Hud.cs                     deploy status, squad bar, chat box
       Lltb.Voice.cs                   squad voices: voice per bot, spoken where the man is, platoon radio
       VoiceClient.cs                  starts the voice server and talks to it
-    Tactics.cs                      feature 8
+    Tactics.cs                      feature 8 - squad knowledge, flanks, the commander's memory
+    Tactics.Combat.cs               feature 8 - cover quality, support firing positions, suppressing fire
     EarPro.cs                       feature 9 - the hear-through filter on the audio listener
     Platoon.cs                      feature 10 - the platoon net and calls for support
+    SquadMap.cs                     feature 10 - squad callsigns drawn on the game's map
     Suppression.cs                  feature 11 - near misses, concussion, and bots that avoid fire
     Suppression.PostFx.cs           feature 11 - chromatic aberration and saturation, via the game's stack
-    Visor.cs                        feature 12 - spotting, fire team markers, scope drawing
+    Visor.cs                        feature 12 - spotting, fire team markers, contact pings, scope drawing
     SightRules.cs                   one visibility question, asked the same way by visor and bots
     SquadPerception.cs              fresh sightings shared inside a squad, both teams, no forced targets
     PerceptionMath.cs               relative directions for callouts, and magnification math

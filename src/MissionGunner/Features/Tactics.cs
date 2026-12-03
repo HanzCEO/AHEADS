@@ -39,7 +39,7 @@ namespace MissionGunner
     /// was given until it has had a fair go at it. Everything it uses is what the team's bots know:
     /// an enemy counts only once a bot on that team has spotted it.
     /// </summary>
-    internal static class Tactics
+    internal static partial class Tactics
     {
         internal static ConfigEntry<bool> Enabled;
 
@@ -108,6 +108,13 @@ namespace MissionGunner
             internal bool Located;
             internal float Seen = -999f;
             internal float LastSupported = -999f;
+
+            /// <summary>
+            /// The enemy the contact is, when the squad is fighting a man rather than hearing a
+            /// shot. Suppressive fire needs the actor itself: <see cref="Squad.MayEngageTarget"/>
+            /// decides by actor, and a stale position alone is a rumour, not a target.
+            /// </summary>
+            internal Actor Target;
         }
 
         private sealed class Flank
@@ -185,6 +192,7 @@ namespace MissionGunner
             LostAt.Clear();
             SeenAt[0].Clear();
             SeenAt[1].Clear();
+            ResetCombat();
             _nextTick = 0f;
             _nextSquadPass = 0f;
             _nextCommander = 0f;
@@ -281,15 +289,35 @@ namespace MissionGunner
                             continue;
                         }
 
-                        if (CoverWhenEngaged.Value)
+                        if (CoverWhenEngaged.Value && MayTakeCover(squad, ai))
                         {
-                            TakeCoverWhenEngaged(squad, ai);
+                            // The mod's quality search first; the vanilla search runs whenever
+                            // the mod's rule found nothing for this bot.
+                            if (!BetterCover.Value || !EngageCover(squad, ai, intel))
+                            {
+                                TakeCoverWhenEngaged(squad, ai);
+                            }
                         }
 
                         if (WatchContact.Value)
                         {
                             Watch(squad, intel, ai, i, now);
                         }
+
+                        if (SupportPositions.Value && intel.Located && now - intel.Seen <= ContactFresh)
+                        {
+                            PositionSupport(squad, intel, ai, now);
+                        }
+
+                        if (SuppressFire.Value)
+                        {
+                            SuppressingFire(squad, intel, ai, now);
+                        }
+                    }
+
+                    if (SuppressFire.Value)
+                    {
+                        PickSuppressor(squad, intel, now);
                     }
                 }
             }
@@ -325,6 +353,7 @@ namespace MissionGunner
                         located = true;
                         best = distance;
                         contact = ai.target.Position();
+                        intel.Target = ai.target;
                     }
 
                     if (ai.target.team >= 0 && ai.target.team < 2 && ai.target.team != squad.team)
@@ -350,13 +379,21 @@ namespace MissionGunner
                 intel.Located = true;
                 intel.Seen = now;
             }
-            else if (best == float.MaxValue && contact != Vector3.zero &&
-                     (!intel.Located || now - intel.Seen > ContactFresh))
+            else
             {
-                // Only heard: do not overwrite a recent real sighting with a guess.
-                intel.Contact = contact;
-                intel.Located = false;
-                intel.Seen = now;
+                if (intel.Located || now - intel.Seen > ContactFresh)
+                {
+                    intel.Target = null; // a guess is not this man any more
+                }
+
+                if (best == float.MaxValue && contact != Vector3.zero &&
+                     (!intel.Located || now - intel.Seen > ContactFresh))
+                {
+                    // Only heard: do not overwrite a recent real sighting with a guess.
+                    intel.Contact = contact;
+                    intel.Located = false;
+                    intel.Seen = now;
+                }
             }
         }
 
@@ -365,51 +402,14 @@ namespace MissionGunner
         /// fire now does the same: cover facing the enemy it is fighting, or facing the direction the
         /// fire comes from. The squad's own temporary-cover timer (16 s, then a 12 s cooldown) still
         /// decides when it gets up and moves on, so a squad cannot be pinned forever.
+        ///
+        /// With <see cref="BetterCover"/> on, the mod's own selector (<see cref="EngageCover"/>) picks
+        /// the point; vanilla's closest-vacant search remains as the fallback when the mod's search
+        /// finds nothing the threat-relevant rule accepts.
         /// </summary>
         private static void TakeCoverWhenEngaged(Squad squad, AiActorController ai)
         {
-            if (!ai.IsTakingFire() || !squad.AllowTakeTemporaryCover())
-            {
-                return;
-            }
-
-            var actor = ai.actor;
-            if (actor.IsSeated() || actor.IsSwimming() || actor.IsOnLadder() || actor.parachuteDeployed ||
-                actor.fallenOver || ai.IsEnteringVehicle() || ai.isCompletingPlayerMoveOrder ||
-                ai.IsFollowingScriptedPath())
-            {
-                return;
-            }
-
-            // A drill has put this bot on a cover of its own; sending it to a temporary one would
-            // walk it out of the bound the player ordered.
-            if (Lltb.Drilling(ai))
-            {
-                return;
-            }
-
-            if (actor.activeWeapon == null || actor.activeWeapon.IsMeleeWeapon())
-            {
-                return;
-            }
-
-            // Vanilla already handles close quarters; a bot holding a real cover point (defending)
-            // stays on it.
-            if (CoverManager.instance == null || CoverManager.instance.IsInCqcCell(actor.Position()))
-            {
-                return;
-            }
-
-            if (ai.HasCover() && !ai.IsInTemporaryCover())
-            {
-                return;
-            }
-
-            // A follower that has fallen behind catches up first, the same rule vanilla uses for
-            // combat movement.
-            var leader = squad.Leader();
-            if (!ai.isSquadLeader && leader != null && leader.actor != null &&
-                Vector3.Distance(actor.Position(), leader.actor.Position()) > squad.acceptedFollowerLagDistance)
+            if (!MayTakeCover(squad, ai))
             {
                 return;
             }
@@ -436,6 +436,63 @@ namespace MissionGunner
                     _coverTowardsDirection.Invoke(ai, OneArg);
                 }
             }
+        }
+
+        /// <summary>
+        /// Whether this bot may be sent to temporary cover right now: the vanilla state checks
+        /// both cover searches share. One-shot orders (drills, player moves, vehicles) are never
+        /// overridden, close quarters keep the game's own behaviour, and the squad's timer still
+        /// decides when cover may be taken at all.
+        /// </summary>
+        private static bool MayTakeCover(Squad squad, AiActorController ai)
+        {
+            if (!ai.IsTakingFire() || !squad.AllowTakeTemporaryCover())
+            {
+                return false;
+            }
+
+            var actor = ai.actor;
+            if (actor.IsSeated() || actor.IsSwimming() || actor.IsOnLadder() || actor.parachuteDeployed ||
+                actor.fallenOver || ai.IsEnteringVehicle() || ai.isCompletingPlayerMoveOrder ||
+                ai.IsFollowingScriptedPath())
+            {
+                return false;
+            }
+
+            // A drill has put this bot on a cover of its own; sending it to a temporary one would
+            // walk it out of the bound the player ordered.
+            if (Lltb.Drilling(ai))
+            {
+                return false;
+            }
+
+            if (actor.activeWeapon == null || actor.activeWeapon.IsMeleeWeapon())
+            {
+                return false;
+            }
+
+            // Vanilla already handles close quarters; a bot holding a real cover point (defending)
+            // stays on it.
+            if (CoverManager.instance == null || CoverManager.instance.IsInCqcCell(actor.Position()))
+            {
+                return false;
+            }
+
+            if (ai.HasCover() && !ai.IsInTemporaryCover())
+            {
+                return false;
+            }
+
+            // A follower that has fallen behind catches up first, the same rule vanilla uses for
+            // combat movement.
+            var leader = squad.Leader();
+            if (!ai.isSquadLeader && leader != null && leader.actor != null &&
+                Vector3.Distance(actor.Position(), leader.actor.Position()) > squad.acceptedFollowerLagDistance)
+            {
+                return false;
+            }
+
+            return true;
         }
 
         /// <summary>

@@ -208,6 +208,28 @@ namespace MissionGunner
                 "orders changed every few seconds and a squad in a boat could be sent ashore to look " +
                 "for a ground vehicle.");
 
+            Tactics.BetterCover = Config.Bind(
+                "Squad tactics", "Better cover", true,
+                "A bot under fire picks its cover for quality, not distance: every cover point within " +
+                "reach is scored on how well it blocks the actual threat direction and whether the bot " +
+                "can fight from it, instead of vanilla's closest-vacant-point. A bot already in cover " +
+                "re-checks when the threat moves, so a squad no longer hides from an enemy that walked " +
+                "round its flank.");
+
+            Tactics.SupportPositions = Config.Bind(
+                "Squad tactics", "Support firing positions", true,
+                "The squad's automatic rifleman fights from a firing position: cover that both protects " +
+                "against the contact and can see it, so the squad's heaviest weapon keeps firing from " +
+                "behind something instead of hiding in the closest hole vanilla found for it.");
+
+            Tactics.SuppressFire = Config.Bind(
+                "Squad tactics", "Suppressive fire", true,
+                "A squad that knows where the enemy is but has nobody shooting at it keeps the ground " +
+                "around that position dangerous: one member - the support weapon when it can - fires " +
+                "real rounds at the contact's known position in short bursts, with real ammunition, " +
+                "noise and trajectories. The squad's engagement rules still decide whether that " +
+                "enemy may be shot at.");
+
             Tactics.Diagnostic = Config.Bind(
                 "Squad tactics", "Log diagnostics", false,
                 "Writes flanking moves, lost points and orders held to the BepInEx log.");
@@ -423,6 +445,12 @@ namespace MissionGunner
                 "Platoon coordination", "Log diagnostics", false,
                 "Logs every platoon transmission and support call.");
 
+            SquadMap.Enabled = Config.Bind(
+                "Platoon coordination", "Squad callsigns on map", true,
+                "While the map is open, every friendly squad is named at its leader's position with " +
+                "its callsign in NATO short form - Alpha-One is A1, Charlie-Two is C2 - the same name " +
+                "the platoon net uses. Your own squad is boxed.");
+
             Suppression.Enabled = Config.Bind(
                 "Suppression", "Enabled", true,
                 "Master switch. Rounds passing close to you darken the edges of the screen, a nearby " +
@@ -626,6 +654,7 @@ namespace MissionGunner
             Inventory.Reset();
             Penetration.Reset();
             BotDirector.Reset();
+            SquadMap.Reset();
 
             // Squad callsigns are handed out per squad object; the squads belong to the old level.
             Callsigns.Reset();

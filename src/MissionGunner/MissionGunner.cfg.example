@@ -308,6 +308,29 @@ Commander awareness = true
 # Default value: true
 Hold the objective = true
 
+## A bot under fire picks its cover for quality, not distance: every cover point within reach
+## is scored on how well it blocks the actual threat direction and whether the bot can fight
+## from it. A bot already in cover re-checks when the threat moves, so a squad no longer hides
+## from an enemy that walked round its flank.
+# Setting type: Boolean
+# Default value: true
+Better cover = true
+
+## The squad's automatic rifleman fights from a firing position: cover that both protects
+## against the contact and can see it, so the squad's heaviest weapon keeps firing from behind
+## something instead of hiding in the closest hole.
+# Setting type: Boolean
+# Default value: true
+Support firing positions = true
+
+## A squad that knows where the enemy is but has nobody shooting at it keeps the ground around
+## that position dangerous: one member - the support weapon when it can - fires real rounds at
+## the contact's known position in short bursts, with real ammunition, noise and trajectories.
+## The squad's engagement rules still decide whether that enemy may be shot at.
+# Setting type: Boolean
+# Default value: true
+Suppressive fire = true
+
 ## Writes flanking moves, lost points and orders held to the BepInEx log.
 # Setting type: Boolean
 # Default value: false
@@ -380,6 +403,13 @@ Call for support = N
 # Setting type: Boolean
 # Default value: false
 Log diagnostics = false
+
+## While the map is open, every friendly squad is named at its leader's position with its
+## callsign in NATO short form - Alpha-One is A1, Charlie-Two is C2 - the same name the platoon
+## net uses. Your own squad is boxed.
+# Setting type: Boolean
+# Default value: true
+Squad callsigns on map = true
 [Suppression]
 
 ## Master switch. Rounds passing close to you darken the edges of the screen, a nearby blast
