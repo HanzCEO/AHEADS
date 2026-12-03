@@ -327,17 +327,23 @@ namespace MissionGunner
         internal static bool Hides(Actor viewer, Vector3 eye, Vector3 body)
         {
             var player = LocalPlayer.actor;
+            return HidesTarget(viewer, player, eye, body);
+        }
+
+        /// <summary>The same concealment rules for either team's soldiers and the visor.</summary>
+        internal static bool HidesTarget(Actor viewer, Actor player, Vector3 eye, Vector3 body)
+        {
             if (player == null)
             {
                 return false;
             }
 
             // Sitting inside a hull is cover in its own right, and needs no foliage test.
-            LogSeatState(player);
+            if (player == LocalPlayer.actor) { LogSeatState(player); }
 
             if (InConcealingVehicle(player))
             {
-                LogVehicle(player);
+                if (player == LocalPlayer.actor) { LogVehicle(player); }
                 return true;
             }
 

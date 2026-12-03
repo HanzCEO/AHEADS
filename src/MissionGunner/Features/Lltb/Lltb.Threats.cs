@@ -108,75 +108,35 @@ namespace MissionGunner
         // A callout is one of several wordings of the same report, so a long firefight does not say
         // the same sentence over and over. Placeholders: the target, the bearing, the range.
         private static readonly PhraseSet FireReport = new PhraseSet(
-            "Taking fire from bearing {0}!",
-            "Taking fire, bearing {0}!",
-            "Incoming from bearing {0}!",
-            "Under fire from bearing {0}!",
-            "Getting shot at from bearing {0}!",
-            "We're taking fire, bearing {0}!",
-            "Contact, incoming from bearing {0}!",
-            "Shots from bearing {0}!",
-            "Taking rounds from bearing {0}!",
-            "Fire from bearing {0}, taking fire!",
-            "Getting hit from bearing {0}!");
+            "Taking fire {0}!", "Incoming {0}!", "Under fire {0}!",
+            "Shots {0}!", "Taking rounds {0}!");
 
         private static readonly PhraseSet CloseReport = new PhraseSet(
-            "{0} close, bearing {1}, {2}!",
-            "{0} right on top of us, bearing {1}, {2}!",
-            "Close contact, {0} at bearing {1}, {2}!",
-            "{0} at bearing {1}, {2}, danger close!",
-            "{0} closing in, bearing {1}, {2}!",
-            "They're on us, {0} at bearing {1}, {2}!",
-            "{0} danger close, bearing {1}, {2}!",
-            "{0} on us, bearing {1}, {2}!",
-            "Contact close, {0}, bearing {1}, {2}!",
-            "{0} at bearing {1}, {2}, they're on top of us!");
+            "{0} close, {1}, {2}!", "Close contact, {0} {1}, {2}!",
+            "{0} {1}, {2}, danger close!", "They're on us, {0} {1}, {2}!");
 
         private static readonly PhraseSet MovedReport = new PhraseSet(
-            "{0} moving, now bearing {1} about {2}!",
-            "{0} shifting, bearing {1} about {2}!",
-            "{0} on the move, bearing {1}, {2}!",
-            "{0} repositioning, now bearing {1}, {2}!",
-            "They're moving, {0} now bearing {1}, {2}!",
-            "{0} moving, bearing {1}, {2}!",
-            "{0} shifting, now bearing {1}, {2}!",
-            "New bearing on {0}, {1}, {2}!",
-            "{0} crossing, bearing {1}, {2}!");
+            "{0} moving, now {1}, {2}!", "{0} shifting, {1}, {2}!",
+            "{0} repositioning, now {1}, {2}!", "{0} crossing {1}, {2}!");
 
         private static readonly PhraseSet ContactReport = new PhraseSet(
-            "{0} bearing {1} about {2}!",
-            "{0}, bearing {1}, {2}!",
-            "Contact, {0} bearing {1}, {2}!",
-            "I've got {0}, bearing {1}, {2}!",
-            "{0} at bearing {1}, {2}!",
-            "Eyes on {0}, bearing {1}, {2}!",
-            "Contact, {0}, bearing {1}, {2}!",
-            "Got {0} here, bearing {1}, {2}!",
-            "{0} in the open, bearing {1}, {2}!",
-            "Tally {0}, bearing {1}, {2}!",
-            "Got eyes on {0}, bearing {1}, {2}!",
-            "Contact, {0} at bearing {1}, {2}!");
+            "{0} {1}, {2}!", "Contact, {0} {1}, {2}!",
+            "Eyes on {0}, {1}, {2}!", "I've got {0} {1}, {2}!",
+            "{0} in the open, {1}, {2}!");
 
         private static readonly PhraseSet VehicleReport = new PhraseSet(
-            "{0} bearing {1} about {2}!",
-            "{0}, bearing {1}, {2}!",
-            "{0} at bearing {1}, {2}!",
-            "{0} in the open, bearing {1}, {2}!",
-            "Watch that {0}, bearing {1}, {2}!",
-            "{0} rolling, bearing {1}, {2}!",
-            "Got eyes on {0}, bearing {1}, {2}!",
-            "{0} on the move, bearing {1}, {2}!",
-            "Watch out, {0}, bearing {1}, {2}!");
+            "{0} {1}, {2}!", "Watch that {0}, {1}, {2}!",
+            "Got eyes on {0}, {1}, {2}!", "Watch out, {0} {1}, {2}!");
 
         private static readonly PhraseSet AirThreatReport = new PhraseSet(
-            "Hostile air attack, {0}, bearing {1}, {2}! Get to cover!",
-            "{0} attacking our area, bearing {1}, {2}! Take cover!",
-            "Air threat, {0}, bearing {1}, {2}! Find cover!");
+            "Hostile air attack, {0}, {1}, {2}! Get to cover!",
+            "{0} attacking our area, {1}, {2}! Take cover!",
+            "Air threat, {0}, {1}, {2}! Find cover!");
 
         private static readonly PhraseSet ObservationReport = new PhraseSet(
-            "Eyes on {0}, bearing {1}, {2}. Stay low, hold fire.",
-            "{0}, bearing {1}, {2}. Keep concealed.",
-            "Observed {0}, bearing {1}, {2}. Stay quiet.");
+            "Eyes on {0}, {1}, {2}. Stay low, hold fire.",
+            "{0}, {1}, {2}. Keep concealed.",
+            "Observed {0}, {1}, {2}. Stay quiet.");
 
         /// <summary>A squadmate sees <paramref name="target"/>, or was hit by it.</summary>
         private static void ObserveContact(AiActorController observer, Actor target)
@@ -334,6 +294,10 @@ namespace MissionGunner
             var speaker = threat.Reporter;
             Vector3 from = speaker.actor.Position();
             int bearing = Mathf.RoundToInt(Compass.BearingOf(from, threat.Position)) % 360;
+            var player = LocalPlayer.actor;
+            Vector3 reference = player != null ? player.Position() : from;
+            string direction = PerceptionMath.RelativeDirection(Compass.Heading(player != null ? player : speaker.actor),
+                Compass.BearingOf(reference, threat.Position));
             string what = threat.Sample != null ? DescribeTarget(threat.Sample) : "Enemy";
             string range = FormatDistance(threat.Aircraft
                 ? (threat.Position - from).magnitude : Flat(threat.Position - from).magnitude);
@@ -345,30 +309,30 @@ namespace MissionGunner
             if (threat.Aircraft)
             {
                 message = CalloutContext.IsAircraft(speaker.actor)
-                    ? ContactReport.Format(what, bearing, range)
-                    : AirThreatReport.Format(what, bearing, range);
+                    ? ContactReport.Format(what, direction, range)
+                    : AirThreatReport.Format(what, direction, range);
             }
             else if (observing)
             {
-                message = ObservationReport.Format(what, bearing, range);
+                message = ObservationReport.Format(what, direction, range);
             }
             else switch (threat.Pending)
             {
                 case News.TakingFire:
-                    message = FireReport.Format(bearing);
+                    message = FireReport.Format(direction);
                     break;
                 case News.Close:
-                    message = CloseReport.Format(what, bearing, range);
+                    message = CloseReport.Format(what, direction, range);
                     threat.ReportedClose = true;
                     break;
                 case News.Moved:
-                    message = MovedReport.Format(what, bearing, range);
+                    message = MovedReport.Format(what, direction, range);
                     break;
                 case News.Vehicle:
-                    message = VehicleReport.Format(what, bearing, range);
+                    message = VehicleReport.Format(what, direction, range);
                     break;
                 default:
-                    message = ContactReport.Format(what, bearing, range);
+                    message = ContactReport.Format(what, direction, range);
                     break;
             }
 

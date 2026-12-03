@@ -280,10 +280,14 @@ namespace MissionGunner
                 {
                     var target = ai.GetTarget();
                     if (target != null && !target.dead && target.team != player.team &&
-                        CalloutContext.Relevant(ai, target))
+                        CalloutContext.Relevant(ai, target) && SquadPerception.Sees(ai, target))
                     {
+                        // A teammate who is looking at the report's position but has not acquired the
+                        // target yet is why ObserveContact is still called: its own sight test
+                        // (CanSee) is what decides whether this man is placed or only a direction.
                         ObserveContact(ai, target);
                         locatedContact = true;
+                        SquadPerception.Observe(squad, target, true);
                     }
                 }
                 // An irrelevant sighting must not hide real incoming fire, but an identified air
@@ -509,7 +513,9 @@ namespace MissionGunner
                     return;
             }
 
-            // Bearing and range to the objective, in the same words the callouts use.
+            // Direction and range to the objective, in the same words the callouts use. The leader
+            // faces the way it is about to move, but the player may not, so the direction is given
+            // relative to the player's own facing.
             if (order.type != Order.OrderType.Roam && order.type != Order.OrderType.PatrolWaypoints &&
                 (order.target != null || order.targetSquad != null || order.hasOverrideTargetPosition))
             {
@@ -520,7 +526,10 @@ namespace MissionGunner
 
                 if (flat.magnitude >= 30f)
                 {
-                    message += ", bearing " + (Mathf.RoundToInt(Compass.BearingOf(from, objective)) % 360) +
+                    var player = LocalPlayer.actor;
+                    message += ", " + PerceptionMath.RelativeDirection(
+                        Compass.Heading(player != null ? player : leader.actor),
+                        Compass.BearingOf(player != null ? player.Position() : from, objective)) +
                                " about " + FormatDistance(flat.magnitude);
                 }
             }

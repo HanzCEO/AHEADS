@@ -499,8 +499,8 @@ namespace MissionGunner
                 return "";
             }
 
-            return ", bearing " + (Mathf.RoundToInt(Compass.BearingOf(from, position)) % 360) + ", " +
-                   FormatDistance(distance);
+            return ", " + PerceptionMath.RelativeDirection(Compass.Heading(player), Compass.BearingOf(from, position)) +
+                   ", " + FormatDistance(distance);
         }
     }
 }

@@ -44,6 +44,18 @@ namespace MissionGunner
             }
         }
 
+        /// <summary>The actual picture-in-picture optic, not the unmagnified camera around it.</summary>
+        internal static Camera Scope()
+        {
+            var player = LocalPlayer.actor;
+            var fps = LocalPlayer.controller;
+            if (player == null || player.dead || fps == null || !player.IsAiming() ||
+                player.activeWeapon == null || Current() != fps.fpCamera) { return null; }
+            var weapon = player.activeWeapon.GetActiveSubWeapon();
+            var camera = weapon != null ? weapon.renderTextureCamera : null;
+            return camera != null && camera.isActiveAndEnabled && camera.targetTexture != null ? camera : null;
+        }
+
         /// <summary>Whether the player is watching rather than playing (no team chosen).</summary>
         internal static bool Spectating()
         {

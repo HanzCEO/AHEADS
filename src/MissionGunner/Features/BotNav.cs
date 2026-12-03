@@ -496,6 +496,7 @@ namespace MissionGunner
             // Vehicles, scripted paths, ladders, parachutes and ragdolls each have their own
             // movement rules. Only ordinary infantry walking is smoothed.
             if (bot.actor.IsSeated() || bot.actor.IsSwimming() || bot.actor.IsOnLadder() ||
+                BotDirector.Traversing(bot.actor) ||
                 bot.actor.parachuteDeployed || bot.actor.fallenOver || bot.actor.dead ||
                 bot.IsFollowingScriptedPath())
             {
@@ -511,6 +512,13 @@ namespace MissionGunner
 
             float now = Time.time;
             Vector3 desired = velocity.normalized;
+
+            // Preserve the updated game's precise waypoint arrival and slope traversal.
+            float remaining = (bot.currentWaypoint - bot.actor.Position()).ToGround().magnitude;
+            if (bot.HasPath() && remaining < Mathf.Max(0.35f, velocity.magnitude * Time.deltaTime * 2f))
+            {
+                state.SmoothedDirection = desired;
+            }
 
             if (state.SmoothedDirection.sqrMagnitude < 0.0001f ||
                 now - state.LastVelocityTime > 0.35f)

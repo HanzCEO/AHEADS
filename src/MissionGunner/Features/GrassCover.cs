@@ -63,14 +63,14 @@ namespace MissionGunner
         /// <summary>Running shakes the grass: faster than this, nothing is hidden; half of it halves it.</summary>
         private const float RunSpeed = 4f;
 
-        private static float _sampledAt = -999f;
-        private static Vector3 _sampledPosition;
-        private static float _strength;
-        private static float _height;
-        private static float _coverage;
-        private static float _speed;
-        private static Vector3 _lastPosition;
-        private static float _lastPositionAt = -999f;
+        private sealed class SampleState
+        {
+            internal float SampledAt = -999f;
+            internal Vector3 Position;
+            internal float Strength;
+            internal Actor.Stance Stance;
+        }
+        private static readonly Dictionary<int, SampleState> Samples = new Dictionary<int, SampleState>();
         private static int _logged;
 
         private sealed class Kinds
@@ -86,9 +86,7 @@ namespace MissionGunner
         internal static void Reset()
         {
             HeightsOf.Clear();
-            _sampledAt = -999f;
-            _strength = 0f;
-            _lastPositionAt = -999f;
+            Samples.Clear();
             _logged = 0;
         }
 
@@ -138,41 +136,33 @@ namespace MissionGunner
         {
             float now = Time.time;
             Vector3 position = player.Position();
-
-            if (now - _sampledAt < SampleEvery && (position - _sampledPosition).sqrMagnitude < ResampleMoved * ResampleMoved)
+            SampleState state;
+            if (!Samples.TryGetValue(player.actorIndex, out state))
             {
-                return _strength;
+                state = new SampleState();
+                Samples[player.actorIndex] = state;
             }
 
-            // Speed from the samples themselves: no velocity read off the controller is needed.
-            if (now - _lastPositionAt > 0.05f && now - _lastPositionAt < 1f)
+            if (now - state.SampledAt < SampleEvery && state.Stance == player.stance &&
+                (position - state.Position).sqrMagnitude < ResampleMoved * ResampleMoved)
             {
-                Vector3 moved = position - _lastPosition;
-                moved.y = 0f;
-                _speed = moved.magnitude / (now - _lastPositionAt);
-            }
-            else if (now - _lastPositionAt >= 1f)
-            {
-                _speed = 0f;
+                return state.Strength;
             }
 
-            _lastPosition = position;
-            _lastPositionAt = now;
-            _sampledAt = now;
-            _sampledPosition = position;
+            Vector3 velocity = player.Velocity();
+            velocity.y = 0f;
+            float speed = velocity.magnitude;
+            state.SampledAt = now;
+            state.Position = position;
+            state.Stance = player.stance;
 
             float height;
             float coverage;
             if (!Sample(position, out height, out coverage))
             {
-                _strength = 0f;
-                _height = 0f;
-                _coverage = 0f;
+                state.Strength = 0f;
                 return 0f;
             }
-
-            _height = height;
-            _coverage = coverage;
 
             // How much of the man sticks up out of the grass. Blades lean and overlap, so grass a
             // little shorter than him still closes over him.
@@ -181,23 +171,23 @@ namespace MissionGunner
             float thick = Mathf.Clamp01((coverage - 0.25f) / 0.45f);
             float strength = tall * thick;
 
-            if (_speed > RunSpeed)
+            if (speed > RunSpeed)
             {
                 strength = 0f;
             }
-            else if (_speed > RunSpeed * 0.5f)
+            else if (speed > RunSpeed * 0.5f)
             {
                 strength *= 0.5f;
             }
 
-            if (Concealment.Diagnostic.Value && Mathf.Abs(strength - _strength) > 0.2f && _logged++ < 40)
+            if (Concealment.Diagnostic.Value && Mathf.Abs(strength - state.Strength) > 0.2f && _logged++ < 40)
             {
                 MissionGunnerPlugin.Log.LogInfo(
                     "grass: " + height.ToString("0.00") + " m tall, " + Mathf.RoundToInt(coverage * 100f) +
                     "% cover, " + player.stance + " - hides " + Mathf.RoundToInt(strength * 100f) + "%");
             }
 
-            _strength = strength;
+            state.Strength = strength;
             return strength;
         }
 

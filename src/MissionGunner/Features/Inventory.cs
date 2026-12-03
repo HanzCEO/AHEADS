@@ -1287,8 +1287,11 @@ namespace MissionGunner
                 go.layer = ItemLayer;
 
                 var body = go.AddComponent<Rigidbody>();
-                body.isKinematic = true;
-                body.useGravity = false;
+                body.mass = 3f;
+                body.drag = 0.5f;
+                body.angularDrag = 0.8f;
+                body.interpolation = RigidbodyInterpolation.Interpolate;
+                body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
 
                 // A trigger on a layer nothing but the crosshair asks for: findable by this feature's
                 // ray, invisible to rounds, bots, the game's use ray and anyone walking over it.
@@ -1297,12 +1300,23 @@ namespace MissionGunner
                 box.size = new Vector3(0.65f, 0.5f, 0.65f);
                 box.center = new Vector3(0f, 0.2f, 0f);
 
+                // Separate solid collider: after three seconds ONLY this one is disabled. The
+                // crosshair trigger above stays available for pickup without blocking anything.
+                var solid = new GameObject("temporary physics");
+                solid.layer = ItemLayer;
+                solid.transform.SetParent(go.transform, false);
+                var collision = solid.AddComponent<BoxCollider>();
+                collision.size = new Vector3(0.5f, 0.12f, 0.2f);
+                collision.center = new Vector3(0f, 0.1f, 0f);
+
                 var item = go.AddComponent<InventoryItem>();
                 item.Setup(entry, ammo);
 
-                go.transform.position = point + Vector3.up * ItemHeight;
+                go.transform.position = point + Vector3.up * 0.35f;
                 go.transform.rotation = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
                 go.SetActive(true);
+                body.velocity = Vector3.up * 0.7f + Random.insideUnitSphere * 0.4f;
+                body.angularVelocity = Random.insideUnitSphere * 4f;
 
                 Items.Add(item);
             }
@@ -1630,6 +1644,10 @@ namespace MissionGunner
         private bool _building;
         private bool _built;
         private bool _consumed;
+        private Rigidbody _body;
+        private BoxCollider _solid;
+        private bool _physicsFinished;
+        private const float PhysicsSeconds = 3f;
 
         internal void Setup(WeaponManager.WeaponEntry entry, Inventory.Ammo ammo)
         {
@@ -1638,6 +1656,9 @@ namespace MissionGunner
             _born = Time.time;
             _life = Inventory.ItemSeconds;
             _lifeCheckedAt = Time.time + 0.5f;
+            _body = GetComponent<Rigidbody>();
+            var physics = transform.Find("temporary physics");
+            _solid = physics != null ? physics.GetComponent<BoxCollider>() : null;
         }
 
         internal bool Pickable()
@@ -1658,6 +1679,20 @@ namespace MissionGunner
             if (_consumed)
             {
                 return;
+            }
+
+            if (!_physicsFinished && Time.time - _born >= PhysicsSeconds)
+            {
+                _physicsFinished = true;
+                if (_solid != null) { _solid.enabled = false; }
+                if (_body != null)
+                {
+                    _body.velocity = Vector3.zero;
+                    _body.angularVelocity = Vector3.zero;
+                    _body.useGravity = false;
+                    _body.isKinematic = true;
+                    _body.collisionDetectionMode = CollisionDetectionMode.Discrete;
+                }
             }
 
             var player = LocalPlayer.actor;
@@ -1825,6 +1860,13 @@ namespace MissionGunner
             }
 
             FitBox(model);
+            if (_solid != null && !_physicsFinished)
+            {
+                var pickup = GetComponent<BoxCollider>();
+                _solid.center = pickup.center;
+                _solid.size = new Vector3(Mathf.Max(0.08f, pickup.size.x - 0.15f),
+                    Mathf.Max(0.06f, pickup.size.y - 0.2f), Mathf.Max(0.08f, pickup.size.z - 0.15f));
+            }
 
             _built = true;
             _building = false;
@@ -1832,7 +1874,7 @@ namespace MissionGunner
             // One last look at the ground. The spawn point was found before the model existed, and a
             // drop beside a ledge or on a slope can still leave the item a little off; this puts the
             // root on the ground no matter where it started.
-            Settle();
+            if (_physicsFinished) { Settle(); }
         }
 
         /// <summary>

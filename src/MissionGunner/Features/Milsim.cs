@@ -278,6 +278,7 @@ namespace MissionGunner
 
             var leader = squad.Leader() as AiActorController;
             if (leader != null && leader.target != null && leader.HasSpottedTarget() &&
+                CalloutContext.GroundCombatTarget(leader, leader.target) &&
                 Vector3.Distance(leader.actor.Position(), leader.target.Position()) <= BoundContactRange)
             {
                 return true;
@@ -287,7 +288,7 @@ namespace MissionGunner
             // contact has to stand in for it. The player is half of the fight; without this their
             // team would only bound when it was being shot at, which is the moment it matters most
             // but not the only one.
-            return squad.HasPlayerLeader() && squad.AnyMemberHasSpottedTarget();
+            return squad.HasPlayerLeader() && CalloutContext.HasGroundCombatContact(squad);
         }
 
         /// <summary>

@@ -79,42 +79,30 @@ namespace MissionGunner
         {
             private static void Postfix(ref bool __result, Actor a, Actor b)
             {
-                if (!Concealment.On || a == null || b == null)
+                if (a == null || b == null || (!Concealment.On && !Visor.Available))
                 {
                     return;
                 }
 
-                // Only the player is meant to be able to sneak; bots keep seeing each other.
-                var player = LocalPlayer.actor;
-                if (player == null || b != player)
-                {
-                    return;
-                }
-
+                // This game cache is symmetric and feeds UpdateSight in BOTH directions. Do not
+                // special-case which team/player happens to be argument b.
                 var eye = Concealment.EyePosition(a);
                 var body = Concealment.EyePosition(b);
-
-                if (!Concealment.Hides(a, eye, body))
+                bool hidden = Concealment.On &&
+                    (Concealment.HidesTarget(a, b, eye, body) || Concealment.HidesTarget(b, a, body, eye));
+                if (hidden) { __result = false; }
+                else if (__result)
                 {
-                    // Vanilla's own answer stands; a clear line is what the bot remembers.
-                    if (__result)
-                    {
-                        Concealment.SawPlayer(a);
-                    }
-
-                    return;
+                    // Vanilla's own two jittered rays already decided this; the mod's stricter
+                    // through-wall rule only matters for what the VISOR marks, and the visor runs
+                    // its own check at refresh time. Adding another raycast pair per bot-pair per
+                    // frame here measured as measurable extra physics load for no gameplay change.
+                    // Vanilla stands for bot-vs-bot; the visor is the stricter consumer.
                 }
-
-                // Foliage is in the way, so this bot gets no fresh sight of the player. A bot that
-                // already saw them keeps the target and keeps firing at the last known position.
-                if (__result)
-                {
-                    Concealment.LogConverted(a);
-                }
-
-                __result = false;
-                Concealment.HoldTarget(a);
-                Concealment.LogBlocked(a);
+                if (__result && b == LocalPlayer.actor) { Concealment.SawPlayer(a); }
+                if (__result && a == LocalPlayer.actor) { Concealment.SawPlayer(b); }
+                if (hidden && b == LocalPlayer.actor) { Concealment.HoldTarget(a); }
+                if (hidden && a == LocalPlayer.actor) { Concealment.HoldTarget(b); }
             }
         }
 

@@ -16,7 +16,8 @@ The December 3 refresh uses assembly SHA-256
 `build.ps1` still builds against the installed game's assemblies. Neither script launches Ravenfield.
 
 Run `powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run.ps1` for standalone callout
-policy tests; these exercise the production decision code with small game API doubles, not a live match.
+policy tests, and `.\tests\run-math.ps1` for the direction-sector and magnification tests; these
+exercise the production decision code with small game API doubles, not a live match.
 
 ## Turning features on: the AHEADS mutators
 
@@ -471,9 +472,9 @@ When an AI leads the squad (the player did not spawn as the Team Leader and did 
 the leader went down), the leader also says its commands.
 `Squad.AssignOrder`, `Squad.EnterVehicle` and `Squad.ExitVehicle` are postfixed:
 
-> Move out! We're taking ALPHA, bearing 280 about 300 meters!
+> Move out! We're taking ALPHA, to our front about 300 meters!
 >
-> Mount up, get in the Jeep, bearing 120, 30 meters!
+> Mount up, get in the Jeep, to our right, 30 meters!
 
 Re-assigning the order the squad already has stays quiet, and the same command is not repeated within
 ten seconds.
@@ -489,8 +490,8 @@ where it was. Now the fire team rides together or walks together:
 - A vehicle the player has already got into is theirs, whatever the seat count says. The team rides
   what fits and the members who do not fit follow on foot, instead of everyone being dumped out of
   the vehicle the player just boarded.
-- The leader gives the vehicle's bearing and range from the player, and reminds the player every
-  15 s while it waits (`Waiting on you, the Jeep, bearing 120, 30 meters!`).
+- The leader gives the vehicle's direction and range from the player, and reminds the player every
+  15 s while it waits (`Waiting on you, the Jeep, to our right, 30 meters!`).
 - After 45 s without the player the leader gives the vehicle up (`Forget the Jeep, we move on
   foot!`) and does not take it again for a minute.
 - If the player gets out of the team's vehicle, the team gets out too.
@@ -516,17 +517,20 @@ contact reports and the drills, the shortest are one-line acknowledgements. What
 from what is *written* for figures and abbreviations: see [What it says](#what-it-says) under squad
 voices.
 
-> Enemy squad of 6, bearing 280, 100 meters!
+> Enemy squad of 6, to our right, 100 meters!
 >
-> Contact, Enemy squad of 6 bearing 280, 100 meters!
+> Contact, Enemy squad of 6 to our front!
 >
-> Taking fire, bearing 280!
+> Taking fire, on our six!
 >
-> Under fire from bearing 280!
+> They're on our six!
 
 - **What** - enemy infantry, the size of the enemy squad, or the enemy vehicle's name.
-- **Where** - the compass bearing from the reporting bot, using the same world axes as feature 6.
-- **How far** - the distance rounded to the nearest ten metres.
+- **Where** - a clock-style direction *relative to the player's facing*, not a number: front,
+  front right, right, rear right, six (directly behind), rear left, left, front left. The compass
+  strip (feature 6) still gives the exact bearing for anyone who wants it; the radio says it the
+  way a man under fire would.
+- **How far** - the distance rounded to the nearest ten metre mark.
 
 Squadmates report what the squad does not know yet, not what they see. Everything they see, every
 hit from a known shooter and every burst of incoming fire updates the squad's picture of the enemy:
@@ -536,11 +540,11 @@ out only when it adds information:
 
 | News | Said when | Example |
 | --- | --- | --- |
-| Close | a threat is within 50 m (new, or known and now close) | `Enemy squad of 3 close, bearing 120, 40 meters!` |
-| Vehicle | a vehicle is seen, or a known threat turns out to be one | `Enemy APC bearing 45 about 200 meters!` |
-| Contact | a new threat within the callout range (300 m), or a shooter so far only heard is seen | `Enemy squad of 6 bearing 280 about 100 meters!` |
-| Taking fire | fire from a direction no known threat explains | `Taking fire from bearing 280!` |
-| Moved | a known threat has moved at least 40 m and is now 45 degrees round the squad from where it was reported | `Enemy squad of 4 moving, now bearing 200 about 150 meters!` |
+| Close | a threat is within 50 m (new, or known and now close) | `Enemy squad of 3 close, to our left, 40 meters!` |
+| Vehicle | a vehicle is seen, or a known threat turns out to be one | `Enemy APC to our front, about 200 meters!` |
+| Contact | a new threat within the callout range (300 m), or a shooter so far only heard is seen | `Enemy squad of 6 to our right, 100 meters!` |
+| Taking fire | fire from a direction no known threat explains | `Taking fire, on our six!` |
+| Moved | a known threat has moved at least 40 m and is now 45 degrees round the squad from where it was reported | `Enemy squad of 4 moving, now to our rear right, 150 meters!` |
 
 Only squadmates within 80 m of the player report. A squadmate driving off in a vehicle, or fighting
 somewhere else, sees things the player cannot act on. Moved needs the threat itself to have moved, so
@@ -768,27 +772,27 @@ than 8 seconds is dropped, and everything still waiting is dropped when the play
 
 ### What it says
 
-The chat box is read, so it shows a bearing as `69` and an anti-air gun as `AA`. The voice is heard
+The chat box is read, so it shows an anti-air gun as `AA`. The voice is heard
 once, with no chance to look again, so it says what a soldier would say:
 
 | Chat | Voice | Why |
 | --- | --- | --- |
-| `bearing 69` | *bearing six niner* | A bearing is read digit by digit - "sixty nine" against "seventy nine" is a call pointing at the wrong place, and nine is "niner" because that is the digit a bad channel turns into "five". |
-| `100 meters` | *one zero zero meters* | A range is a figure too. |
+| `100 meters` | *one zero zero meters* | A range is a figure: nobody mishears "one hundred" for "two hundred" and walks into the wrong field. |
 | `Enemy squad of 12` | *Enemy squad of twelve* | A count is not: nobody counts a fire team thirty at a time, so a number that is not a figure is left to the synthesiser, which says it the way English does. |
 | `AA` | *anti air* | An abbreviation is a shape on a screen and a noise in a mouth. |
 | `APC` | *ay pee see* | Anything in capitals that is not in the table is spelled out, letter names spelled as words - a lone `A` is the article, not the letter. |
 
-Figures are a number of three digits or more, or a number after `bearing`, `grid`, `range`,
+Figures are a number of three digits or more, or a number after `grid`, `range`,
 `callsign` or `about`, or before `meters`, `clicks`, `km` or `degrees`. That is the whole rule, and it
-is what keeps a two-digit count from being read out as digits while a two-digit bearing always is.
+is what keeps a two-digit count from being read out as digits while a range always is. Directions are
+words now, not figures - `to our right` is already said the way English says it.
 
 The line in the chat box is never changed - it is the one that has to be readable - and the spoken
 version is made from it at the moment it is spoken. With `Log diagnostics` on, every line that is said
 differently is logged both ways:
 
 ```
-"Taking fire from bearing 69!" is spoken as "Taking fire from bearing six niner!"
+"Taking fire, to our right!" is spoken as "Taking fire, to our right!"
 ```
 
 Settings, under `[Squad voices]`:
@@ -1132,30 +1136,39 @@ Under `[Suppression]`:
 ## Feature 12 - the Harp Visor
 
 A combat visor, worn rather than carried. It is not equipment: while its box on `AHEADS: Vision Pro`
-is on it is simply on, with no slot, no pickup and nothing to press to put it on. It gives the player the two
-things a real one does - a better picture of the field, and a better picture of the squad.
+is on it is simply on, with no slot, no pickup and nothing to hold. Press the toggle key (default
+`P`, under `[Harp visor]`) to take it off or put it back on; the mutator's box stays the master
+switch for whether the feature runs at all. It gives the player the two things a real one does - a
+better picture of the field, and a better picture of the squad.
 
 **Spotting.** Every enemy the player can actually see, inside `Spotting range (metres)` (350 m), is
-bracketed with its range: four corner ticks, drawn in the enemy's team colour, with the distance
-underneath. The bracket is sized from the actor's projected height, so it hugs a man at 10 m and is a
-small tick at 300 m, and it fades in over a fifth of a second instead of popping. Nothing is marked
-without line of sight - the check is the game's own `ActorManager.CanSeeRayTest`, the same ray the
-bots' eyes use - so a target in a building, behind a hill or inside a canopy is not marked. At most
-24 enemies are bracketed at once, nearest first, so a large battle does not bury the man in front of
-you.
+marked with a small caret above the head and its range beside it, in the enemy's team colour. The
+marker fades in over a fifth of a second instead of popping. Nothing is marked without line of
+sight - the check is a fresh physics ray against world geometry, plus the game's own concealment
+rules, so a target in a building, behind a hill or inside a canopy is not marked, and neither is a
+last-known position behind a wall: stale contacts are simply not drawn. At most 12 enemies are
+marked at once, ordered by how close each is to the sight line rather than to the player, so a large
+battle does not bury the man in front of you.
 
-**Coordination.** The rest of the fire team is marked with a diamond, its name and its range, so you
-can see where your squad is without turning round. A squadmate off the edge of the screen gets a tick
-on the edge pointing its way, with the name pulled back inside the frame. Contacts the squad knows
-about but the player cannot see - the same threat picture feature 7 builds for the radio - are marked
-where they were last seen with broken, dimmer ticks, and fade out over 20 s, so the difference between
-"there is a man there" and "there was a man there" is the shape of the marker. A contact already
-covered by an enemy you can see is not drawn twice.
+**Magnification.** Aiming down a scope is the visor at its best. The spotting range scales with the
+scope's own magnification, so a marksman rifle spots as far as it shoots, and while scoped the
+markers are drawn into the scope's own rendered picture rather than over the top of it - the
+weapon's lens performs the final projection, so a marker sits on the target through magnification
+and weapon sway the same way the crosshair does, on any scope, modded or stock. Markers keep clear
+of the crosshair itself, and no range numbers are drawn inside the glass.
 
-There is no frame and no label. The visor used to draw four corner brackets and a `HARP VISOR` caption
-on the screen itself, and both are gone: they were furniture the player never read, and they sat on
-top of the picture for the whole match. What is left is the information - brackets, squadmarks and
-last-known contacts.
+**Low clutter.** The old four-corner brackets are gone. A bracket that hugged a man at 10 m became a
+wide frame at 300 m that sat over the one thing the player was trying to shoot; a marker that sits
+above the head cannot cover the target no matter the range. While aiming down any sight the
+friendly markers and edge ticks are switched off entirely: the sight picture belongs to the target.
+
+**Shared eyes.** The visor and the bots share one picture. A squadmate's fresh sighting of an enemy
+extends the visor's marking range to the squad's own knowledge (marked with an `S`), and the
+player's fresh sightings are shared with the squad in the other direction. Both teams work the same
+way: an enemy squad that has genuinely spotted *you* shares that sighting among its own members the
+same way yours does, so their eyes are your eyes and your eyes are theirs - with nobody handed a
+target they could not legitimately see, since the game's own detection, alert and engagement rules
+still decide who may shoot.
 
 ### Settings
 
@@ -1163,15 +1176,16 @@ In the `Harp Visor` group on the `AHEADS: Vision Pro` mutator:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `Marker size` | `1` | Scales the spotting brackets. 0.4 to 2.5. |
-| `Spotting range (m)` | `350` | Enemies further away than this are not bracketed. |
+| `Marker size` | `1` | Scales the marker caret. 0.4 to 2.5. |
+| `Spotting range (m)` | `350` | Enemies further away than this are not marked. Magnified while aiming. |
 
 Under `[Harp visor]`:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `Enabled` | `true` | Master switch. |
-| `Spotting range (metres)` | `350` | Enemies further away than this are not bracketed. |
+| `Toggle key` | `P` | Switches the visor display on and off during play. |
+| `Spotting range (metres)` | `350` | Enemies further away than this are not marked. Magnified while aiming. |
 | `Squad range (metres)` | `400` | How far away a squadmate is still marked. 0 turns the markers off. |
 | `Log diagnostics` | `false` | Logs the visor finding no camera, which happens while a level loads. |
 
@@ -1481,9 +1495,20 @@ or over nothing at all, is lost. The lowest point of the model is then put at th
 level, and the item takes one last look at the ground once the model exists, so a drop beside a ledge
 still lands.
 
-**Rounds go through it.** An item is a trigger on Unity's `Ignore Raycast` layer, which the game's
-hit, ground and use masks all leave out. On the default layer, a pile of kit was a target the game's
-own projectile ray could stop on.
+**Rounds go through it.** An item's *pickup* volume is a trigger on Unity's `Ignore Raycast` layer,
+which the game's hit, ground and use masks all leave out. On the default layer, a pile of kit was a
+target the game's own projectile ray could stop on.
+
+**A drop has real physics - briefly.** For the first three seconds a dropped weapon is a live
+Rigidbody: it is given a small toss and a tumble when it leaves the hand, bounces off the ground,
+rolls against a kerb and settles the way a real object does. During those three seconds it carries
+a small solid collider (on the same quiet layer as the pickup trigger, so no ray the game fires
+stops on it) which is sized just under the pickup volume; then the collider is switched off, gravity
+is removed and the body is parked - a rifle the fight walked past is not something a squadmate should
+trip over a minute later, and a physics body left running for the item's whole 90 s lifetime is a
+cost per frame for something nobody is looking at. What is being dropped settles wherever physics
+put it, and the "lie flat" treatment below is applied when the model is built, so it never fights the
+fall.
 
 **It lies flat, and it stays where it landed.** A weapon prefab is built to be held, and there is no
 convention for which way its axes point, so a fixed tilt stands some weapons on end - which is what a
@@ -1620,7 +1645,10 @@ src\MissionGunner\
     Platoon.cs                      feature 10 - the platoon net and calls for support
     Suppression.cs                  feature 11 - near misses, concussion, and bots that avoid fire
     Suppression.PostFx.cs           feature 11 - chromatic aberration and saturation, via the game's stack
-    Visor.cs                        feature 12 - spotting and fire team markers
+    Visor.cs                        feature 12 - spotting, fire team markers, scope drawing
+    SightRules.cs                   one visibility question, asked the same way by visor and bots
+    SquadPerception.cs              fresh sightings shared inside a squad, both teams, no forced targets
+    PerceptionMath.cs               relative directions for callouts, and magnification math
     PlayerView.cs                   the local player's camera, and whether he is spectating
     Milsim.cs                       feature 13 - bounding, walk-not-sprint, corners and spacing
     NerveSystem.cs                  feature 14 - the death blackout, and what the player feels
@@ -1874,12 +1902,18 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   walking all 1024 rays on every request would be the expensive part of the feature. The hold is also
   keyed on the bot, not the destination, so a squad cannot be held forever by feeding it a new hot
   destination each time.
-- The visor's line-of-sight check is `ActorManager.CanSeeRayTest`, not a fresh `Physics.Linecast`.
-  That is the same test the bots' eyes use, and it picks the right layer mask for a seated actor, so
-  a man in a vehicle is tested against the vehicle's hull rather than through it.
+- The visor's line-of-sight check is its own `SightRules` ray pair, not `ActorManager.CanSeeRayTest`:
+  the game's own test was the reason a target behind a wall could be marked, because its answer is
+  cached and sampled with jittered endpoints. The visor raycasts both directions along the sight
+  line against world geometry and the vehicle hull the viewer sits in, and treats an ambiguous full
+  raycast buffer as blocked. Concealment (feature 2) is consulted too, so a man in a bush is not
+  marked through the leaves.
 - The spotting ray tests run at 10 Hz, not per frame; only the projection and the drawing are
   per-frame. Projecting an actor is a matrix multiply, a ray test is a physics query, and the answer
-  does not change inside a tenth of a second.
+  does not change inside a tenth of a second. The `DrawScope` path is the one exception: it runs
+  per-frame, because it draws into the scope camera's own render texture and the target moves
+  through the glass with weapon sway. It only draws, never tests - the 10 Hz `SightRules` answer
+  decides what is on the list.
 - `LocalPlayer.GetCurrentCameraIncludeSpectator()` must never be called bare. It ends at
   `FpsActorController.GetActiveCamera`, which does `if (this.tpCamera.enabled)` with no null check.
   During a level transition the controller is still alive while its camera children have already been

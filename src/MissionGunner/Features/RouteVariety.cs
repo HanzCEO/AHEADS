@@ -143,7 +143,8 @@ namespace MissionGunner
             // Vehicles, ladders, water and parachutes each constrain movement in ways a lateral
             // offset would fight with.
             if (actor.IsSeated() || actor.IsSwimming() || actor.IsOnLadder() ||
-                actor.parachuteDeployed || actor.dead || bot.IsFollowingScriptedPath())
+                BotDirector.Traversing(actor) || actor.parachuteDeployed || actor.dead ||
+                bot.IsMovingToCover() || bot.IsFollowingScriptedPath())
             {
                 return;
             }
@@ -153,6 +154,14 @@ namespace MissionGunner
             if (HasLadders(bot))
             {
                 return;
+            }
+
+            // The new ground traversal projects along the next waypoint's slope. Preserve native
+            // paths over stairs and steep changes instead of moving their corners sideways.
+            for (int i = 1; i < list.Count; i++)
+            {
+                Vector3 leg = list[i] - list[i - 1];
+                if (Mathf.Abs(leg.y) > Mathf.Max(0.5f, leg.ToGround().magnitude * 0.2f)) { return; }
             }
 
             var style = GetStyle(bot);

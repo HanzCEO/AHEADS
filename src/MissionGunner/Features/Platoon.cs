@@ -440,7 +440,7 @@ namespace MissionGunner
                     if (ai != null && ai.actor != null && !ai.actor.dead && ai.HasSpottedTarget())
                     {
                         var target = ai.GetTarget();
-                        if (CalloutContext.Relevant(ai, target))
+                        if (CalloutContext.Relevant(ai, target) && SquadPerception.Sees(ai, target))
                         {
                             enemy = target;
                         }

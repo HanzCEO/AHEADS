@@ -1792,8 +1792,8 @@ namespace MissionGunner
             }
 
             Vector3 from = player.Position();
-            return "the point at bearing " + Mathf.RoundToInt(Compass.BearingOf(from, point)) % 360 + ", " +
-                   FormatDistance(Vector3.Distance(from, point));
+            return "the point " + PerceptionMath.RelativeDirection(Compass.Heading(player), Compass.BearingOf(from, point)) +
+                   ", " + FormatDistance(Vector3.Distance(from, point));
         }
 
         /// <summary>

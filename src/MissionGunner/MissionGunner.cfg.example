@@ -434,15 +434,23 @@ Log diagnostics = false
 Bot time down (seconds) = 1.6
 [Harp visor]
 
-## Master switch. A combat visor you always wear: enemies you can see are bracketed with their
-## range, your fire team is marked, and the squad's known contacts are shown where they were last
-## seen. Its feel settings are on the Harp Visor group of the AHEADS: Vision Pro mutator.
+## Master switch. A combat visor you always wear: enemies you can see are marked with their
+## range, your fire team is marked, and your squad's fresh sightings extend its reach. Press the
+## toggle key to take it off. Its feel settings are on the Harp Visor group of the AHEADS:
+## Vision Pro mutator.
 # Setting type: Boolean
 # Default value: true
 Enabled = true
 
-## Enemies further away than this are not bracketed, however plainly you can see them. Nothing is
-## marked without line of sight.
+## The key that switches the visor display on and off during play. The mutator's own box still
+## decides whether the feature runs at all.
+# Setting type: KeyboardShortcut
+# Default value: P
+Toggle key = P
+
+## Enemies further away than this are not marked, however plainly you can see them. Nothing is
+## marked without line of sight. Aiming down a scope magnifies this range with the scope's own
+## magnification, so a marksman rifle spots as far as it shoots.
 # Setting type: Single
 # Default value: 350
 # Acceptable value range: From 0 to 2000

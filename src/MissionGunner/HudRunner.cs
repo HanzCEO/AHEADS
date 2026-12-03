@@ -53,6 +53,7 @@ namespace MissionGunner
         // frame, and Update runs sixty times a second.
         private static readonly Action[] Steps =
         {
+            SquadPerception.Tick,
             Tactics.Tick,
             Lltb.Tick,
             Platoon.Tick,

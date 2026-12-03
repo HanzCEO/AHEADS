@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using UnityEngine;
 
 namespace MissionGunner
@@ -50,6 +51,22 @@ namespace MissionGunner
         }
 
         private static readonly Dictionary<int, Decision> Decisions = new Dictionary<int, Decision>();
+        private static Func<Actor, bool> _climbing;
+
+        // The updated game added obstacle climbing (Actor.IsClimbingObstacle, private). A held or
+        // smoothed velocity would fight its scripted traversal, so movement features exempt it.
+        internal static bool Traversing(Actor actor)
+        {
+            if (actor == null) { return false; }
+            if (_climbing == null)
+            {
+                var method = typeof(Actor).GetMethod("IsClimbingObstacle",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+                if (method == null) { return false; } // older game build: nothing to exempt
+                _climbing = (Func<Actor, bool>)Delegate.CreateDelegate(typeof(Func<Actor, bool>), method);
+            }
+            return _climbing(actor);
+        }
 
         internal static void Reset()
         {
@@ -184,7 +201,7 @@ namespace MissionGunner
         {
             var actor = bot.actor;
             if (actor.dead || actor.fallenOver || actor.IsSeated() || actor.IsSwimming() ||
-                actor.IsOnLadder() || actor.parachuteDeployed)
+                actor.IsOnLadder() || Traversing(actor) || actor.parachuteDeployed)
             {
                 return true;
             }

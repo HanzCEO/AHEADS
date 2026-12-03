@@ -487,6 +487,9 @@ namespace MissionGunner
                     "them. Nothing is marked without line of sight.",
                     new AcceptableValueRange<float>(0f, 2000f)));
 
+            Visor.ToggleKey = Config.Bind("Harp visor", "Toggle key", new KeyboardShortcut(KeyCode.P),
+                "Toggle visor display during play. Does not change the mutator or bot perception rules.");
+
             Visor.SquadRange = Config.Bind(
                 "Harp visor", "Squad range (metres)", 400f,
                 new ConfigDescription(
@@ -616,6 +619,7 @@ namespace MissionGunner
             Platoon.Reset();
             Suppression.Reset();
             Visor.Reset();
+            SquadPerception.Reset();
             Milsim.Reset();
             NerveSystem.Reset();
             Fx.Reset();
