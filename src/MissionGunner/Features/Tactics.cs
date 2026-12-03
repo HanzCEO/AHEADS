@@ -310,7 +310,14 @@ namespace MissionGunner
                     continue;
                 }
 
-                if (ai.HasSpottedTarget() && ai.target != null && !ai.target.dead)
+                // Air fire is a reason to seek cover, not a ground position to flank. Do not
+                // project the aircraft's bearing onto the ground as an imaginary infantry contact.
+                if (ai.HasSpottedTarget() && CalloutContext.IsAircraft(ai.target))
+                {
+                    continue;
+                }
+
+                if (ai.HasSpottedTarget() && CalloutContext.GroundCombatTarget(ai, ai.target))
                 {
                     float distance = (ai.target.Position() - ai.actor.Position()).sqrMagnitude;
                     if (!located || distance < best)
@@ -657,7 +664,7 @@ namespace MissionGunner
 
                 Intel intel;
                 if ((Squads.TryGetValue(squad, out intel) && now - intel.Seen < ContactFresh * 2f) ||
-                    squad.AnyMemberHasSpottedTarget())
+                    CalloutContext.HasGroundCombatContact(squad))
                 {
                     continue; // fighting its own fight
                 }
@@ -714,7 +721,7 @@ namespace MissionGunner
 
                 if (!flank.Arrived)
                 {
-                    if (helper.IsInCombat() || helper.AnyMemberHasSpottedTarget())
+                    if (helper.IsTakingFire() || CalloutContext.HasGroundCombatContact(helper))
                     {
                         if (flank.EngagedSince <= 0f)
                         {

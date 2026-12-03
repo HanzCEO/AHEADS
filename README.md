@@ -2,6 +2,22 @@
 
 A BepInEx mod for Ravenfield.
 
+## Refreshing the game decompilation
+
+Run `powershell -NoProfile -ExecutionPolicy Bypass -File .\refresh-decompilation.ps1` after a game
+update. It reads the installed game without launching it, preserves the previous reference set under
+`..\_tools\RavenfieldRefs-history`, refreshes `..\_tools\RavenfieldRefs`, and exports the gameplay
+assembly to `..\_tools\RavenfieldDecompiled\<assembly-hash>`. Each snapshot has a `snapshot.json`
+with its full SHA-256 and source timestamp. Existing completed snapshots are reused; old snapshots
+are not deleted. Decompiled game source stays outside this mod's Git repository.
+
+The December 3 refresh uses assembly SHA-256
+`89E1A778BD66CE304382DB343C4D6443664B4E0FD575576702DE3C69F23CC5E5`.
+`build.ps1` still builds against the installed game's assemblies. Neither script launches Ravenfield.
+
+Run `powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run.ps1` for standalone callout
+policy tests; these exercise the production decision code with small game API doubles, not a live match.
+
 ## Turning features on: the AHEADS mutators
 
 Every feature is switched on from the game's own mutator list, under the mod "AHEADS". Tick the
@@ -530,6 +546,24 @@ Only squadmates within 80 m of the player report. A squadmate driving off in a v
 somewhere else, sees things the player cannot act on. Moved needs the threat itself to have moved, so
 driving past a threat that stays put does not make it "moving".
 
+**Ground operations keep their attention on the ground.** Infantry and ground vehicles both obey the
+callout range; a vehicle on the far side of the map is not automatically news. A passing plane or
+helicopter is not a contact report for ground troops, however close it looks on the compass. An aircraft
+becomes worth warning about when there is evidence of an attack: a damaging blast (such as Cassowary
+bombs), actual damage, or rounds passing within 12 m of the player or a squadmate. Attack evidence
+lasts 30 s and is local to observers within 150 m of the impact/near miss. Smoke and cosmetic blasts
+do not count. The warning identifies an **air attack**, uses actual three-dimensional range, and tells
+the team to find cover, rather than describing a plane as a vehicle "rolling" past. Aircraft do not
+generate repeated flank/movement reports as they circle overhead. An airborne observer can still
+report other aircraft within 1 km.
+
+The squad and platoon nets share this judgement. A harmless flyover does not start a covering advance,
+become a ground flanking objective, or count as a firefight for the "all present" report. When the
+game's engagement rules forbid firing on a spotted enemy (including unalerted patrols in Spec Ops),
+the sighting is a calm observation: keep concealed and hold fire, not "engaging!". Automatic covering
+advances need a relevant, engageable **ground** contact. These changes do not override the player's
+fire controls or replace Ravenfield's own engagement rules.
+
 Fire from within 30 degrees of a known threat is the same fight and is never reported again. A
 threat not seen or heard from for the threat memory (45 s) is forgotten and reported afresh if it
 comes back. At least 4 s separate two reports; reports that have to wait go out most important first,
@@ -675,7 +709,7 @@ key binds and a drill length, not a way of playing the match.
 | `Give up waiting for squad after (seconds)` | `0` | `0` holds the spawn until the squad is full. Otherwise, how long the spawn may be held before the player deploys alone. |
 | `Threat memory (seconds)` | `45` | How long the squad remembers an enemy it has not seen or been shot by. |
 | `Radio gap (seconds)` | `4` | At least this many seconds between two reports. |
-| `Callout range (metres)` | `300` | Infantry further away is not reported; vehicles always are. |
+| `Callout range (metres)` | `300` | Maximum range for infantry and ground vehicle reports. Aircraft need evidence of a nearby attack. |
 | `Chat line lifetime (seconds)` | `24` | How long a callout stays in the chat box. |
 | `Rally seconds` | `5` | How long a freshly spawned team circles its leader before moving. `0` disables it. |
 | `Log diagnostics` | `false` | Logs spawn holds, squad composition, roles and callouts. |

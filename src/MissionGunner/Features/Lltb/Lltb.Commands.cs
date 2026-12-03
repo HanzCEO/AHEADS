@@ -628,7 +628,8 @@ namespace MissionGunner
                 return;
             }
 
-            if (!squad.IsTakingFire() && !squad.AnyMemberHasSpottedTarget())
+            // Do not start an infantry assault drill against a flyover or an air attack.
+            if (!CalloutContext.HasGroundCombatContact(squad))
             {
                 return;
             }
@@ -1815,7 +1816,7 @@ namespace MissionGunner
                 }
 
                 if (ai.HasSpottedTarget() && ai.target != null && !ai.target.dead &&
-                    ai.target.team != ai.actor.team)
+                    CalloutContext.GroundCombatTarget(ai, ai.target))
                 {
                     float d = (ai.target.Position() - from).sqrMagnitude;
                     if (!found || d < best)

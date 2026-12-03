@@ -187,6 +187,7 @@ namespace MissionGunner
             _lastOrderKey = null;
             _lastOrderSpoken = -999f;
             ResetThreats();
+            CalloutContext.Reset();
             ResetVehicles();
             ResetCommands();
             ResetStatus();

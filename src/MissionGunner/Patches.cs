@@ -575,6 +575,7 @@ namespace MissionGunner
         {
             private static void Postfix(Actor __instance, DamageInfo info)
             {
+                CalloutContext.OnDamage(__instance, info);
                 Lltb.OnActorDamaged(__instance, info);
                 Fx.OnPlayerDamaged(__instance, info);
             }
@@ -588,17 +589,19 @@ namespace MissionGunner
         {
             private static void Prefix(Projectile __instance, out Vector3 __state)
             {
-                __state = Suppression.On && __instance != null ? __instance.transform.position : Vector3.zero;
+                __state = (Suppression.On || Lltb.On) && __instance != null ? __instance.transform.position : Vector3.zero;
             }
 
             private static void Postfix(Projectile __instance, Vector3 __state)
             {
-                if (!Suppression.On || __instance == null)
+                if ((!Suppression.On && !Lltb.On) || __instance == null)
                 {
                     return;
                 }
 
-                Suppression.OnProjectileMoved(__instance, __state, __instance.transform.position);
+                Vector3 at = __instance.transform.position;
+                CalloutContext.OnProjectileMoved(__instance, __state, at);
+                if (Suppression.On) { Suppression.OnProjectileMoved(__instance, __state, at); }
             }
         }
 
@@ -610,6 +613,7 @@ namespace MissionGunner
         {
             private static void Prefix(ExplosionInfo info)
             {
+                CalloutContext.OnExplosion(info);
                 Suppression.OnExplosion(info);
             }
         }

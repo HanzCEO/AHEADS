@@ -314,7 +314,7 @@ namespace MissionGunner
             Lltb.CalloutRange = Config.Bind(
                 "Long Live The Brotherhood", "Callout range (metres)", 300f,
                 new ConfigDescription(
-                    "Enemy infantry further away than this is not reported; vehicles always are.",
+                    "Maximum range for infantry and ground vehicle reports. Aircraft need evidence of a nearby attack.",
                     new AcceptableValueRange<float>(50f, 2000f)));
 
             Lltb.ChatDuration = Config.Bind(

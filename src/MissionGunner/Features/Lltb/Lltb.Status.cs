@@ -196,7 +196,7 @@ namespace MissionGunner
             }
 
             // All present: the fight is over and nobody is missing.
-            bool contact = squad.IsTakingFire() || squad.AnyMemberHasSpottedTarget();
+            bool contact = squad.IsTakingFire() || CalloutContext.HasRelevantContact(squad);
             if (contact)
             {
                 _wasInContact = true;

@@ -275,15 +275,20 @@ namespace MissionGunner
                     continue;
                 }
 
+                bool locatedContact = false;
                 if (ai.HasSpottedTarget())
                 {
                     var target = ai.GetTarget();
-                    if (target != null && !target.dead && target.team != player.team)
+                    if (target != null && !target.dead && target.team != player.team &&
+                        CalloutContext.Relevant(ai, target))
                     {
                         ObserveContact(ai, target);
+                        locatedContact = true;
                     }
                 }
-                else if (ai.IsTakingFire())
+                // An irrelevant sighting must not hide real incoming fire, but an identified air
+                // attack should not also queue a second, generic "taking fire" report.
+                if (!locatedContact && ai.IsTakingFire())
                 {
                     ObserveFire(ai, ai.takingFireDirection);
                 }

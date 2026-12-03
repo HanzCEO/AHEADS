@@ -440,7 +440,7 @@ namespace MissionGunner
                     if (ai != null && ai.actor != null && !ai.actor.dead && ai.HasSpottedTarget())
                     {
                         var target = ai.GetTarget();
-                        if (target != null && !target.dead && target.team != squad.team)
+                        if (CalloutContext.Relevant(ai, target))
                         {
                             enemy = target;
                         }
@@ -472,12 +472,20 @@ namespace MissionGunner
                 RememberContact(enemy.Position(), now);
                 string where = Where(enemy.Position(), squad);
                 string callsign = Callsigns.Of(squad);
-                string text = enemy.IsSeated()
+                var observer = squad.Leader() as AiActorController;
+                bool observing = CalloutContext.ObservingOnly(observer, enemy);
+                string text = CalloutContext.IsAircraft(enemy)
+                    ? callsign + (observer != null && CalloutContext.IsAircraft(observer.actor)
+                        ? ", enemy aircraft, " + where + "!"
+                        : ", hostile aircraft attacking our area, " + where + ". Taking cover!")
+                    : observing
+                    ? callsign + ", enemy observed " + where + ". Keeping concealed."
+                    : enemy.IsSeated()
                     ? VehicleContactLine.Format(callsign, where)
                     : squad.IsTakingFire()
                         ? FireContactLine.Format(callsign, where)
                         : ContactLine.Format(callsign, where);
-                Queue(squad, text, Urgency.Contact, true, false);
+                Queue(squad, text, Urgency.Contact, !observing, false);
             }
         }
 

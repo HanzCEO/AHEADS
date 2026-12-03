@@ -58,6 +58,7 @@ namespace MissionGunner
             internal Vector3 Position;    // last known; for an unlocated shooter, a point along the fire
             internal bool Located;
             internal bool Vehicle;
+            internal bool Aircraft;
             internal Actor Sample;        // a member, to describe the threat when it is reported
             internal float Seen;          // last seen or heard from
 
@@ -167,11 +168,21 @@ namespace MissionGunner
             "{0} on the move, bearing {1}, {2}!",
             "Watch out, {0}, bearing {1}, {2}!");
 
+        private static readonly PhraseSet AirThreatReport = new PhraseSet(
+            "Hostile air attack, {0}, bearing {1}, {2}! Get to cover!",
+            "{0} attacking our area, bearing {1}, {2}! Take cover!",
+            "Air threat, {0}, bearing {1}, {2}! Find cover!");
+
+        private static readonly PhraseSet ObservationReport = new PhraseSet(
+            "Eyes on {0}, bearing {1}, {2}. Stay low, hold fire.",
+            "{0}, bearing {1}, {2}. Keep concealed.",
+            "Observed {0}, bearing {1}, {2}. Stay quiet.");
+
         /// <summary>A squadmate sees <paramref name="target"/>, or was hit by it.</summary>
         private static void ObserveContact(AiActorController observer, Actor target)
         {
             if (observer == null || observer.actor == null || target == null || target.dead ||
-                !CanReport(observer))
+                !CanReport(observer) || !CalloutContext.Relevant(observer, target))
             {
                 return;
             }
@@ -181,9 +192,11 @@ namespace MissionGunner
             Vector3 at = target.Position();
             string key = GroupKey(target);
             bool vehicle = target.IsSeated() && target.seat != null && target.seat.vehicle != null;
-            float distance = Flat(at - from).magnitude;
+            bool aircraft = CalloutContext.IsAircraft(target);
+            float distance = aircraft ? (at - from).magnitude : Flat(at - from).magnitude;
 
-            Threat threat = FindByKey(key) ?? FindLocatedNear(at) ?? FindUnlocatedToward(from, at);
+            // A bomber above infantry is not the same contact as the infantry underneath it.
+            Threat threat = FindByKey(key) ?? (aircraft ? null : FindLocatedNear(at) ?? FindUnlocatedToward(from, at));
             if (threat == null)
             {
                 if (!vehicle && distance > CalloutRange.Value)
@@ -209,11 +222,11 @@ namespace MissionGunner
             }
             else if (threat.Reported)
             {
-                if (distance <= CloseThreat && !threat.ReportedClose)
+                if (!aircraft && distance <= CloseThreat && !threat.ReportedClose)
                 {
                     Flag(threat, News.Close, observer);
                 }
-                else if (Flat(at - threat.ReportedPosition).magnitude >= SamePlace &&
+                else if (!aircraft && Flat(at - threat.ReportedPosition).magnitude >= SamePlace &&
                          Mathf.Abs(Mathf.DeltaAngle(threat.ReportedBearing, Compass.BearingOf(from, at))) >= MovedBearing)
                 {
                     // Both: it really moved, and round the squad. Driving past a threat changes its
@@ -226,6 +239,7 @@ namespace MissionGunner
             threat.Position = at;
             threat.Located = true;
             threat.Vehicle |= vehicle;
+            threat.Aircraft = aircraft;
             threat.Sample = target;
             threat.Seen = now;
         }
@@ -293,7 +307,9 @@ namespace MissionGunner
                     continue;
                 }
 
-                if (now - threat.PendingSince > ReportShelfLife || !CanReport(threat.Reporter))
+                if (now - threat.PendingSince > ReportShelfLife || !CanReport(threat.Reporter) ||
+                    (threat.Located && (threat.Sample == null ||
+                     !CalloutContext.Relevant(threat.Reporter, threat.Sample))))
                 {
                     threat.Pending = News.None; // old news, or nobody near the player to say it
                     continue;
@@ -319,12 +335,24 @@ namespace MissionGunner
             Vector3 from = speaker.actor.Position();
             int bearing = Mathf.RoundToInt(Compass.BearingOf(from, threat.Position)) % 360;
             string what = threat.Sample != null ? DescribeTarget(threat.Sample) : "Enemy";
-            string range = FormatDistance(Flat(threat.Position - from).magnitude);
+            string range = FormatDistance(threat.Aircraft
+                ? (threat.Position - from).magnitude : Flat(threat.Position - from).magnitude);
 
             // Spoken like a soldier would say it, one of several wordings: "Enemy squad of 4,
             // bearing 280, 100 meters!"
             string message;
-            switch (threat.Pending)
+            bool observing = !threat.Aircraft && CalloutContext.ObservingOnly(speaker, threat.Sample);
+            if (threat.Aircraft)
+            {
+                message = CalloutContext.IsAircraft(speaker.actor)
+                    ? ContactReport.Format(what, bearing, range)
+                    : AirThreatReport.Format(what, bearing, range);
+            }
+            else if (observing)
+            {
+                message = ObservationReport.Format(what, bearing, range);
+            }
+            else switch (threat.Pending)
             {
                 case News.TakingFire:
                     message = FireReport.Format(bearing);
@@ -344,7 +372,7 @@ namespace MissionGunner
                     break;
             }
 
-            if (threat.Located && Flat(threat.Position - from).magnitude <= CloseThreat)
+            if (threat.Located && (threat.Position - from).magnitude <= CloseThreat)
             {
                 threat.ReportedClose = true; // already close when first called
             }
@@ -360,7 +388,7 @@ namespace MissionGunner
             threat.ReportedPosition = threat.Position;
             threat.Pending = News.None;
             _lastReport = Time.time;
-            PushChat(speaker.actor, message, StressedVoice);
+            PushChat(speaker.actor, message, !observing && StressedVoice);
         }
 
         /// <summary>A living squadmate close enough to the player that what it reports is the player's fight.</summary>
@@ -400,7 +428,7 @@ namespace MissionGunner
         {
             for (int i = 0; i < Threats.Count; i++)
             {
-                if (Threats[i].Located && Flat(Threats[i].Position - at).magnitude <= SamePlace)
+                if (Threats[i].Located && !Threats[i].Aircraft && Flat(Threats[i].Position - at).magnitude <= SamePlace)
                 {
                     return Threats[i];
                 }
@@ -429,7 +457,7 @@ namespace MissionGunner
         {
             for (int i = 0; i < Threats.Count; i++)
             {
-                if (Vector3.Angle(Flat(Threats[i].Position - from), direction) <= SameDirection)
+                if (!Threats[i].Aircraft && Vector3.Angle(Flat(Threats[i].Position - from), direction) <= SameDirection)
                 {
                     return Threats[i];
                 }

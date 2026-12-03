@@ -197,7 +197,7 @@ Threat memory (seconds) = 45
 # Acceptable value range: From 0 to 30
 Radio gap (seconds) = 4
 
-## Enemy infantry further away than this is not reported; vehicles always are.
+## Maximum range for infantry and ground vehicle reports. Aircraft need evidence of a nearby attack.
 # Setting type: Single
 # Default value: 300
 # Acceptable value range: From 50 to 2000
