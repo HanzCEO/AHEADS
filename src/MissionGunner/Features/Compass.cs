@@ -34,6 +34,7 @@ namespace MissionGunner
 
         private static GUIStyle _degreeStyle;
         private static GUIStyle _cardinalStyle;
+        private static GUIStyle _objectiveStyle;
         private static float _styleScale = -1f;
 
         private static readonly string[] Cardinals =
@@ -155,6 +156,16 @@ namespace MissionGunner
             DrawTicks(strip, actor, scale);
             DrawCentreMarker(strip, scale);
 
+            // The order marker: where the player's own squad is being taken, pointed at whether
+            // or not it is inside the visible 120 degrees, so the player knows where to look and
+            // go without hunting for the spoken bearing.
+            Vector3 objective;
+            string order;
+            if (SquadObjective.TryGet(out objective, out order))
+            {
+                DrawObjectiveMarker(strip, actor, objective, order, scale);
+            }
+
             HudStyle.Text(new Rect(x, y + 38f * scale, width, 20f * scale),
                           (Mathf.RoundToInt(Heading(actor)) % 360) + "\u00B0",
                           _degreeStyle, Color.white, HudStyle.Outline(scale));
@@ -212,9 +223,64 @@ namespace MissionGunner
                          new Color(1f, 0.32f, 0.22f, 1f), HudStyle.Outline(scale));
         }
 
+        /// <summary>
+        /// The order marker: a gold triangle under the strip pointing up at the objective's
+        /// bearing, with the order and its distance under that. The bearing is read against the
+        /// strip's own heading, so the marker stays put when another feature tracks a squad
+        /// leader; the distance is the player's, because it is the player who has to walk it.
+        /// </summary>
+        private static void DrawObjectiveMarker(Rect strip, Actor actor, Vector3 objective, string order, float scale)
+        {
+            var player = LocalPlayer.actor;
+            Vector3 from = player != null && !player.dead ? player.Position()
+                : actor != null ? actor.Position() : objective;
+
+            float relative = Mathf.DeltaAngle(Heading(actor), BearingOf(from, objective));
+
+            // Clamped to the strip's edge when the objective is outside the visible 120 degrees,
+            // so the marker keeps saying which way to turn rather than vanishing.
+            float t = Mathf.Clamp((relative + 60f) / 120f, 0f, 1f);
+            float x = strip.x + t * strip.width;
+            float y = strip.yMax + 2f * scale;
+
+            var gold = new Color(1f, 0.82f, 0.25f, 1f);
+            float outline = HudStyle.Outline(scale);
+            TriangleUp(x, y, scale, gold, outline);
+
+            string text = Mathf.RoundToInt(Vector3.Distance(from, objective)) + "m";
+            if (!string.IsNullOrEmpty(order))
+            {
+                text = order + " " + text;
+            }
+
+            HudStyle.Text(new Rect(x - 110f * scale, y + 13f * scale, 220f * scale, 16f * scale),
+                text, _objectiveStyle, gold, outline);
+        }
+
+        /// <summary>Half-widths of the triangle's rows, top to bottom, in HUD units before scale.</summary>
+        private static readonly float[] TriangleRows = { 2f, 5f, 8f, 11f, 14f };
+
+        /// <summary>An upward-pointing triangle as stacked bars, black pass behind the coloured one.</summary>
+        private static void TriangleUp(float x, float top, float scale, Color colour, float outline)
+        {
+            float rowHeight = 2f * scale;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                bool border = pass == 0;
+                var draw = border ? new Color(0f, 0f, 0f, 0.8f) : colour;
+                float grow = border ? outline : 0f;
+                for (int i = 0; i < TriangleRows.Length; i++)
+                {
+                    float half = TriangleRows[i] * scale + grow;
+                    HudStyle.Bar(new Rect(x - half, top + i * rowHeight - grow, half * 2f, rowHeight), draw, 0f);
+                }
+            }
+        }
+
         private static void EnsureStyles(float scale)
         {
-            if (Mathf.Abs(scale - _styleScale) < 0.01f && HudStyle.IsCurrent(_degreeStyle))
+            if (Mathf.Abs(scale - _styleScale) < 0.01f && HudStyle.IsCurrent(_degreeStyle) &&
+                HudStyle.IsCurrent(_objectiveStyle))
             {
                 return;
             }
@@ -222,6 +288,8 @@ namespace MissionGunner
             _styleScale = scale;
             _degreeStyle = HudStyle.Label(20f * scale, TextAnchor.MiddleCenter);
             _cardinalStyle = HudStyle.Label(14f * scale, TextAnchor.MiddleCenter);
+            _objectiveStyle = HudStyle.Label(13f * scale, TextAnchor.MiddleCenter);
+            _objectiveStyle.fontStyle = FontStyle.Bold;
         }
     }
 }

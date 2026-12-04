@@ -61,6 +61,7 @@ namespace MissionGunner
         private static Camera _lastCamera;
         private static VisorScopeOverlay _scopeOverlay;
         private static GUIStyle _tagStyle;
+        private static GUIStyle _squadTagStyle;
         private static float _styleScale = -1f;
         private static int _loggedNoCamera;
 
@@ -328,10 +329,16 @@ namespace MissionGunner
             var camera = PlayerView.Current();
             if (player == null || player.dead || camera == null) { return; }
             float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
-            if (_styleScale != scale || !HudStyle.IsCurrent(_tagStyle))
+            if (_styleScale != scale || !HudStyle.IsCurrent(_tagStyle) || !HudStyle.IsCurrent(_squadTagStyle))
             {
                 _styleScale = scale;
                 _tagStyle = HudStyle.Label(12f * scale, TextAnchor.UpperLeft);
+
+                // A squadmate's tag is white and bold, not team-coloured: the squad is already a
+                // band of blue on a HUD whose own friendly marks are blue, and a white tag with a
+                // black outline reads against any background the fight can put behind a man.
+                _squadTagStyle = HudStyle.Label(12f * scale, TextAnchor.UpperLeft);
+                _squadTagStyle.fontStyle = FontStyle.Bold;
             }
 
             // A squadmate's fresh sighting is the one thing the visor shows that is not the
@@ -365,9 +372,11 @@ namespace MissionGunner
                 Vector3 point;
                 if (!Marker(camera, actor, out point)) { continue; }
                 float x = point.x * Screen.width, y = (1f - point.y) * Screen.height - 6f * scale;
-                var colour = HudStyle.TeamColor(actor.team);
-                colour.a = 0.6f;
-                HudStyle.Bar(new Rect(x - 2f * scale, y, 4f * scale, scale), colour, 0f);
+
+                // The marker bar is white like the tag: friendliness is the point of the mark,
+                // and the enemy markers keep their team colour.
+                var mark = new Color(1f, 1f, 1f, 0.7f);
+                HudStyle.Bar(new Rect(x - 2f * scale, y, 4f * scale, scale), mark, 0f);
 
                 // A squadmate is known by what he is, not by the codename the game generated for
                 // his body: the role the fire team gave him, plus his range when he is far enough
@@ -384,8 +393,9 @@ namespace MissionGunner
 
                 if (label != null)
                 {
+                    var tag = new Color(1f, 1f, 1f, 0.9f);
                     HudStyle.Text(new Rect(x + 5f * scale, y - 6f * scale, 150f * scale, 14f * scale),
-                        label, _tagStyle, colour, 0f);
+                        label, _squadTagStyle, tag, HudStyle.Outline(scale));
                 }
             }
         }

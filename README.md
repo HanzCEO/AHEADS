@@ -345,6 +345,14 @@ Unity's world axes are used directly: `+Z` is north (`0Â°`), `+X` is east (`90
 `15Â°`, a label every `45Â°`, and a red centre marker for the exact facing. It is drawn with IMGUI, so
 it needs no prefab, canvas or camera reference and works on maps that replace the stock HUD.
 
+**Where the squad is going.** Whenever your own squad has an order with a single destination -
+attack, defend, move or patrol-base - a gold triangle under the strip points up at that bearing,
+with the order and the distance under it: "ATTACK Hilltop 320m". When the objective is outside the
+visible `Â±60Â°` the triangle holds at the strip's edge, still saying which way to turn. The order is
+read live from the squad itself, so a re-planned order moves the marker the moment the game
+re-tasks the squad, and the same order is marked on the platoon map (feature 10). Roam, repair and
+waypoint-patrol orders name no one place and are not pointed at.
+
 ### Settings
 
 | Key | Default | Meaning |
@@ -1053,10 +1061,23 @@ Hold the map key and the squads are named on it: each friendly squad is labelled
 position with its callsign in NATO short form - Alpha-One is `A1`, Charlie-Two is `C2` - the same
 name the platoon net uses, so the map, the radio and the support call all call one squad one name.
 The letter is the squad's place in its platoon and the digit is the platoon, which is the same two
-facts the spoken callsign spells out. Your own squad is boxed rather than just lettered, labels that
-land on the same patch of map push apart so two squads on one spot stay readable, and the labels
-wait for the map to finish its slide open before they appear. Friendly squads only: enemy
-positions are what the visor, the radio and the fire fight are for.
+facts the spoken callsign spells out.
+
+The labels are placed through the map's own rectangle, not the screen: the game's expanded map is a
+canvas image that can be scaled or pinned elsewhere and does not have to fill the screen edge to
+edge, so a label lands on the leader's dot itself rather than drifting off it. Every callsign sits
+on a dark plate sized to its text with a black outline, so one glance picks a squad out of any
+terrain the map can show; your own squad's plate is boxed in the team colour and its callsign is
+bold, labels that land on the same patch of map push apart so two squads on one spot stay readable,
+and the labels wait for the map to finish its slide open before they appear. Friendly squads only:
+enemy positions are what the visor, the radio and the fire fight are for.
+
+**The order annotation.** Where your own squad's leader is taking it is marked on the map as well:
+a gold diamond on the destination with the order in words under it - "ATTACK Hilltop" - read live
+from the squad's current order. It is the same order the leader says on the squad radio (feature 7)
+and the compass points at (feature 6), so what you hear, what you see on the strip and what the
+map shows are one destination. An objective outside the map's frame is held at the edge, the way
+the game clamps its own blips, so the marker still says which way out of the picture to go.
 
 ### Settings
 
@@ -1237,8 +1258,10 @@ can already see is left to its ordinary marker; a ping on top of a marker is noi
 
 **Who is who.** The fire team is labelled by role, not by the codename the game generated for each
 body: the marker reads `TL`, `Gren`, `AR`, `Aslt` or `Rfm`, with the range appended once a man is
-more than 25 m away. Close up the marker is the bar alone - the men around you do not need labels -
-and the labels vanish entirely while aiming, as before.
+more than 25 m away. The tags are white and bold with a black outline rather than team-coloured - a
+band of blue tags over a HUD whose own friendly marks are blue is camouflage, and white reads
+against any background the fight can put behind a man. Close up the marker is the bar alone - the
+men around you do not need labels - and the labels vanish entirely while aiming, as before.
 
 ### Settings
 

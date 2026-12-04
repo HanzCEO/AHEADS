@@ -449,7 +449,9 @@ namespace MissionGunner
                 "Platoon coordination", "Squad callsigns on map", true,
                 "While the map is open, every friendly squad is named at its leader's position with " +
                 "its callsign in NATO short form - Alpha-One is A1, Charlie-Two is C2 - the same name " +
-                "the platoon net uses. Your own squad is boxed.");
+                "the platoon net uses. Your own squad is boxed, and where your squad's order is taking " +
+                "it is marked with a gold diamond and named under it; the compass points at the same " +
+                "spot while the map is closed.");
 
             Suppression.Enabled = Config.Bind(
                 "Suppression", "Enabled", true,
