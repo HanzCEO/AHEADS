@@ -587,6 +587,11 @@ namespace MissionGunner
         /// </summary>
         private static void CoverMe()
         {
+            if (_drill == Drill.Support)
+            {
+                BeginConsolidation();
+                return;
+            }
             if (_drill == Drill.Cover)
             {
                 // Recalled: the riflemen do not just stand up and walk back in a crowd. They come
@@ -1999,6 +2004,17 @@ namespace MissionGunner
 
             if (_drill != Drill.Cover)
             {
+                if (_drill == Drill.Consolidate && _drillSquad != null && _drillSquad.Leader() != null &&
+                    _drillSquad.Leader().actor != null)
+                {
+                    var leader = _drillSquad.Leader().actor;
+                    var player = LocalPlayer.actor;
+                    if (player != null && leader != player)
+                    {
+                        return _drillStatus + " " + WhereWords(leader.Position()) + " " +
+                            Mathf.RoundToInt(Vector3.Distance(player.Position(), leader.Position())) + "m";
+                    }
+                }
                 return _drillStatus;
             }
 

@@ -108,7 +108,7 @@ namespace MissionGunner
 
         internal static void DrawGuidance()
         {
-            if (!On || !MapOpen || MinimapCamera.instance == null || PlayerView.Spectating() ||
+            if ((!On && !Lltb.On) || !MapOpen || MinimapCamera.instance == null || PlayerView.Spectating() ||
                 GameManager.IsPaused() || (LoadoutUi.instance != null && LoadoutUi.IsOpen())) { return; }
             var player = LocalPlayer.actor;
             var squad = LocalPlayer.squad;
@@ -167,6 +167,17 @@ namespace MissionGunner
                 {
                     DrawMapNote(map, objective, Callsigns.Short(other) + " " + label,
                         HudStyle.TeamColor(player.team), scale);
+                }
+                if (other.aiMembers != null)
+                {
+                    foreach (var observer in other.aiMembers)
+                    {
+                        var target = observer != null ? observer.GetTarget() : null;
+                        if (!SquadPerception.Sees(observer, target)) { continue; }
+                        DrawMapNote(map, target.CenterPosition(), Callsigns.Short(other) + " CONTACT",
+                            HudStyle.TeamColor(target.team), scale);
+                        break;
+                    }
                 }
                 if (Annotations.TryGetValue(other, out marker))
                 {

@@ -1202,6 +1202,23 @@ Under `[Suppression]`:
 | `Bot time down (seconds)` | `1.6` | Time down under heavy fire. 0 disables ducking. |
 | `Log diagnostics` | `false` | Logs concussions and every advance a bot holds off. |
 
+### Squad guidance and support
+
+When a cover assignment ends, the leader calls consolidation. Return to the leader and the rest of
+the fire team. The squad status shows the leader's direction and distance. The squad resumes once
+everyone is within 12 metres, with a 45-second fallback for members who cannot reach the group.
+
+When leading the squad, aim at a reachable position and press Shift plus the cover key to send the
+automatic rifleman there. The lane follows the direction in which you aimed. Press the cover key
+again to recall the rifleman and consolidate.
+
+The open platoon map shows the AI leader's current navigation path. A player squad leader can place
+a squad marker with Shift and right-click. Squad leaders also see the current objectives of friendly
+squads, while an AI-led player's map concentrates on their own squad's route and marker.
+
+An AI-driven vehicle assigned to the player's fire team waits for the player to board. A helicopter
+already airborne uses the game's landing controller to return toward the player's location.
+
 ## Feature 12 - the Harp Visor
 
 A combat visor, worn rather than carried. It is not equipment: while its box on `AHEADS: Vision Pro`
