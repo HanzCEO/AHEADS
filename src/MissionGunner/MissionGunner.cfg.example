@@ -222,6 +222,12 @@ Rally seconds = 5
 Log diagnostics = false
 [Fire team orders]
 
+## Toggle the squad command wheel. Hover over an action and click to select it.
+Command menu key = B
+
+## Four actions clockwise from the top. Available actions are Cover, Support, Break and Regroup.
+Command menu layout = Cover,Support,Break,Regroup
+
 ## Master switch for the two drills the player can call. Cover me: the riflemen and the
 ## automatic rifleman take cover where they stand and cover the player's move, while the
 ## leader and the specialists go with the player. Break contact: the team bounds back out of

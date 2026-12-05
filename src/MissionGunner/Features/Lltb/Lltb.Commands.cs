@@ -319,6 +319,7 @@ namespace MissionGunner
 
         private static void ResetCommands()
         {
+            CloseCommandMenu();
             ReleaseCommands();
             Holders.Clear();
             First.Clear();
@@ -379,6 +380,7 @@ namespace MissionGunner
 
         private static void RunCommands()
         {
+            TickCommandMenu();
             if (!On)
             {
                 if (_drill != Drill.None || Commands.Count > 0)
@@ -400,7 +402,7 @@ namespace MissionGunner
                 return;
             }
 
-            if (CommandsEnabled.Value)
+            if (CommandsEnabled.Value && !_commandMenuOpen)
             {
                 // BepInEx's KeyboardShortcut.IsDown is GetKeyDown (this frame), not "held", so one
                 // press runs the drill once.

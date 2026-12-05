@@ -29,6 +29,7 @@ namespace MissionGunner
             }
 
             DrawChat(scale, lines);
+            DrawCommandMenu(scale);
         }
 
         private static void DrawDeployStatus(float scale)

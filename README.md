@@ -615,6 +615,13 @@ nothing.
 
 ### Fire team orders
 
+Press `B` to open the squad command wheel, move the mouse over an order and click. Press `B`
+again or Escape to cancel. The wheel offers cover, support position, break contact and consolidate.
+Aim at the support position before opening the wheel. In `[Fire team orders]`, change
+`Command menu key` to rebind it and `Command menu layout` to arrange the four actions clockwise
+from the top. Use the names `Cover`, `Support`, `Break` and `Regroup`, separated by commas.
+The existing direct keys remain available.
+
 Two orders a fire team leader gives that the game's command wheel has no entry for. They are the
 player's to give, so they are a key rather than a commander decision:
 

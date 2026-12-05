@@ -363,6 +363,12 @@ namespace MissionGunner
                 "leader and the specialists go with the player. Break contact: the team bounds back " +
                 "out of the fight, one element covering while the other moves.");
 
+            Lltb.CommandMenuKey = Config.Bind("Fire team orders", "Command menu key",
+                new KeyboardShortcut(KeyCode.B), "Open or close the squad command wheel.");
+            Lltb.CommandMenuLayout = Config.Bind("Fire team orders", "Command menu layout",
+                "Cover,Support,Break,Regroup",
+                "Four comma-separated actions clockwise from the top. Options: Cover, Support, Break, Regroup.");
+
             Lltb.CoverKey = Config.Bind(
                 "Fire team orders", "Cover me", new KeyboardShortcut(KeyCode.H),
                 "Leaves the squad's riflemen on overwatch where they are and sends them the way the " +
