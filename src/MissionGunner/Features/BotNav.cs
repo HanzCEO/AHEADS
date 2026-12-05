@@ -70,7 +70,7 @@ namespace MissionGunner
             internal bool LoggedStorm;
 
             internal Vector3 SmoothedDirection;
-            internal Vector3 SmoothedVelocity;
+            internal Vector3 DesiredDirection;
             internal int SmoothedFrame = -1;
             internal float LastVelocityTime = Never;
 
@@ -136,6 +136,7 @@ namespace MissionGunner
             // CancelPath is normally followed immediately by a new Goto (stuck recovery, cover
             // change, vehicle entry). Do not make that new order wait for the cooldown.
             GetState(bot).AllowImmediateUntil = Time.time + 0.15f;
+            ResetMovement(bot);
         }
 
         /// <summary>
@@ -473,55 +474,56 @@ namespace MissionGunner
                                    StrafeCooldown.Value * UnityEngine.Random.Range(0.85f, 1.2f);
         }
 
+        internal static void ResetMovement(AiActorController bot)
+        {
+            State state;
+            if (States.TryGetValue(Key(bot), out state))
+            {
+                state.SmoothedFrame = -1;
+                state.LastVelocityTime = Never;
+                state.StuckSince = 0f;
+            }
+        }
+
         /// <summary>
         /// Limits how fast an infantry bot's movement direction can change. The actor body already
         /// turns slowly, so without this the legs slide sideways whenever a waypoint flips.
         /// </summary>
         internal static Vector3 SmoothVelocity(AiActorController bot, Vector3 velocity)
         {
-            if (!On || TurnRate.Value <= 0f || bot == null || bot.actor == null)
+            if (!On || TurnRate.Value <= 0f || velocity.sqrMagnitude < 0.0001f)
             {
+                ResetMovement(bot);
                 return velocity;
             }
 
             var state = GetState(bot);
+            float speed = velocity.magnitude;
+            Vector3 desired = velocity / speed;
 
-            if (velocity.sqrMagnitude < 0.0001f)
-            {
-                state.SmoothedDirection = Vector3.zero;
-                state.SmoothedFrame = -1;
-                return velocity;
-            }
-
-            // Vehicles, scripted paths, ladders, parachutes and ragdolls each have their own
-            // movement rules. Only ordinary infantry walking is smoothed.
-            if (bot.actor.IsSeated() || bot.actor.IsSwimming() || bot.actor.IsOnLadder() ||
-                BotDirector.Traversing(bot.actor) ||
-                bot.actor.parachuteDeployed || bot.actor.fallenOver || bot.actor.dead ||
-                bot.IsFollowingScriptedPath())
-            {
-                return velocity;
-            }
-
-            // Actor.Update and several AI checks can ask for Velocity in the same frame. Filter
-            // once per frame, then hand back the same answer.
+            // Apply the turn budget once per frame. The game can advance a waypoint during a
+            // velocity query, so a new heading in the same frame must use the latest direction.
             if (state.SmoothedFrame == Time.frameCount)
             {
-                return state.SmoothedVelocity;
+                if ((state.DesiredDirection - desired).sqrMagnitude > 0.0001f)
+                {
+                    state.DesiredDirection = desired;
+                    state.SmoothedDirection = desired;
+                }
+
+                return state.SmoothedDirection * speed;
             }
 
             float now = Time.time;
-            Vector3 desired = velocity.normalized;
+            bool resumed = now - state.LastVelocityTime > 0.35f;
+            if (resumed)
+            {
+                state.StuckSince = 0f;
+            }
 
             // Preserve the updated game's precise waypoint arrival and slope traversal.
             float remaining = (bot.currentWaypoint - bot.actor.Position()).ToGround().magnitude;
-            if (bot.HasPath() && remaining < Mathf.Max(0.35f, velocity.magnitude * Time.deltaTime * 2f))
-            {
-                state.SmoothedDirection = desired;
-            }
-
-            if (state.SmoothedDirection.sqrMagnitude < 0.0001f ||
-                now - state.LastVelocityTime > 0.35f)
+            if (resumed || (bot.HasPath() && remaining < Mathf.Max(0.35f, speed * Time.deltaTime * 2f)))
             {
                 state.SmoothedDirection = desired;
             }
@@ -544,16 +546,16 @@ namespace MissionGunner
 
             state.LastVelocityTime = now;
             state.SmoothedFrame = Time.frameCount;
-            state.SmoothedVelocity = state.SmoothedDirection * velocity.magnitude;
+            state.DesiredDirection = desired;
 
             if (Diagnostic.Value)
             {
                 TrackDiagnostics(bot, state, desired, now);
             }
 
-            RecoverIfStuck(bot, state, desired, now);
+            RecoverIfStuck(bot, state, now);
 
-            return state.SmoothedVelocity;
+            return state.SmoothedDirection * speed;
         }
 
         /// <summary>
@@ -562,11 +564,9 @@ namespace MissionGunner
         /// rest of the match, its path is dropped so the AI asks for a new one; the cancellation also
         /// lets that request through the cooldown immediately.
         /// </summary>
-        private static void RecoverIfStuck(AiActorController bot, State state, Vector3 desired,
-                                           float now)
+        private static void RecoverIfStuck(AiActorController bot, State state, float now)
         {
-            if (desired.sqrMagnitude < 0.1f || bot.actor.dead || !bot.HasPath() ||
-                bot.IsGroupedUp())
+            if (!bot.HasPath() || bot.IsGroupedUp())
             {
                 state.StuckSince = 0f;
                 return;

@@ -92,13 +92,13 @@ namespace MissionGunner
                 return velocity;
             }
 
-            // 1. One-shot orders outrank everything. A zero velocity is also nothing to decide: the
-            // bot is not moving whatever the policies would say. Both still go through BotNav, which
-            // uses a zero velocity to reset its smoothed direction.
+            // 1. One-shot orders own their movement. Pauses and exempt movement end the current
+            // smoothing and stuck-recovery window.
             if (velocity.sqrMagnitude < 0.0001f || Exempt(bot))
             {
                 Clear(bot);
-                return BotNav.SmoothVelocity(bot, velocity);
+                BotNav.ResetMovement(bot);
+                return velocity;
             }
 
             // 2. Rounds cracking past. Feature 11.
@@ -122,7 +122,8 @@ namespace MissionGunner
 
             if (hold)
             {
-                return BotNav.SmoothVelocity(bot, Vector3.zero);
+                BotNav.ResetMovement(bot);
+                return Vector3.zero;
             }
 
             // 5. Ease off behind a squadmate, then 6. the game's own velocity, direction-smoothed.
@@ -206,7 +207,7 @@ namespace MissionGunner
                 return true;
             }
 
-            if (bot.IsFollowingScriptedPath() || bot.IsMovingToCover() ||
+            if (bot.isDefaultMovementOverridden || bot.IsFollowingScriptedPath() || bot.IsMovingToCover() ||
                 bot.isCompletingPlayerMoveOrder || bot.IsEnteringVehicle() || bot.IsRepairing() ||
                 bot.IsDeployingSmoke())
             {
