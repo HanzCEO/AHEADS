@@ -550,6 +550,39 @@ namespace MissionGunner
             }
         }
 
+        [HarmonyPatch(typeof(Vehicle), "OccupantLeft")]
+        private static class VehicleOccupantLeftPatch
+        {
+            private static void Prefix(Vehicle __instance, Seat seat, Actor leaver)
+            {
+                VehicleTeamKillProtection.RememberDriver(__instance, seat, leaver);
+            }
+        }
+
+        [HarmonyPatch(typeof(Hitbox), "VehicleHit")]
+        private static class HitboxVehicleHitPatch
+        {
+            private static bool Prefix(Hitbox __instance, Vehicle vehicle, ref bool __result)
+            {
+                if (!VehicleTeamKillProtection.IsFriendlyRam(vehicle, __instance.parent as Actor))
+                {
+                    return true;
+                }
+
+                __result = false;
+                return false;
+            }
+        }
+
+        [HarmonyPatch(typeof(Vehicle), "OnCollisionEnter")]
+        private static class VehicleCollisionPatch
+        {
+            private static bool Prefix(Vehicle __instance, Collision c)
+            {
+                return !VehicleTeamKillProtection.IsFriendlyCrash(__instance, c.collider);
+            }
+        }
+
         // Actor.Damage: an AI squadmate that is hit reports the shooter. This is what gives a
         // "taking fire" callout a real range when the shooter is known. The player's own hits are
         // also the only thing that shakes the camera.

@@ -22,7 +22,7 @@ exercise the production decision code with small game API doubles, not a live ma
 
 ## Turning features on: the AHEADS mutators
 
-Every feature is switched on from the game's own mutator list, under the mod "AHEADS". Tick the
+Optional features are switched on from the game's own mutator list, under the mod "AHEADS". Tick the
 mutators you want when you set up a match; a feature runs only in a match its mutator is ticked for,
 and only while its own box on that mutator is still on. They are off until you tick them, and the
 game saves them with the rest of the setup, like any mutator.
@@ -72,6 +72,12 @@ The game only knows mutators from content mods, so the plugin adds these to its 
 (`Mutators.cs`) whenever the game finishes loading content. The game renders a mutator's
 `labels` as header rows, which is the grouping, and skips them when it saves the setup; a saved
 mutator is matched by **name**, so renaming one drops it from setups saved before the rename.
+
+## Bot vehicle team-kill protection
+
+The mod always blocks damage and knockdown when a bot-driven vehicle hits an allied bot. It also
+blocks crash damage to vehicles carrying allied bots when another bot-driven vehicle hits them.
+Protection still applies while a vehicle coasts after its bot driver gets out or dies.
 
 ## Feature 1 - full vegetation render, culled by distance
 
