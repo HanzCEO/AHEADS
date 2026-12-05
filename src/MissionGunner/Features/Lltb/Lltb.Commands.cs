@@ -279,17 +279,6 @@ namespace MissionGunner
             "All present, on me!",
             "Contact broken, nobody missing!");
 
-        private static readonly PhraseSet BreakShort = new PhraseSet(
-            "Contact broken, we're down {0}! On me!",
-            "We're clear, {0} missing! On me!",
-            "Contact broken, {0} unaccounted for!",
-            "Contact broken, we're down {0}!",
-            "We're clear, but {0} didn't make it!",
-            "Contact broken, {0} still out there!",
-            "Broken contact. {0} unaccounted!",
-            "Contact broken, {0} is gone!",
-            "We're clear and {0} is missing!");
-
         // The AI leader's cover order. The base of fire is addressed by role - "Rifleman" - and never
         // by name: a squad leader tells his riflemen to hold, and whoever is saying the line already
         // has their own name on it. Singular when the player is the only one holding, plural when
@@ -402,7 +391,7 @@ namespace MissionGunner
                 return;
             }
 
-            if (CommandsEnabled.Value && !_commandMenuOpen)
+            if (CommandsEnabled.Value && !_commandMenuOpen && !SquadMap.CommanderMapOpen)
             {
                 // BepInEx's KeyboardShortcut.IsDown is GetKeyDown (this frame), not "held", so one
                 // press runs the drill once.
@@ -487,20 +476,35 @@ namespace MissionGunner
             var player = LocalPlayer.actor;
             if (squad == null || player == null || !squad.HasPlayerLeader()) { NoDrill("only the leader assigns support"); return; }
             Vector3 point;
-            if (!AimMark(out point) || !Tactics.SnapToNavmesh(ref point))
+            if (!AimMark(out point))
             {
                 NoDrill("aim at a reachable support position");
                 return;
             }
-            AiActorController support = null;
+            AssignSupport(squad, point, Forward());
+        }
+
+        private static AiActorController SupportRifleman(Squad squad)
+        {
             foreach (var ai in squad.aiMembers)
             {
                 if (!Usable(ai)) { continue; }
                 SquadRole role;
                 if (!Roles.TryGetValue(ai.actor.actorIndex, out role)) { role = DetectRole(ai.actor); }
-                if (role == SquadRole.AutomaticRifleman) { support = ai; break; }
+                if (role == SquadRole.AutomaticRifleman) { return ai; }
             }
-            if (support == null) { NoDrill("no support rifleman available"); return; }
+            return null;
+        }
+
+        private static bool AssignSupport(Squad squad, Vector3 point, Vector3 direction)
+        {
+            var support = SupportRifleman(squad);
+            if (support == null || !Tactics.SnapToNavmesh(ref point))
+            {
+                NoDrill(support == null ? "no support rifleman available" : "choose a reachable support position");
+                return false;
+            }
+            ReleaseRally();
             if (_drill != Drill.None) { EndDrill(DrillLine.None); }
             _drill = Drill.Support;
             _drillSquad = squad;
@@ -510,8 +514,62 @@ namespace MissionGunner
             Bound(support, point, _drillUntil);
             var command = CommandFor(support);
             command.WatchLane = true;
-            command.Lane = point + Forward().ToGround().normalized * 100f;
-            PlayerChat("Support rifleman, move to " + WhereWords(point) + " and watch ahead!");
+            direction = direction.ToGround();
+            if (direction.sqrMagnitude < 1f) { direction = Forward(); }
+            command.Lane = point + direction.normalized * 100f;
+            PlayerChat("Support rifleman, move to " + WhereWords(point) + " and watch ahead!", true);
+            return true;
+        }
+
+        internal static bool TryGetSupportPosition(Squad squad, out Vector3 point)
+        {
+            point = Vector3.zero;
+            if (!On || _drill != Drill.Support || _drillSquad != squad || Commands.Count == 0) { return false; }
+            point = Commands[0].Point;
+            return true;
+        }
+
+        internal static bool CanOrderFromMap()
+        {
+            var player = LocalPlayer.actor;
+            var squad = PlayerSquad();
+            return On && CommandsEnabled.Value && SquadMap.CommanderMapOpen &&
+                !GameManager.IsPaused() && !GameManager.gameplayIsFrozen && !PlayerView.Spectating() &&
+                player != null && !player.dead && squad != null && !squad.disbanded &&
+                squad.HasPlayerLeader() && squad.aiMembers.Count > 0;
+        }
+
+        internal static bool CanAssignMapSupport()
+        {
+            return CanOrderFromMap() && !LocalPlayer.actor.IsSeated() && !PlayerSquad().HasSquadVehicle() &&
+                SupportRifleman(PlayerSquad()) != null;
+        }
+
+        internal static bool AssignMapSupport(Vector3 point)
+        {
+            return CanAssignMapSupport() && AssignSupport(PlayerSquad(), point, point - LocalPlayer.actor.Position());
+        }
+
+        internal static void BeforeCommanderMapOrder(string method, object[] arguments)
+        {
+            if (!CanOrderFromMap()) { return; }
+            ReleaseRally();
+            if (_drill != Drill.None) { EndDrill(DrillLine.None); }
+            switch (method)
+            {
+                case "SquadOrderGoto":
+                    PlayerChat("Squad, move to " + WhereWords((Vector3)arguments[0]) + "!", true);
+                    break;
+                case "SquadOrderAttack":
+                    PlayerChat("Squad, attack " + (PlaceNames.Of((SpawnPoint)arguments[0]) ?? "the marked objective") + "!", true);
+                    break;
+                case "SquadOrderDefend":
+                    PlayerChat("Squad, defend " + (PlaceNames.Of((SpawnPoint)arguments[0]) ?? "the marked objective") + "!", true);
+                    break;
+                case "SquadOrderRegroup":
+                    PlayerChat(RegroupCall.Pick(), true);
+                    break;
+            }
         }
 
         private static void TickSupport()
@@ -673,8 +731,10 @@ namespace MissionGunner
                 HoldAtCover(Holders[i], direction, _drillUntil);
             }
 
-            PlayerChat(aimed ? CoverMeCall.Format(WhereWords(objective)) : CoverMeCallNoTarget.Pick());
-            SayLeader("cover", CoverMeAnswer.Pick());
+            PlayerChat(aimed ? CoverMeCall.Format(WhereWords(objective)) : CoverMeCallNoTarget.Pick(),
+                squad.HasPlayerLeader());
+            var responder = Reporter(squad);
+            if (responder != null) { SayAsLeader(responder, "drill:" + _drillSerial + ":cover", CoverMeAnswer.Pick()); }
 
             // Always, not just with diagnostics: a key that never seems to do anything has to leave
             // a trace of what it did.
@@ -1294,7 +1354,7 @@ namespace MissionGunner
                 HoldAtCover(First[i], _breakThreat - First[i].actor.Position(), _drillUntil);
             }
 
-            if (leaderOrdered) { SayLeader("break", BreakContactCall.Pick()); }
+            if (leaderOrdered || squad.HasPlayerLeader()) { SayLeader("break", BreakContactCall.Pick()); }
             else
             {
                 PlayerChat(BreakContactCall.Pick());
@@ -1562,7 +1622,6 @@ namespace MissionGunner
 
             var command = CommandFor(ai);
             command.Moving = false;
-            command.Point = Vector3.zero;
             command.Until = until;
         }
 
@@ -1715,19 +1774,15 @@ namespace MissionGunner
 
             // The speaker has to be picked before the state is cleared: it is the squad, not the
             // drill, that says the last line.
-            var speaker = line != DrillLine.None ? DrillSpeaker(_drillSquad) : null;
+            var squad = _drillSquad;
 
             // A break ends with a headcount, the way one does: the squad either has everybody or it
             // does not, and the leader is the one who has to say which.
             string message = null;
             if (line == DrillLine.BreakDone)
             {
-                int strength = _drillStrength;
-                int now = _drillSquad != null ? _drillSquad.members.Count : strength;
-                int missing = Mathf.Max(0, strength - now);
-
-                message = missing > 0 ? BreakShort.Format(missing)
-                    : strength > 0 ? "Contact broken. " + SquadHeadcount(_drillSquad)
+                message = squad != null && _drillStrength > 0
+                    ? "Contact broken. " + SquadHeadcount(squad, _drillStrength)
                     : BreakDone.Pick();
             }
             else if (line == DrillLine.Regroup)
@@ -1757,11 +1812,10 @@ namespace MissionGunner
             _coverStillSince = 0f;
             _drillStatus = null;
 
-            if (speaker != null)
+            if (message != null)
             {
-                SayAsLeader(speaker,
-                            "drill:" + serial + (line == DrillLine.BreakDone ? ":done:break" : ":done:cover"),
-                            message);
+                SayDrillLeader(squad, "drill:" + serial + (line == DrillLine.BreakDone ? ":done:break" : ":done:cover"),
+                    message);
             }
 
             if (CommandDiagnostic.Value)
@@ -1812,42 +1866,24 @@ namespace MissionGunner
             }
         }
 
-        /// <summary>
-        /// The AI squadmate who speaks for a drill: the squad leader, or - when the player leads -
-        /// the senior member, because the player's own lines are not voiced.
-        /// </summary>
-        private static AiActorController DrillSpeaker(Squad squad)
+        private static void SayDrillLeader(Squad squad, string key, string message)
         {
-            if (squad == null || LocalPlayer.actor == null || LocalPlayer.actor.dead)
+            if (squad == null || LocalPlayer.actor == null || LocalPlayer.actor.dead) { return; }
+            if (squad.HasPlayerLeader())
             {
-                return null;
+                float last;
+                if (LastCallout.TryGetValue(key, out last) && Time.time - last < 10f) { return; }
+                LastCallout[key] = Time.time;
+                PlayerChat(message, true);
+                return;
             }
-
-            var leader = squad.Leader() as AiActorController;
-            if (leader != null && leader.actor != null && !leader.actor.dead)
-            {
-                return leader;
-            }
-
-            for (int i = 0; i < squad.aiMembers.Count; i++)
-            {
-                var ai = squad.aiMembers[i];
-                if (ai != null && ai.actor != null && !ai.actor.dead)
-                {
-                    return ai;
-                }
-            }
-
-            return null;
+            var speaker = Reporter(squad);
+            if (speaker != null) { SayAsLeader(speaker, key, message); }
         }
 
         private static void SayLeader(string key, string message)
         {
-            var speaker = DrillSpeaker(_drillSquad);
-            if (speaker != null)
-            {
-                SayAsLeader(speaker, "drill:" + _drillSerial + ":" + key, message);
-            }
+            SayDrillLeader(_drillSquad, "drill:" + _drillSerial + ":" + key, message);
         }
 
         /// <summary>The senior member of an element reports for it.</summary>

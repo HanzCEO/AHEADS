@@ -455,9 +455,40 @@ namespace MissionGunner
         [HarmonyPatch(typeof(Squad), "DropMember")]
         private static class SquadDropMemberPatch
         {
+            private static void Prefix(Squad __instance, ActorController a)
+            {
+                Lltb.BeforeStatusMemberDropped(__instance, a);
+            }
+
             private static void Postfix(Squad __instance, ActorController a)
             {
                 Lltb.OnMemberDropped(__instance, a);
+            }
+        }
+
+        [HarmonyPatch(typeof(StrategyUi), "ShowPointDropdown")]
+        private static class CommanderMapDropdownPatch
+        {
+            private static void Postfix(StrategyUi __instance, Vector3 ___clickedWorldPoint)
+            {
+                SquadMap.ShowSupportOrder(__instance, ___clickedWorldPoint);
+            }
+        }
+
+        [HarmonyPatch]
+        private static class CommanderMapOrderPatch
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                yield return AccessTools.Method(typeof(FpsActorController), "SquadOrderGoto");
+                yield return AccessTools.Method(typeof(FpsActorController), "SquadOrderAttack");
+                yield return AccessTools.Method(typeof(FpsActorController), "SquadOrderDefend");
+                yield return AccessTools.Method(typeof(FpsActorController), "SquadOrderRegroup");
+            }
+
+            private static void Prefix(MethodBase __originalMethod, object[] __args)
+            {
+                Lltb.BeforeCommanderMapOrder(__originalMethod.Name, __args);
             }
         }
 

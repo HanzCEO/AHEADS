@@ -44,13 +44,14 @@ namespace MissionGunner
 
         private static readonly List<StatusLine> Status = new List<StatusLine>();
         private static readonly Dictionary<int, string> SquadNames = new Dictionary<int, string>();
-        private static readonly Dictionary<int, Actor> TrackedMembers = new Dictionary<int, Actor>();
+        private static readonly HashSet<int> TrackedMembers = new HashSet<int>();
         private static readonly HashSet<int> AliveNow = new HashSet<int>();
         private static readonly Dictionary<int, float> LastDry = new Dictionary<int, float>();
         private static readonly Dictionary<int, bool> WasReloading = new Dictionary<int, bool>();
         private static readonly Dictionary<int, float> LastReloading = new Dictionary<int, float>();
         private static readonly List<int> ScratchIndices = new List<int>();
 
+        private static Squad _statusSquad;
         private static float _lastStatus;
         private static float _quietSince;
         private static bool _wasInContact;
@@ -111,6 +112,7 @@ namespace MissionGunner
                 return;
             }
 
+            TrackStatusSquad(squad);
             float now = Time.time;
             var reporter = Reporter(squad);
 
@@ -126,19 +128,12 @@ namespace MissionGunner
                 }
 
                 int index = ai.actor.actorIndex;
-                bool alive = !ai.actor.dead;
-
-                if (alive)
-                {
-                    AliveNow.Add(index);
-                    SquadNames[index] = DisplayName(ai.actor);
-                    TrackedMembers[index] = ai.actor;
-                }
-
-                if (!alive)
+                TrackStatusMember(ai.actor);
+                if (ai.actor.dead)
                 {
                     continue;
                 }
+                AliveNow.Add(index);
 
                 // Winchester: nothing loaded and nothing spare.
                 var weapon = ai.actor.activeWeapon;
@@ -213,28 +208,51 @@ namespace MissionGunner
             DeliverStatus(now);
         }
 
-        private static string SquadHeadcount(Squad squad)
+        // A member can be dropped between radio polls. Capture it while it is still on the roster.
+        internal static void BeforeStatusMemberDropped(Squad squad, ActorController member)
         {
-            int killed = 0;
-            int missing = 0;
-            int wounded = 0;
-            foreach (var pair in TrackedMembers)
+            var ai = member as AiActorController;
+            if (!On || ai == null || ai.actor == null || squad == null || squad != PlayerSquad() ||
+                !squad.aiMembers.Contains(ai)) { return; }
+            TrackStatusSquad(squad);
+            TrackStatusMember(ai.actor);
+        }
+
+        private static void TrackStatusSquad(Squad squad)
+        {
+            if (_statusSquad == squad) { return; }
+            ResetStatus();
+            _statusSquad = squad;
+        }
+
+        private static void TrackStatusMember(Actor actor)
+        {
+            if (TrackedMembers.Add(actor.actorIndex) || !actor.dead)
             {
-                var actor = pair.Value;
-                if (actor == null) { missing++; }
-                else if (actor.dead) { killed++; }
-                else if (!AliveNow.Contains(pair.Key)) { missing++; }
+                SquadNames[actor.actorIndex] = DisplayName(actor);
             }
+        }
+
+        private static string SquadHeadcount(Squad squad, int startingStrength = 0)
+        {
+            bool tracked = squad == _statusSquad;
+            int killed = tracked ? TrackedMembers.Count : 0;
+            int living = 0;
+            int wounded = 0;
             if (squad != null && squad.members != null)
             {
                 foreach (var member in squad.members)
                 {
                     var actor = member != null ? member.actor : null;
-                    if (actor != null && !actor.dead && actor.health < actor.maxHealth) { wounded++; }
+                    if (actor == null || actor.dead) { continue; }
+                    living++;
+                    if (tracked && TrackedMembers.Contains(actor.actorIndex)) { killed--; }
+                    if (actor.health < actor.maxHealth) { wounded++; }
                 }
             }
-            if (killed == 0 && missing == 0 && wounded == 0) { return AllPresentLine.Pick(); }
-            return "Squad status: " + killed + " KIA, " + missing + " missing, " + wounded + " wounded.";
+            killed = Mathf.Max(killed, startingStrength - living);
+            if (killed == 0 && wounded == 0) { return AllPresentLine.Pick(); }
+            return "Squad status: " + killed + " KIA, " + wounded + " wounded.";
         }
 
         private static void Enqueue(AiActorController speaker, string text, bool stressed)
@@ -341,6 +359,7 @@ namespace MissionGunner
 
         private static void ResetStatus()
         {
+            _statusSquad = null;
             Status.Clear();
             SquadNames.Clear();
             TrackedMembers.Clear();

@@ -191,7 +191,7 @@ namespace MissionGunner
                     _playerWasDead = true;
                     ResetThreats();
                     ResetVehicles();
-                    ResetStatus();
+                    Status.Clear();
                     ReleaseRally();
 
                     // Command is a property of this life: the squad the player took over is not the
@@ -237,6 +237,7 @@ namespace MissionGunner
             var squad = fps.playerSquad;
             if (squad == null)
             {
+                ResetStatus();
                 _active = false;
                 return;
             }
@@ -603,13 +604,14 @@ namespace MissionGunner
             }
         }
 
-        /// <summary>Platoon coordination: the player's own call on the net, shown but not voiced.</summary>
-        internal static void PlayerChat(string message)
+        /// <summary>The player's own call. Squad commands use the player's voice.</summary>
+        internal static void PlayerChat(string message, bool voiced = false)
         {
             var player = LocalPlayer.actor;
             if (On && player != null)
             {
                 PushChat(!string.IsNullOrEmpty(player.name) ? player.name : "You", HudStyle.TeamColor(player.team), message);
+                if (voiced) { Speak(player, message, CalmVoice); }
             }
         }
 

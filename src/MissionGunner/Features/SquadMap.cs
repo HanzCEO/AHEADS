@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using BepInEx.Configuration;
 using HarmonyLib;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace MissionGunner
 {
@@ -56,6 +57,9 @@ namespace MissionGunner
         private static System.Reflection.FieldInfo _openness;
         private static System.Reflection.FieldInfo _waypoint = AccessTools.Field(typeof(AiActorController), "waypoint");
         private static readonly Dictionary<Squad, Vector3> Annotations = new Dictionary<Squad, Vector3>();
+        private static Button _supportButton;
+        private static StrategyUi _supportMap;
+        private static Vector3 _supportPoint;
 
         /// <summary>
         /// <c>MinimapUi.minimapOpenness</c>, 0 to 1: how far through its slide the map is. The
@@ -93,8 +97,50 @@ namespace MissionGunner
             {
                 var image = MinimapUi.instance != null ? MinimapUi.instance.minimap : null;
                 return image != null && image.isActiveAndEnabled &&
-                    SteelInput.GetButton(SteelInput.KeyBinds.Map) && MapFullyOpen;
+                    (CommanderMapOpen || (SteelInput.GetButton(SteelInput.KeyBinds.Map) && MapFullyOpen));
             }
+        }
+
+        internal static bool CommanderMapOpen
+        {
+            get { return StrategyUi.instance != null && StrategyUi.IsOpen(); }
+        }
+
+        internal static void ShowSupportOrder(StrategyUi ui, Vector3 point)
+        {
+            var move = ui.dropdownButtons != null && ui.dropdownButtons.Length > 0 ? ui.dropdownButtons[0] : null;
+            bool available = Lltb.CanAssignMapSupport() && move != null;
+            if (_supportMap == ui && _supportButton != null) { _supportButton.gameObject.SetActive(available); }
+            if (!available) { return; }
+
+            if (_supportMap != ui || _supportButton == null)
+            {
+                _supportMap = ui;
+                _supportButton = Object.Instantiate(move, move.transform.parent, false);
+                _supportButton.name = "MissionGunner.SupportPosition";
+                _supportButton.onClick = new Button.ButtonClickedEvent();
+                _supportButton.onClick.AddListener(delegate
+                {
+                    if (!Lltb.AssignMapSupport(_supportPoint)) { return; }
+                    SquadPointUi.PlayCommitOrderQuick();
+                    ui.ClearPoint();
+                });
+                var label = _supportButton.GetComponentInChildren<Text>(true);
+                if (label != null) { label.text = "Support Position"; }
+            }
+
+            var moveRect = (RectTransform)move.transform;
+            var supportRect = (RectTransform)_supportButton.transform;
+            if (moveRect.parent.GetComponent<LayoutGroup>() == null)
+            {
+                supportRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Max(128f, moveRect.rect.width));
+                float offset = (moveRect.rect.width + supportRect.rect.width) * 0.5f + 4f;
+                float center = moveRect.TransformPoint(moveRect.rect.center).x;
+                supportRect.anchoredPosition = moveRect.anchoredPosition +
+                    Vector2.right * (center + offset * moveRect.lossyScale.x < Screen.width ? offset : -offset);
+            }
+            _supportPoint = point;
+            _supportButton.interactable = Tactics.SnapToNavmesh(ref point);
         }
 
         internal static void Reset()
@@ -115,7 +161,7 @@ namespace MissionGunner
             if (player == null || player.dead || squad == null) { return; }
             Rect map = MapRect();
             var evt = Event.current;
-            if (evt.type == EventType.MouseDown && evt.button == 1 && evt.shift &&
+            if (!CommanderMapOpen && evt.type == EventType.MouseDown && evt.button == 1 && evt.shift &&
                 squad.HasPlayerLeader() && map.Contains(evt.mousePosition))
             {
                 float x = (evt.mousePosition.x - map.x) / map.width;
@@ -134,7 +180,7 @@ namespace MissionGunner
             {
                 _style = HudStyle.Label(15f * scale, TextAnchor.MiddleCenter);
             }
-            if (squad.HasPlayerLeader())
+            if (squad.HasPlayerLeader() && !CommanderMapOpen)
             {
                 HudStyle.Text(new Rect(map.x + 10f * scale, map.y + 8f * scale, 280f * scale, 20f * scale),
                     "Shift + right click: squad marker", _style, Color.white, 1f);
@@ -155,6 +201,7 @@ namespace MissionGunner
 
             Vector3 marker;
             if (Annotations.TryGetValue(squad, out marker)) { DrawMapNote(map, marker, "SQUAD", Gold, scale); }
+            if (Lltb.TryGetSupportPosition(squad, out marker)) { DrawMapNote(map, marker, "SUPPORT POSITION", Gold, scale); }
             if (!squad.HasPlayerLeader()) { return; }
             var squads = ActorManager.GetSquadsOnTeam(player.team);
             if (squads == null) { return; }
@@ -303,7 +350,7 @@ namespace MissionGunner
 
             // Only while the map is really up: the game slides its own minimap open over a fifth
             // of a second, and a label flashing up during the slide reads as a glitch.
-            if (!MapFullyOpen)
+            if (!MapOpen)
             {
                 return;
             }

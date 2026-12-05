@@ -31,6 +31,7 @@ namespace MissionGunner
             bool valid = On && CommandsEnabled != null && CommandsEnabled.Value &&
                 GameManager.instance != null && !GameManager.IsPaused() && !GameManager.gameplayIsFrozen &&
                 fps != null && fps.inputEnabled && actor != null && !actor.dead && !PlayerView.Spectating() &&
+                !SquadMap.CommanderMapOpen &&
                 (LoadoutUi.instance == null || !LoadoutUi.IsOpen());
 
             if (!valid || (_commandMenuOpen && fps != _menuController))

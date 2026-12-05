@@ -186,10 +186,11 @@ namespace MissionGunner
             }
         }
 
-        /// <summary>Asks the server to speak a squadmate's chat line.</summary>
+        /// <summary>Asks the server to speak a chat line in the actor's voice.</summary>
         private static void Speak(Actor speaker, string message, bool stressed)
         {
-            if (_voice == null || !_voice.Connected || !VoiceOn || speaker == null || !speaker.aiControlled)
+            if (_voice == null || !_voice.Connected || !VoiceOn || speaker == null ||
+                (!speaker.aiControlled && speaker != LocalPlayer.actor))
             {
                 return;
             }
@@ -211,9 +212,8 @@ namespace MissionGunner
         }
 
         /// <summary>
-        /// The bot's voice for this level. The first pick is a hash of its actor index, so the same
-        /// bot sounds the same every time it is seen; a voice already taken by another member of the
-        /// fire team is skipped.
+        /// The actor's voice for this level. The first pick comes from its actor index.
+        /// Reserve the player's voice before picking one for a bot.
         /// </summary>
         private static int VoiceFor(Actor speaker)
         {
@@ -225,6 +225,8 @@ namespace MissionGunner
 
             int count = _voice.VoiceCount;
             var taken = new HashSet<int>();
+            var player = LocalPlayer.actor;
+            if (player != null && speaker != player) { taken.Add(VoiceFor(player)); }
             for (int i = 0; i < Roster.Count; i++)
             {
                 int other;
@@ -440,6 +442,16 @@ namespace MissionGunner
                                   out bool spatial)
         {
             radio = null;
+            if (line.Speaker == LocalPlayer.actor)
+            {
+                spatial = false;
+                float secondsSpoken;
+                source = MakeSource(line.Samples, line.SampleRate, out secondsSpoken);
+                source.volume = VoiceVolume.Value;
+                source.spatialBlend = 0f;
+                source.Play();
+                return secondsSpoken;
+            }
             float[] keyed = RadioFilter(line.Samples, line.SampleRate);
             spatial = line.Speaker != null && IsSquadNet(line.Speaker);
 

@@ -607,8 +607,9 @@ it read as people rather than as a contact-reporting service. Three friendly rep
 | **Winchester** | a squadmate's weapon has nothing loaded and nothing spare: `Winchester, no ammo!` |
 | **All present** | the fight goes quiet for 12 s after the squad was in one: `Squad's whole, all present!` |
 
-A dead bot drops out of the squad's own member list, so a casualty is detected as a member that is
-gone since the last pass, and its name is kept for exactly that. None of these cut in: they queue
+A dead bot drops out of the squad's member list. The radio keeps the roster for the current squad,
+including members dropped between polls. Headcounts count both dead and missing squadmates as KIA
+and count wounded members among those still alive in the squad. Status lines queue
 behind anything the enemy is doing, give way to a waiting contact report, and are dropped rather than
 said late - a net that interrupts a contact call with "I'm out of ammo" is worse than one that says
 nothing.
@@ -621,6 +622,11 @@ Aim at the support position before opening the wheel. In `[Fire team orders]`, c
 `Command menu key` to rebind it and `Command menu layout` to arrange the four actions clockwise
 from the top. Use the names `Cover`, `Support`, `Break` and `Regroup`, separated by commas.
 The existing direct keys remain available.
+
+While leading the squad, open Ravenfield's commander map and right-click a position. Choose
+**Support Position** to send the automatic rifleman there. The map marks the assignment while
+it is active. The map's **Move**, **Attack** and **Defend** orders still direct the full squad.
+With Squad Voices enabled, the player character speaks orders they give as squad leader.
 
 Two orders a fire team leader gives that the game's command wheel has no entry for. They are the
 player's to give, so they are a key rather than a commander decision:
@@ -705,8 +711,8 @@ away from a fight that is still going on:
 
 > **Stork:** Contact broken, all present! On me!
 
-The headcount is part of the report: if the squad came back short, the leader says so instead
-(`Contact broken, we're down 1!`).
+The headcount is part of the report. If the squad came back short, the leader reports the losses
+as KIA (`Contact broken. Squad status: 1 KIA, 0 wounded.`).
 
 Pressing the key again stops the drill where it stands and rallies instead. Boarding a vehicle,
 dying, or losing the fire team also ends it - the drill never fights the vehicle logic.
@@ -1220,7 +1226,8 @@ automatic rifleman there. The lane follows the direction in which you aimed. Pre
 again to recall the rifleman and consolidate.
 
 The open platoon map shows the AI leader's current navigation path. A player squad leader can place
-a squad marker with Shift and right-click. Squad leaders also see the current objectives of friendly
+a reference marker on the minimap with Shift and right-click and issue a Support Position order
+from the commander map's right-click menu. Squad leaders also see the current objectives of friendly
 squads, while an AI-led player's map concentrates on their own squad's route and marker.
 
 An AI-driven vehicle assigned to the player's fire team waits for the player to board. A helicopter
