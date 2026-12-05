@@ -113,7 +113,6 @@ namespace MissionGunner
         // Reach and placement.
         internal const float PickupRange = 3.2f;        // how far the crosshair can reach a weapon
         private const float DropDistance = 0.7f;        // in front of the player
-        internal const float ItemHeight = 0.05f;
         private const float WallMargin = 0.25f;         // how far short of a wall a drop stops
         private const float GroundAbove = 1.2f;         // how far above its reference a drop may land
         private const float GroundBelow = 500f;         // how far below it the ground is looked for
@@ -123,6 +122,7 @@ namespace MissionGunner
         // it out, so a round, a bot's eyes and the game's own use ray all pass straight through an
         // item; only this feature's crosshair ray asks for it by name.
         internal const int ItemLayer = 2;
+        private static readonly RaycastHit[] GroundHits = new RaycastHit[16];
 
         // The model is built only when the player is this close.
         internal const float ModelRange = 80f;
@@ -1291,26 +1291,24 @@ namespace MissionGunner
                 body.drag = 0.5f;
                 body.angularDrag = 0.8f;
                 body.interpolation = RigidbodyInterpolation.Interpolate;
-                body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+                body.collisionDetectionMode = CollisionDetectionMode.Continuous;
 
                 // A trigger on a layer nothing but the crosshair asks for: findable by this feature's
                 // ray, invisible to rounds, bots, the game's use ray and anyone walking over it.
                 var box = go.AddComponent<BoxCollider>();
                 box.isTrigger = true;
                 box.size = new Vector3(0.65f, 0.5f, 0.65f);
-                box.center = new Vector3(0f, 0.2f, 0f);
 
-                // Separate solid collider: after three seconds ONLY this one is disabled. The
+                // Separate solid collider: once the weapon has landed, this one is removed. The
                 // crosshair trigger above stays available for pickup without blocking anything.
                 var solid = new GameObject("temporary physics");
                 solid.layer = ItemLayer;
                 solid.transform.SetParent(go.transform, false);
                 var collision = solid.AddComponent<BoxCollider>();
                 collision.size = new Vector3(0.5f, 0.12f, 0.2f);
-                collision.center = new Vector3(0f, 0.1f, 0f);
 
                 var item = go.AddComponent<InventoryItem>();
-                item.Setup(entry, ammo);
+                item.Setup(entry, ammo, point, body, collision, box);
 
                 go.transform.position = point + Vector3.up * 0.35f;
                 go.transform.rotation = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
@@ -1522,43 +1520,56 @@ namespace MissionGunner
             ground = point;
 
             Vector3 from = new Vector3(point.x, referenceY + GroundAbove, point.z);
-            var hits = Physics.RaycastAll(from, Vector3.down, GroundAbove + GroundBelow, GroundMask,
-                                          QueryTriggerInteraction.Ignore);
+            RaycastHit hit;
+            if (!FindSupport(from, GroundAbove + GroundBelow, ignore, out hit))
+            {
+                return false;
+            }
+
+            ground = hit.point;
+            return !InDeepWater(ground);
+        }
+
+        internal static bool FindSupport(Vector3 from, float distance, Actor ignore, out RaycastHit support)
+        {
+            var hits = GroundHits;
+            int count = Physics.RaycastNonAlloc(from, Vector3.down, hits, distance, GroundMask,
+                                                QueryTriggerInteraction.Ignore);
+            if (count == hits.Length)
+            {
+                // A full buffer can omit the nearest hit in a cluttered spot.
+                hits = Physics.RaycastAll(from, Vector3.down, distance, GroundMask, QueryTriggerInteraction.Ignore);
+                count = hits.Length;
+            }
 
             float best = float.MaxValue;
-            bool found = false;
-
-            for (int i = 0; i < hits.Length; i++)
+            support = new RaycastHit();
+            for (int i = 0; i < count; i++)
             {
                 var hit = hits[i];
-                if (hit.distance >= best || !CanRestOn(hit.collider, ignore))
+                if (hit.distance >= best || hit.normal.y < 0.35f || !CanRestOn(hit.collider, ignore))
                 {
                     continue;
                 }
 
                 best = hit.distance;
-                ground = hit.point;
-                found = true;
+                support = hit;
             }
 
-            if (!found)
-            {
-                return false;
-            }
+            return best < float.MaxValue;
+        }
 
+        internal static bool InDeepWater(Vector3 point)
+        {
             try
             {
                 float depth;
-                if (WaterLevel.IsInWater(ground + Vector3.up * 0.05f, out depth) && depth > LostDepth)
-                {
-                    return false;
-                }
+                return WaterLevel.IsInWater(point + Vector3.up * 0.05f, out depth) && depth > LostDepth;
             }
             catch (System.Exception)
             {
+                return false;
             }
-
-            return true;
         }
 
         /// <summary>
@@ -1646,19 +1657,29 @@ namespace MissionGunner
         private bool _consumed;
         private Rigidbody _body;
         private BoxCollider _solid;
+        private BoxCollider _pickup;
+        private Vector3 _spawnGround;
+        private Vector3 _restPoint;
+        private Vector3 _restNormal;
+        private Vector3 _size;
         private bool _physicsFinished;
+        private const float MinimumTumbleSeconds = 0.35f;
         private const float PhysicsSeconds = 3f;
+        private const float GroundClearance = 0.012f;
 
-        internal void Setup(WeaponManager.WeaponEntry entry, Inventory.Ammo ammo)
+        internal void Setup(WeaponManager.WeaponEntry entry, Inventory.Ammo ammo, Vector3 ground,
+                            Rigidbody body, BoxCollider solid, BoxCollider pickup)
         {
             Entry = entry;
             Ammo = ammo ?? new Inventory.Ammo();
             _born = Time.time;
             _life = Inventory.ItemSeconds;
             _lifeCheckedAt = Time.time + 0.5f;
-            _body = GetComponent<Rigidbody>();
-            var physics = transform.Find("temporary physics");
-            _solid = physics != null ? physics.GetComponent<BoxCollider>() : null;
+            _spawnGround = ground;
+            _body = body;
+            _solid = solid;
+            _pickup = pickup;
+            _size = solid.size;
         }
 
         internal bool Pickable()
@@ -1681,17 +1702,14 @@ namespace MissionGunner
                 return;
             }
 
-            if (!_physicsFinished && Time.time - _born >= PhysicsSeconds)
+            float age = Time.time - _born;
+            if (!_physicsFinished && (age >= PhysicsSeconds ||
+                (age >= MinimumTumbleSeconds && _body.IsSleeping())))
             {
-                _physicsFinished = true;
-                if (_solid != null) { _solid.enabled = false; }
-                if (_body != null)
+                if (!Settle())
                 {
-                    _body.velocity = Vector3.zero;
-                    _body.angularVelocity = Vector3.zero;
-                    _body.useGravity = false;
-                    _body.isKinematic = true;
-                    _body.collisionDetectionMode = CollisionDetectionMode.Discrete;
+                    Consume();
+                    return;
                 }
             }
 
@@ -1712,7 +1730,7 @@ namespace MissionGunner
             // Its time is up - unless the player is standing over it. Nothing is more frustrating than
             // a rifle vanishing as the hand reaches for it; it goes once they step away.
             float reach = Inventory.PickupRange + 1f;
-            if (Time.time - _born >= _life && distance > reach * reach)
+            if (age >= _life && distance > reach * reach)
             {
                 Consume();
                 return;
@@ -1825,197 +1843,127 @@ namespace MissionGunner
 
             model.SetActive(true);
 
-            // Lay it down. The item's own yaw is the only thing that varies, so two rifles side by
-            // side are not lying the same way round, and nothing turns after this.
-            try
-            {
-                model.transform.localRotation = Flat(ModelSize(model, transform));
-            }
-            catch (System.Exception)
-            {
-            }
-
-            // Sit it on the ground, whatever its pivot happens to be: the lowest point of everything
-            // it draws goes to the item's own height.
-            try
-            {
-                var renderers = model.GetComponentsInChildren<Renderer>(true);
-                if (renderers.Length > 0)
-                {
-                    Bounds bounds = renderers[0].bounds;
-                    for (int i = 1; i < renderers.Length; i++)
-                    {
-                        bounds.Encapsulate(renderers[i].bounds);
-                    }
-
-                    float lowest = bounds.min.y - transform.position.y;
-                    if (lowest > -3f && lowest < 3f)
-                    {
-                        model.transform.position -= Vector3.up * lowest;
-                    }
-                }
-            }
-            catch (System.Exception)
-            {
-            }
-
-            FitBox(model);
-            if (_solid != null && !_physicsFinished)
-            {
-                var pickup = GetComponent<BoxCollider>();
-                _solid.center = pickup.center;
-                _solid.size = new Vector3(Mathf.Max(0.08f, pickup.size.x - 0.15f),
-                    Mathf.Max(0.06f, pickup.size.y - 0.2f), Mathf.Max(0.08f, pickup.size.z - 0.15f));
-            }
-
+            FitModel(model);
             _built = true;
             _building = false;
-
-            // One last look at the ground. The spawn point was found before the model existed, and a
-            // drop beside a ledge or on a slope can still leave the item a little off; this puts the
-            // root on the ground no matter where it started.
-            if (_physicsFinished) { Settle(); }
         }
 
-        /// <summary>
-        /// Fits the crosshair's box to the model. The spawn-time box is 65 cm square, and a rifle is a
-        /// metre long: aiming at its stock or its muzzle used to find nothing.
-        /// </summary>
-        private void FitBox(GameObject model)
+        /// <summary>Centers the third-person mesh on the same axes as the physics and pickup boxes.</summary>
+        private void FitModel(GameObject model)
         {
-            var box = GetComponent<BoxCollider>();
-            if (box == null)
+            var renderers = model.GetComponentsInChildren<Renderer>();
+            if (renderers.Length == 0)
             {
                 return;
             }
 
-            Quaternion saved = transform.rotation;
-            try
+            // Renderer bounds are world-aligned. Measure with the model squared up without
+            // touching the item's live rigidbody or depending on the angle it landed at.
+            Vector3 origin = model.transform.position;
+            model.transform.rotation = Quaternion.identity;
+            Quaternion flat = Quaternion.FromToRotation(Axis(Thinnest(ModelBounds(renderers).size)), Vector3.up);
+            model.transform.rotation = flat;
+            Bounds bounds = ModelBounds(renderers);
+            model.transform.localRotation = flat;
+
+            Vector3 size = bounds.size;
+            if (size.x > 5f || size.y > 5f || size.z > 5f)
             {
-                // Square the item up so the world-aligned renderer bounds are its own local bounds.
-                transform.rotation = Quaternion.identity;
+                return;
+            }
 
-                var renderers = model.GetComponentsInChildren<Renderer>(true);
-                if (renderers.Length == 0)
-                {
-                    return;
-                }
-
-                Bounds bounds = renderers[0].bounds;
-                for (int i = 1; i < renderers.Length; i++)
-                {
-                    bounds.Encapsulate(renderers[i].bounds);
-                }
-
-                Vector3 size = bounds.size;
-                if (size.x > 5f || size.y > 5f || size.z > 5f)
-                {
-                    return; // something odd in the prefab; keep the default box
-                }
-
-                // A little bigger than the model, and never too thin to aim at.
-                box.size = new Vector3(Mathf.Max(0.35f, size.x + 0.15f),
+            model.transform.localPosition = origin - bounds.center;
+            _size = size;
+            _pickup.size = new Vector3(Mathf.Max(0.35f, size.x + 0.15f),
                                        Mathf.Max(0.3f, size.y + 0.2f),
                                        Mathf.Max(0.35f, size.z + 0.15f));
-                box.center = bounds.center - transform.position;
-            }
-            catch (System.Exception)
+            if (_physicsFinished)
             {
+                PlaceOnSupport(true);
             }
-            finally
+            else
             {
-                transform.rotation = saved;
+                _solid.size = Vector3.Max(size, Vector3.one * 0.04f);
             }
         }
 
-        /// <summary>Puts the item's root on the ground beneath it. Only ever moves it down.</summary>
-        private void Settle()
+        private static Bounds ModelBounds(Renderer[] renderers)
         {
-            var hits = Physics.RaycastAll(transform.position + Vector3.up * 0.3f, Vector3.down, 3f,
-                                          Inventory.GroundMask, QueryTriggerInteraction.Ignore);
-
-            float best = float.MaxValue;
-            float ground = 0f;
-            bool found = false;
-
-            for (int i = 0; i < hits.Length; i++)
+            Bounds bounds = renderers[0].bounds;
+            for (int i = 1; i < renderers.Length; i++)
             {
-                var hit = hits[i];
-                if (hit.distance >= best || !Inventory.CanRestOn(hit.collider, null))
-                {
-                    continue;
-                }
-
-                best = hit.distance;
-                ground = hit.point.y;
-                found = true;
+                bounds.Encapsulate(renderers[i].bounds);
             }
 
-            if (!found)
-            {
-                return;
-            }
-
-            float drop = transform.position.y - (ground + Inventory.ItemHeight);
-            if (drop > 0.001f && drop < 2.5f)
-            {
-                transform.position -= Vector3.up * drop;
-            }
+            return bounds;
         }
 
-        /// <summary>
-        /// Lays the model on the ground: the thinnest axis vertical, which puts the longest one
-        /// horizontal by construction.
-        ///
-        /// A weapon prefab is built to be held, and there is no convention for which way its axes
-        /// point - some are barrel-along-Z, some are rotated by <c>thirdPersonRotation</c>. A fixed
-        /// tilt therefore stands some weapons on end, which is what a rifle leaning vertically out of
-        /// the ground is. The model is measured instead: whichever local axis is shortest is the
-        /// thickness of the thing and is turned to vertical. A rotation keeps perpendicular axes
-        /// perpendicular, so the longest axis is then horizontal without being asked, and it does not
-        /// matter which local axis the barrel happens to be on.
-        /// </summary>
-        private static Quaternion Flat(Vector3 size)
+        private bool Settle()
         {
-            return Quaternion.FromToRotation(Axis(Thinnest(size)), Vector3.up);
+            // Use the simulated pose even when the rendered rigidbody is interpolated. If the
+            // toss carried the item off an edge or onto a vehicle, retry at its original drop point.
+            RaycastHit support;
+            Vector3 above = Vector3.up * 0.3f;
+            if (!Inventory.FindSupport(_body.position + above, 3f, null, out support) &&
+                !Inventory.FindSupport(_spawnGround + above, 3f, null, out support))
+            {
+                return false;
+            }
+
+            if (Inventory.InDeepWater(support.point))
+            {
+                return false;
+            }
+
+            _restPoint = support.point;
+            _restNormal = support.normal;
+            Quaternion rotation = _body.rotation;
+            Vector3 side = rotation * Vector3.up;
+            if (Vector3.Dot(side, _restNormal) < 0f)
+            {
+                side = -side;
+            }
+
+            // Put the nearest broad face against the slope with the smallest possible turn.
+            rotation = Quaternion.FromToRotation(side, _restNormal) * rotation;
+            _solid.enabled = false;
+            _body.interpolation = RigidbodyInterpolation.None;
+            _body.collisionDetectionMode = CollisionDetectionMode.Discrete;
+            _body.isKinematic = true;
+            Destroy(_solid.gameObject);
+            Destroy(_body);
+            _physicsFinished = true;
+
+            transform.rotation = rotation;
+            PlaceOnSupport(_built);
+            return true;
         }
 
-        /// <summary>
-        /// The model's size along its own axes, measured while it is still unrotated.
-        ///
-        /// <c>Renderer.bounds</c> is the only bounds this Unity version gives, and it is world-axis
-        /// aligned, so the item is squared up for the measurement and put back. Nothing draws in
-        /// between, so it costs one frame's worth of nothing.
-        /// </summary>
-        private static Vector3 ModelSize(GameObject model, Transform item)
+        private void PlaceOnSupport(bool fitSurface)
         {
-            Quaternion saved = item.rotation;
-            item.rotation = Quaternion.identity;
-
-            try
+            // Lift vertically so the center stays over the support ray, even on a slope.
+            float height = (_size.y * 0.5f + GroundClearance) / _restNormal.y;
+            Vector3 center = _restPoint + Vector3.up * height;
+            if (fitSurface)
             {
-                var renderers = model.GetComponentsInChildren<Renderer>(true);
-                if (renderers.Length == 0)
-                {
-                    return Vector3.one;
-                }
+                // Check both ends of the mesh's long axis for nearby bumps the center ray missed.
+                Quaternion rotation = transform.rotation;
+                Vector3 bottom = center - _restNormal * (_size.y * 0.5f);
+                Vector3 longAxis = _size.x > _size.z ? Vector3.right * _size.x : Vector3.forward * _size.z;
+                Vector3 end = rotation * longAxis * 0.5f;
+                center += Vector3.up * Mathf.Max(SupportRise(bottom + end), SupportRise(bottom - end));
+            }
 
-                Bounds bounds = renderers[0].bounds;
-                for (int i = 1; i < renderers.Length; i++)
-                {
-                    bounds.Encapsulate(renderers[i].bounds);
-                }
+            transform.position = center;
+        }
 
-                return bounds.size;
-            }
-            catch (System.Exception)
-            {
-                return Vector3.one;
-            }
-            finally
-            {
-                item.rotation = saved;
-            }
+        private static float SupportRise(Vector3 point)
+        {
+            const float probeHeight = 0.15f;
+            RaycastHit hit;
+            return Inventory.FindSupport(point + Vector3.up * probeHeight, probeHeight, null, out hit)
+                ? hit.point.y - point.y + GroundClearance
+                : 0f;
         }
 
         private static int Thinnest(Vector3 size)

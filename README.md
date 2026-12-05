@@ -1561,7 +1561,7 @@ away the animator, the first-person parts and every script on it. It is built on
 at spawn: a squad's death can leave twenty-five items, and instantiating twenty-five weapon prefabs in
 one frame is a visible hitch for something the player cannot see yet.
 
-**It is on the ground, not in the air.** The drop point is found with a downward ray against the
+**Drops find the ground below them.** The drop point is found with a downward ray against the
 game's own ground mask (`Actor.PROJECT_TO_GROUND_MASK`) that skips every actor, because the first thing
 a ray from just above a dead bot hits is the bot itself - that is what used to lay its rifle out at
 chest height. It also skips vehicles and loose props, which drive off or fall over and leave the item
@@ -1569,31 +1569,20 @@ hanging. The ray starts no more than 1.2 m above the feet of whoever dropped it,
 lands on your floor and not on the ceiling or the floor above, and it reaches 500 m down, so a bot
 shot out of a helicopter drops its kit on the ground under it. A drop is pulled back short of a wall
 in front of it, rather than landing on the far side. Kit that would land in water deeper than a metre,
-or over nothing at all, is lost. The lowest point of the model is then put at the item's own ground
-level, and the item takes one last look at the ground once the model exists, so a drop beside a ledge
-still lands.
+or over nothing at all, is lost.
 
 **Rounds go through it.** An item's *pickup* volume is a trigger on Unity's `Ignore Raycast` layer,
 which the game's hit, ground and use masks all leave out. On the default layer, a pile of kit was a
 target the game's own projectile ray could stop on.
 
-**A drop has real physics - briefly.** For the first three seconds a dropped weapon is a live
-Rigidbody: it is given a small toss and a tumble when it leaves the hand, bounces off the ground,
-rolls against a kerb and settles the way a real object does. During those three seconds it carries
-a small solid collider (on the same quiet layer as the pickup trigger, so no ray the game fires
-stops on it) which is sized just under the pickup volume; then the collider is switched off, gravity
-is removed and the body is parked - a rifle the fight walked past is not something a squadmate should
-trip over a minute later, and a physics body left running for the item's whole 90 s lifetime is a
-cost per frame for something nobody is looking at. What is being dropped settles wherever physics
-put it, and the "lie flat" treatment below is applied when the model is built, so it never fights the
-fall.
+**A drop tumbles briefly.** A rigidbody and a solid box handle the toss and impacts. Once the body
+sleeps or three seconds pass, the item checks the ground beneath it and turns its nearest broad face
+to follow the slope. The rigidbody and solid box are then removed, leaving the pickup trigger in place.
 
-**It lies flat, and it stays where it landed.** A weapon prefab is built to be held, and there is no
-convention for which way its axes point, so a fixed tilt stands some weapons on end - which is what a
-rifle leaning vertically out of the ground is. The model is measured instead: whichever of its three
-axes is shortest is turned to vertical, which makes the longest one horizontal by construction and does
-not care which axis the barrel is on. The item then does not move or turn again; it used to spin slowly
-on the spot so it would read as something to pick up, and that turned every drop into a windmill.
+Weapon prefabs can use different axes and pivots. When a model loads, its thinnest axis is aligned
+with the box's vertical axis and its mesh is centered on the box. That lets the same resting pose
+work whether the model loads during the drop or when the player approaches later. Short ground checks
+under both ends of the mesh account for small bumps around the resting point.
 
 **Ammunition is the item's, not a fresh loadout.** A rifle picked up off a corpse is exactly as loaded
 as the man who dropped it, down to the half magazine. The game's own blueprint pickups write to the
