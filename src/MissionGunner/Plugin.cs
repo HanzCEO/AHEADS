@@ -504,9 +504,9 @@ namespace MissionGunner
 
             Visor.Enabled = Config.Bind(
                 "Harp visor", "Enabled", true,
-                "Master switch. A combat visor you always wear: enemies you can see are bracketed " +
-                "with their range, your fire team is marked, and the squad's known contacts are " +
-                "shown where they were last seen. Its feel settings are on the Harp Visor group of " +
+                "Master switch. Marks visible enemies and your fire team. Both teams share fresh " +
+                "sightings with nearby bots. The visor shows nearby contacts and marks team sightings " +
+                "on the open minimap. Its feel settings are on the Harp Visor group of " +
                 "the AHEADS: Vision Pro mutator.");
 
             Visor.SpottingRange = Config.Bind(

@@ -1075,8 +1075,8 @@ edge, so a label lands on the leader's dot itself rather than drifting off it. E
 on a dark plate sized to its text with a black outline, so one glance picks a squad out of any
 terrain the map can show; your own squad's plate is boxed in the team colour and its callsign is
 bold, labels that land on the same patch of map push apart so two squads on one spot stay readable,
-and the labels wait for the map to finish its slide open before they appear. Friendly squads only:
-enemy positions are what the visor, the radio and the fire fight are for.
+and the labels wait for the map to finish its slide open before they appear. With the Harp Visor
+on, the open map also shows the team's recent enemy sightings.
 
 **The order annotation.** Where your own squad's leader is taking it is marked on the map as well:
 a gold diamond on the destination with the order in words under it - "ATTACK Hilltop" - read live
@@ -1214,8 +1214,7 @@ better picture of the field, and a better picture of the squad.
 marked with a small caret above the head and its range beside it, in the enemy's team colour. The
 marker fades in over a fifth of a second instead of popping. Nothing is marked without line of
 sight - the check is a fresh physics ray against world geometry, plus the game's own concealment
-rules, so a target in a building, behind a hill or inside a canopy is not marked, and neither is a
-last-known position behind a wall: stale contacts are simply not drawn. At most 12 enemies are
+rules, so a target in a building, behind a hill or inside a canopy is not marked. At most 12 enemies are
 marked at once, ordered by how close each is to the sight line rather than to the player, so a large
 battle does not bury the man in front of you.
 
@@ -1231,21 +1230,21 @@ wide frame at 300 m that sat over the one thing the player was trying to shoot; 
 above the head cannot cover the target no matter the range. While aiming down any sight the
 friendly markers and edge ticks are switched off entirely: the sight picture belongs to the target.
 
-**Shared eyes.** The visor and the bots share one picture. A squadmate's fresh sighting of an enemy
-extends the visor's marking range to the squad's own knowledge (marked with an `S`), and the
-player's fresh sightings are shared with the squad in the other direction. Both teams work the same
-way: an enemy squad that has genuinely spotted *you* shares that sighting among its own members the
-same way yours does, so their eyes are your eyes and your eyes are theirs - with nobody handed a
-target they could not legitimately see, since the game's own detection, alert and engagement rules
-still decide who may shoot.
+**Shared eyes.** Each team shares its confirmed sightings across squads. A teammate's fresh sighting
+can extend the player's visible marking range (indicated by an `S`), and the player's visor sightings
+go back to the team. Bots within 350 m look toward their nearest recent contact when they are free
+to look. Ravenfield's own detection, alert and engagement rules still govern target acquisition
+and firing.
 
-**Contact pings.** A squadmate's fresh sighting is announced, not just recorded: when he sees an
-enemy the player cannot yet see, a team-coloured ring shrinks onto the spot he saw him, with the
-range beside it, and fades over about two and a half seconds. The ring marks the *ground he saw him
-on* - the sighting's fixed snapshot, never the hidden actor's live position - so a contact that
-moves does not drag the ring after him through a wall, and the ring decays on a timer into nothing
-rather than into a silhouette: a ping is news, not a wall-hack. A sighting of an enemy the player
-can already see is left to its ordinary marker; a ping on top of a marker is noise.
+**Contact pings.** If a friendly bot spots an enemy within 350 m of the player, the visor can draw a
+fading ring and range at the reported position. The nearest off-screen contact gets an edge cue.
+While scoped, contact cues sit at the screen edge. Enemies already marked in view keep their
+ordinary marker.
+
+**Minimap.** The open map shows recent sightings from across the player's team as enemy-coloured
+diamonds, including reports beyond 350 m. Pings and diamonds use the last confirmed position and
+fade within 2.5 seconds of the relevant sighting. The map markers are part of the visor and work
+with Platoon Coordination disabled.
 
 **Who is who.** The fire team is labelled by role, not by the codename the game generated for each
 body: the marker reads `TL`, `Gren`, `AR`, `Aslt` or `Rfm`, with the range appended once a man is
@@ -1723,7 +1722,7 @@ src\MissionGunner\
     Suppression.PostFx.cs           feature 11 - chromatic aberration and saturation, via the game's stack
     Visor.cs                        feature 12 - spotting, fire team markers, contact pings, scope drawing
     SightRules.cs                   one visibility question, asked the same way by visor and bots
-    SquadPerception.cs              fresh sightings shared inside a squad, both teams, no forced targets
+    SquadPerception.cs              team sightings and nearby bot look cues
     PerceptionMath.cs               relative directions for callouts, and magnification math
     PlayerView.cs                   the local player's camera, and whether he is spectating
     Milsim.cs                       feature 13 - bounding, walk-not-sprint, corners and spacing

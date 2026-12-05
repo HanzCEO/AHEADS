@@ -29,8 +29,8 @@ namespace MissionGunner
     ///
     /// This is IMGUI, so it draws over the game's map canvas - which is the point: the labels
     /// have to sit on the map picture. It is drawn only while the map is actually open, and
-    /// only for squads on the player's own team: the map names friends the way a real one does,
-    /// and enemy positions are what the rest of the mod (the visor, the radio) is for.
+    /// only for squads on the player's own team. The visor can also mark recent enemy sightings
+    /// using the same projection.
     /// </summary>
     internal static class SquadMap
     {
@@ -85,6 +85,16 @@ namespace MissionGunner
             }
         }
 
+        internal static bool MapOpen
+        {
+            get
+            {
+                var image = MinimapUi.instance != null ? MinimapUi.instance.minimap : null;
+                return image != null && image.isActiveAndEnabled &&
+                    SteelInput.GetButton(SteelInput.KeyBinds.Map) && MapFullyOpen;
+            }
+        }
+
         internal static void Reset()
         {
             _style = null;
@@ -128,6 +138,43 @@ namespace MissionGunner
 
             // IMGUI measures y down from the top of the screen.
             return new Rect(left, Screen.height - (bottom + height), width, height);
+        }
+
+        internal static void DrawContacts()
+        {
+            if (Event.current.type != EventType.Repaint || !Visor.On || PlayerView.Spectating() ||
+                MinimapCamera.instance == null || !MapOpen ||
+                (LoadoutUi.instance != null && LoadoutUi.IsOpen()) || GameManager.IsPaused())
+            {
+                return;
+            }
+
+            var player = LocalPlayer.actor;
+            if (player == null || player.dead || player.team < 0 || player.team > 1) { return; }
+
+            Rect map = MapRect();
+            float size = 8f * Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
+            Rect bounds = Rect.MinMaxRect(Mathf.Max(0f, map.xMin) + size, Mathf.Max(0f, map.yMin) + size,
+                Mathf.Min(Screen.width, map.xMax) - size, Mathf.Min(Screen.height, map.yMax) - size);
+            float now = Time.time;
+            foreach (var contact in SquadPerception.Contacts(player.team))
+            {
+                if (!contact.FreshFor(player.team, now)) { continue; }
+                Vector3 view = MinimapCamera.WorldToNormalizedPosition(contact.Position);
+                if (view.z <= 0f) { continue; }
+                var at = new Vector2(map.x + view.x * map.width, map.y + (1f - view.y) * map.height);
+                if (!bounds.Contains(at)) { continue; }
+
+                Color color = HudStyle.TeamColor(contact.Target.team);
+                color.a = 1f - (now - contact.Seen) / SquadPerception.ContactSeconds;
+                Matrix4x4 matrix = GUI.matrix;
+                try
+                {
+                    GUIUtility.RotateAroundPivot(45f, at);
+                    HudStyle.Bar(new Rect(at.x - size / 2f, at.y - size / 2f, size, size), color, 1f);
+                }
+                finally { GUI.matrix = matrix; }
+            }
         }
 
         /// <summary>Called from <see cref="HudRunner"/>'s OnGUI, after the visor and the compass.</summary>

@@ -287,7 +287,7 @@ namespace MissionGunner
                         // (CanSee) is what decides whether this man is placed or only a direction.
                         ObserveContact(ai, target);
                         locatedContact = true;
-                        SquadPerception.Observe(squad, target, true);
+                        SquadPerception.ObserveSquad(squad, target);
                     }
                 }
                 // An irrelevant sighting must not hide real incoming fire, but an identified air

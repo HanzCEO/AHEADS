@@ -358,6 +358,29 @@ namespace MissionGunner
             }
         }
 
+        // Moving bots normally overwrite LookAt with their path direction during Update.
+        // Apply the shared cue with the same turn smoothing after native movement and detection.
+        [HarmonyPatch(typeof(AiActorController), "Update")]
+        private static class SharedContactLookPatch
+        {
+            private static void Prefix(Quaternion ___lookRotation, out Quaternion __state)
+            {
+                __state = ___lookRotation;
+            }
+
+            private static void Postfix(AiActorController __instance, Transform ___overrideLookTarget,
+                ref Quaternion ___lookRotation, Quaternion __state)
+            {
+                Vector3 position;
+                if (___overrideLookTarget != null || !SquadPerception.TryGetLookCue(__instance, out position)) { return; }
+                Vector3 direction = position - __instance.actor.CenterPosition();
+                if (direction.sqrMagnitude < 0.0001f) { return; }
+                Quaternion desired = Quaternion.LookRotation(direction);
+                Quaternion turn = SMath.DampSlerp(__state, desired, 0.005f, Time.deltaTime);
+                ___lookRotation = Quaternion.RotateTowards(turn, desired, 5f * Time.deltaTime);
+            }
+        }
+
         // Actor.SpawnAt: the player has actually appeared. Build the fire team and pick the
         // role from the loadout that was just equipped. The prefix redirects a respawning
         // squadmate to the player's capture point.
@@ -371,6 +394,7 @@ namespace MissionGunner
 
             private static void Postfix(Actor __instance)
             {
+                SquadPerception.Forget(__instance);
                 Lltb.OnActorSpawned(__instance);
                 NerveSystem.OnPlayerSpawned(__instance);
                 Suppression.OnPlayerSpawn(__instance);

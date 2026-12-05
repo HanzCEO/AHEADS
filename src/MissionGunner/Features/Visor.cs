@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace MissionGunner
 {
-    /// <summary>Harp Visor: current, unobstructed contacts with scope-native, low-clutter markers.</summary>
+    /// <summary>Harp Visor: scope-native markers and team contact cues.</summary>
     internal static class Visor
     {
         internal static ConfigEntry<bool> Enabled;
@@ -31,9 +31,7 @@ namespace MissionGunner
         private const int MaxSpotted = 12;
         private const float RefreshSeconds = 0.1f;
 
-        // The contact ping: a squadmate's fresh sighting, announced where he saw it. It fades
-        // over these seconds, and the ring is this many screen-percent wide at full.
-        private const float PingSeconds = 2.5f;
+        private const int MaxPings = 4;
         private const float PingRing = 14f;
 
         private static readonly List<Actor> Spotted = new List<Actor>();
@@ -42,20 +40,6 @@ namespace MissionGunner
         private static readonly Dictionary<int, float> FirstSeen = new Dictionary<int, float>();
         private static readonly List<int> Stale = new List<int>();
 
-        /// <summary>
-        /// One squadmate's fresh sighting worth pinging: who, where he was seen, when the ping
-        /// started. A new sighting of a *different* enemy restarts the ping; the same enemy seen
-        /// again only refreshes an existing one.
-        /// </summary>
-        private sealed class Ping
-        {
-            internal Actor Target;
-            internal Vector3 At;
-            internal float Started;
-        }
-
-        private static readonly Dictionary<int, Ping> Pings = new Dictionary<int, Ping>();
-        private static readonly List<int> StalePings = new List<int>();
         private static bool _wearing = true;
         private static float _nextRefresh;
         private static Camera _lastCamera;
@@ -71,7 +55,6 @@ namespace MissionGunner
             Team.Clear();
             Shared.Clear();
             FirstSeen.Clear();
-            Pings.Clear();
             if (_scopeOverlay != null) { Object.Destroy(_scopeOverlay); }
             _scopeOverlay = null;
             _lastCamera = null;
@@ -91,12 +74,11 @@ namespace MissionGunner
                 _wearing = !_wearing;
                 _nextRefresh = 0f;
             }
-            if (!On || player == null || player.dead || PlayerView.Spectating())
+            if (!On || player == null || player.dead || player.team < 0 || player.team > 1 || PlayerView.Spectating())
             {
                 Spotted.Clear();
                 Team.Clear();
                 Shared.Clear();
-                Pings.Clear();
                 return;
             }
 
@@ -112,7 +94,7 @@ namespace MissionGunner
                 if (_scopeOverlay != null) { Object.Destroy(_scopeOverlay); }
                 _scopeOverlay = scope.gameObject.AddComponent<VisorScopeOverlay>();
             }
-            if (Time.time < _nextRefresh) { return; }
+            if (Time.time < _nextRefresh || SquadMap.MapOpen) { return; }
             _nextRefresh = Time.time + RefreshSeconds;
             Refresh(camera, scope != null);
         }
@@ -141,14 +123,14 @@ namespace MissionGunner
             {
                 var actor = actors[i];
                 if (actor == null || actor.dead || actor.team == player.team || range <= 0f) { continue; }
-                bool shared = SquadPerception.HasFresh(squad, actor);
+                bool shared = SquadPerception.HasFreshBotContact(player.team, actor);
                 Vector3 at = actor.CenterPosition();
                 float reach = shared ? Mathf.Max(range, SquadRange.Value) : range;
                 if ((at - eye).sqrMagnitude > reach * reach || !InView(camera, at) ||
                     !actor.CanBeSeen(true) || !SightRules.Visible(player, actor, eye)) { continue; }
                 Spotted.Add(actor);
                 if (shared) { Shared.Add(actor.actorIndex); }
-                SquadPerception.Observe(squad, actor);
+                SquadPerception.Observe(player, actor);
                 if (!FirstSeen.ContainsKey(actor.actorIndex)) { FirstSeen[actor.actorIndex] = Time.time; }
             }
 
@@ -166,8 +148,6 @@ namespace MissionGunner
                 if (!present) { Stale.Add(pair.Key); }
             }
             for (int i = 0; i < Stale.Count; i++) { FirstSeen.Remove(Stale[i]); }
-
-            UpdatePings(squad, camera);
 
             if (!scoped && squad != null && squad.members != null)
             {
@@ -209,103 +189,67 @@ namespace MissionGunner
             return FirstSeen.TryGetValue(actor.actorIndex, out since) ? Mathf.Clamp01((Time.time - since) / 0.22f) * 0.65f : 0f;
         }
 
-        /// <summary>
-        /// Collects the squad's freshest sighting as a ping. The ping is keyed by the enemy, not
-        /// the spotter: two squadmates seeing the same man is one contact, and the one the player
-        /// can already see is left to its ordinary marker - a ping on top of a marker is noise.
-        /// The ping's position is the squadmate's fixed snapshot, never the hidden actor's live
-        /// position, and it is drawn whether or not the player has line of sight: that is the
-        /// point of a ping, and it decays on a timer so it cannot become a wall-hack.
-        /// </summary>
-        private static void UpdatePings(Squad squad, Camera camera)
+        private static void DrawPings(Camera camera, Actor player, float scale, bool scoped)
         {
-            // Expire first: dead targets, actor-index reuse (a new life answering to the same
-            // index must not inherit the old ping), and old age.
-            StalePings.Clear();
-            foreach (var pair in Pings)
+            Vector3 origin = player.Position();
+            float now = Time.time;
+            int drawn = 0;
+            SquadPerception.Contact edgeContact = null;
+            float edgeDistance = SquadPerception.NearbyRangeSquared;
+            foreach (var contact in SquadPerception.Contacts(player.team))
             {
-                var ping = pair.Value;
-                if (ping.Target == null || ping.Target.dead || ping.Target.actorIndex != pair.Key ||
-                    Time.time - ping.Started > PingSeconds)
+                if (!contact.FreshFor(player.team, now) || now - contact.BotSeen >= SquadPerception.ContactSeconds ||
+                    Spotted.Contains(contact.Target)) { continue; }
+
+                float distance = (contact.Position - origin).sqrMagnitude;
+                if (distance > SquadPerception.NearbyRangeSquared) { continue; }
+
+                Vector3 view = camera.WorldToViewportPoint(contact.Position);
+                if (!scoped && view.z > 0f && view.x > 0.03f && view.x < 0.97f &&
+                    view.y > 0.03f && view.y < 0.97f)
                 {
-                    StalePings.Add(pair.Key);
+                    if (drawn < MaxPings)
+                    {
+                        DrawPing(contact, new Vector2(view.x * Screen.width, (1f - view.y) * Screen.height),
+                            Mathf.Sqrt(distance), now, scale);
+                        drawn++;
+                    }
+                }
+                else if (distance <= edgeDistance)
+                {
+                    edgeContact = contact;
+                    edgeDistance = distance;
                 }
             }
 
-            for (int i = 0; i < StalePings.Count; i++) { Pings.Remove(StalePings[i]); }
+            if (edgeContact == null) { return; }
 
-            Actor target;
-            Vector3 at;
-            float seen;
-            if (squad != null && SquadPerception.FreshestSighting(squad, out target, out at, out seen))
-            {
-                Ping ping;
-                if (Pings.TryGetValue(target.actorIndex, out ping))
-                {
-                    // Seen again: the contact is live, so the ping holds on instead of fading,
-                    // and follows the newest snapshot.
-                    ping.At = at;
-                    ping.Started = Mathf.Max(ping.Started, Time.time - PingSeconds * 0.5f);
-                }
-                else if (!VisibleToPlayer(camera, target))
-                {
-                    // The one the player can already see is left to its ordinary marker - a
-                    // ping on top of a marker is noise.
-                    Pings[target.actorIndex] = new Ping { Target = target, At = at, Started = Time.time };
-                }
-            }
+            // Behind the camera, use its local bearing so the cue stays on the correct side.
+            Vector3 local = camera.transform.InverseTransformPoint(edgeContact.Position);
+            var direction = new Vector2(local.x, -local.y);
+            if (direction.sqrMagnitude < 0.0001f) { direction = Vector2.down; }
+            var halfSize = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+            float inset = 32f * scale;
+            var edge = new Vector2(Mathf.Max(1f, halfSize.x - inset), Mathf.Max(1f, halfSize.y - inset));
+            float stretch = Mathf.Max(Mathf.Abs(direction.x) / edge.x, Mathf.Abs(direction.y) / edge.y);
+            DrawPing(edgeContact, halfSize + direction / stretch, Mathf.Sqrt(edgeDistance), now, scale);
         }
 
-        /// <summary>Whether the player's own marker already covers this enemy.</summary>
-        private static bool VisibleToPlayer(Camera camera, Actor actor)
+        private static void DrawPing(SquadPerception.Contact contact, Vector2 at, float range, float now, float scale)
         {
-            for (int i = 0; i < Spotted.Count; i++)
-            {
-                if (Spotted[i] == actor) { return true; }
-            }
-            return false;
-        }
+            float fade = 1f - (now - contact.BotSeen) / SquadPerception.ContactSeconds;
+            var colour = HudStyle.TeamColor(contact.Target.team);
+            colour.a = fade * 0.9f;
+            float radius = Mathf.Lerp(PingRing * 0.4f, PingRing, fade) * scale;
+            DrawRing(at.x, at.y, radius, 2f * scale, colour);
 
-        /// <summary>
-        /// The ping itself: a team-coloured ring shrinking onto the spot, with the range under
-        /// it. It is drawn from the sighting snapshot, so a contact that moves does not drag the
-        /// ring after him through a wall - the ring marks the ground he was seen on.
-        /// </summary>
-        private static void DrawPings(Camera camera, float scale)
-        {
-            foreach (var pair in Pings)
-            {
-                var ping = pair.Value;
-                if (ping.Target == null || ping.Target.dead) { continue; }
-                Vector3 view = camera.WorldToViewportPoint(ping.At);
-                if (view.z <= 0f || view.x < 0.02f || view.x > 0.98f || view.y < 0.02f || view.y > 0.98f)
-                {
-                    continue;
-                }
-
-                float age = (Time.time - ping.Started) / PingSeconds;
-                if (age >= 1f) { continue; }
-
-                float x = view.x * Screen.width;
-                float y = (1f - view.y) * Screen.height;
-                var colour = HudStyle.TeamColor(ping.Target.team);
-                colour.a = (1f - age) * 0.9f;
-
-                // A ring drawn as four arcs of the bar primitive: outer ring shrinking, plus a
-                // centre dot for the first moment so the eye goes to the right patch of ground.
-                float radius = Mathf.Lerp(PingRing * 0.4f, PingRing, 1f - age) * scale;
-                DrawRing(x, y, radius, 2f * scale, colour);
-                if (age < 0.3f)
-                {
-                    colour.a = (0.3f - age) / 0.3f * 0.9f;
-                    HudStyle.Bar(new Rect(x - 1.5f * scale, y - 1.5f * scale, 3f * scale, 3f * scale), colour, 0f);
-                }
-
-                float range = Vector3.Distance(camera.transform.position, ping.At);
-                colour.a = (1f - age) * 0.75f;
-                HudStyle.Text(new Rect(x + radius + 4f * scale, y - 7f * scale, 110f * scale, 14f * scale),
-                    Mathf.RoundToInt(range).ToString(CultureInfo.InvariantCulture) + "m", _tagStyle, colour, 0f);
-            }
+            float labelWidth = 52f * scale;
+            float gap = radius + 4f * scale;
+            float labelX = at.x + gap;
+            if (labelX + labelWidth > Screen.width) { labelX = at.x - gap - labelWidth; }
+            colour.a = fade * 0.75f;
+            HudStyle.Text(new Rect(labelX, at.y - 7f * scale, labelWidth, 14f * scale),
+                Mathf.RoundToInt(range).ToString(CultureInfo.InvariantCulture) + "m", _tagStyle, colour, 0f);
         }
 
         /// <summary>A ring as 24 short radial bars - the one curve IMGUI's bars can fake cheaply.</summary>
@@ -324,10 +268,11 @@ namespace MissionGunner
 
         internal static void Draw()
         {
-            if (!On || PlayerView.Spectating() || IngameUI.instance == null || PlayerView.Scope() != null) { return; }
+            if (Event.current.type != EventType.Repaint || !On || PlayerView.Spectating() ||
+                IngameUI.instance == null || SquadMap.MapOpen) { return; }
             var player = LocalPlayer.actor;
             var camera = PlayerView.Current();
-            if (player == null || player.dead || camera == null) { return; }
+            if (player == null || player.dead || player.team < 0 || player.team > 1 || camera == null) { return; }
             float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
             if (_styleScale != scale || !HudStyle.IsCurrent(_tagStyle) || !HudStyle.IsCurrent(_squadTagStyle))
             {
@@ -341,9 +286,9 @@ namespace MissionGunner
                 _squadTagStyle.fontStyle = FontStyle.Bold;
             }
 
-            // A squadmate's fresh sighting is the one thing the visor shows that is not the
-            // player's own picture, so it is drawn first and loudest.
-            DrawPings(camera, scale);
+            bool scoped = PlayerView.Scope() != null;
+            DrawPings(camera, player, scale, scoped);
+            if (scoped) { return; }
 
             float half = Mathf.Clamp(4f * MarkerSize, 2f, 7f) * scale;
             for (int i = 0; i < Spotted.Count; i++)

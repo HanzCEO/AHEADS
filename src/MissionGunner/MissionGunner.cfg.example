@@ -462,10 +462,9 @@ Log diagnostics = false
 Bot time down (seconds) = 1.6
 [Harp visor]
 
-## Master switch. A combat visor you always wear: enemies you can see are marked with their
-## range, your fire team is marked, and your squad's fresh sightings extend its reach. Press the
-## toggle key to take it off. Its feel settings are on the Harp Visor group of the AHEADS:
-## Vision Pro mutator.
+## Master switch. Marks visible enemies and your fire team. Both teams share fresh sightings
+## with nearby bots. The visor shows nearby contacts and marks team sightings on the open minimap.
+## Its feel settings are on the Harp Visor group of the AHEADS: Vision Pro mutator.
 # Setting type: Boolean
 # Default value: true
 Enabled = true
