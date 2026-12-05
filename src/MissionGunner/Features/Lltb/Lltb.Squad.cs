@@ -264,7 +264,8 @@ namespace MissionGunner
                 {
                     PushChat("Squad", HudStyle.TeamColor(player.team),
                              "Fire team orders: " + CoverKey.Value + " cover me, " +
-                             BreakKey.Value + " break contact.");
+                             BreakKey.Value + " break contact. Shift + " + CoverKey.Value +
+                             " assigns the support rifleman to the aimed position.");
                 }
             }
 

@@ -54,6 +54,8 @@ namespace MissionGunner
         private static GUIStyle _objectiveStyle;
         private static float _styleScale = -1f;
         private static System.Reflection.FieldInfo _openness;
+        private static System.Reflection.FieldInfo _waypoint = AccessTools.Field(typeof(AiActorController), "waypoint");
+        private static readonly Dictionary<Squad, Vector3> Annotations = new Dictionary<Squad, Vector3>();
 
         /// <summary>
         /// <c>MinimapUi.minimapOpenness</c>, 0 to 1: how far through its slide the map is. The
@@ -97,10 +99,112 @@ namespace MissionGunner
 
         internal static void Reset()
         {
+            Annotations.Clear();
             _style = null;
             _ownStyle = null;
             _objectiveStyle = null;
             _styleScale = -1f;
+        }
+
+        internal static void DrawGuidance()
+        {
+            if (!On || !MapOpen || MinimapCamera.instance == null || PlayerView.Spectating() ||
+                GameManager.IsPaused() || (LoadoutUi.instance != null && LoadoutUi.IsOpen())) { return; }
+            var player = LocalPlayer.actor;
+            var squad = LocalPlayer.squad;
+            if (player == null || player.dead || squad == null) { return; }
+            Rect map = MapRect();
+            var evt = Event.current;
+            if (evt.type == EventType.MouseDown && evt.button == 1 && evt.shift &&
+                squad.HasPlayerLeader() && map.Contains(evt.mousePosition))
+            {
+                float x = (evt.mousePosition.x - map.x) / map.width;
+                float y = 1f - (evt.mousePosition.y - map.y) / map.height;
+                Ray ray = MinimapCamera.instance.camera.ViewportPointToRay(new Vector3(x, y, 0f));
+                RaycastHit hit;
+                if (Physics.Raycast(ray, out hit, 5000f, 1))
+                {
+                    Annotations[squad] = hit.point;
+                    evt.Use();
+                }
+            }
+            if (evt.type != EventType.Repaint) { return; }
+            float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
+            if (_style == null || !HudStyle.IsCurrent(_style))
+            {
+                _style = HudStyle.Label(15f * scale, TextAnchor.MiddleCenter);
+            }
+            if (squad.HasPlayerLeader())
+            {
+                HudStyle.Text(new Rect(map.x + 10f * scale, map.y + 8f * scale, 280f * scale, 20f * scale),
+                    "Shift + right click: squad marker", _style, Color.white, 1f);
+            }
+
+            var leader = squad.Leader() as AiActorController;
+            if (leader != null && leader.actor != null && !leader.actor.dead &&
+                leader.HasPath() && leader.vectorPath != null && _waypoint != null)
+            {
+                int start = Mathf.Clamp((int)_waypoint.GetValue(leader), 0, leader.vectorPath.Count);
+                Vector3 previous = leader.actor.Position();
+                for (int i = start; i < leader.vectorPath.Count && i < start + 32; i++)
+                {
+                    DrawRouteSegment(map, previous, leader.vectorPath[i], scale);
+                    previous = leader.vectorPath[i];
+                }
+            }
+
+            Vector3 marker;
+            if (Annotations.TryGetValue(squad, out marker)) { DrawMapNote(map, marker, "SQUAD", Gold, scale); }
+            if (!squad.HasPlayerLeader()) { return; }
+            var squads = ActorManager.GetSquadsOnTeam(player.team);
+            if (squads == null) { return; }
+            foreach (var other in squads)
+            {
+                if (other == null || other == squad || other.disbanded) { continue; }
+                Vector3 objective;
+                string label;
+                if (SquadObjective.TryGet(other, out objective, out label))
+                {
+                    DrawMapNote(map, objective, Callsigns.Short(other) + " " + label,
+                        HudStyle.TeamColor(player.team), scale);
+                }
+                if (Annotations.TryGetValue(other, out marker))
+                {
+                    DrawMapNote(map, marker, Callsigns.Short(other), Gold, scale);
+                }
+            }
+        }
+
+        private static bool MapPoint(Rect map, Vector3 world, out Vector2 point)
+        {
+            Vector3 view = MinimapCamera.WorldToNormalizedPosition(world);
+            point = new Vector2(map.x + view.x * map.width, map.y + (1f - view.y) * map.height);
+            return view.z > 0f && view.x >= 0f && view.x <= 1f && view.y >= 0f && view.y <= 1f;
+        }
+
+        private static void DrawRouteSegment(Rect map, Vector3 from, Vector3 to, float scale)
+        {
+            Vector2 a, b;
+            if (!MapPoint(map, from, out a) || !MapPoint(map, to, out b)) { return; }
+            Vector2 delta = b - a;
+            float length = delta.magnitude;
+            if (length < 1f) { return; }
+            Matrix4x4 original = GUI.matrix;
+            try
+            {
+                GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg, a);
+                HudStyle.Bar(new Rect(a.x, a.y - scale, length, 2f * scale), Gold, 0f);
+            }
+            finally { GUI.matrix = original; }
+        }
+
+        private static void DrawMapNote(Rect map, Vector3 world, string label, Color color, float scale)
+        {
+            Vector2 point;
+            if (!MapPoint(map, world, out point)) { return; }
+            HudStyle.Bar(new Rect(point.x - 3f * scale, point.y - 3f * scale, 6f * scale, 6f * scale), color, 1f);
+            HudStyle.Text(new Rect(point.x + 5f * scale, point.y - 9f * scale, 150f * scale, 18f * scale),
+                label, _style, color, 1f);
         }
 
         /// <summary>

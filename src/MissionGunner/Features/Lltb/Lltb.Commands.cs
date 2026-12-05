@@ -51,7 +51,9 @@ namespace MissionGunner
             Cover,
             Break,
             Peel,
-            LeaderCover
+            LeaderCover,
+            Support,
+            Consolidate
         }
 
         /// <summary>The line a drill says as it ends, if any.</summary>
@@ -73,6 +75,8 @@ namespace MissionGunner
             internal float Until;
             internal Vector3 Point;
             internal bool Moving;
+            internal bool WatchLane;
+            internal Vector3 Lane;
         }
 
         private const float AimRange = 800f;
@@ -402,7 +406,8 @@ namespace MissionGunner
                 // press runs the drill once.
                 if (CoverKey.Value.IsDown())
                 {
-                    CoverMe();
+                    if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) { AssignSupport(); }
+                    else { CoverMe(); }
                 }
 
                 if (BreakKey.Value.IsDown())
@@ -452,7 +457,7 @@ namespace MissionGunner
             {
                 if (Time.time >= _drillUntil)
                 {
-                    EndDrill(DrillLine.None);
+                    BeginConsolidation();
                     return;
                 }
 
@@ -460,7 +465,116 @@ namespace MissionGunner
                 return;
             }
 
+            if (_drill == Drill.Support)
+            {
+                TickSupport();
+                return;
+            }
+            if (_drill == Drill.Consolidate)
+            {
+                TickConsolidation();
+                return;
+            }
+
             TickPeel();
+        }
+
+        private static void AssignSupport()
+        {
+            var squad = PlayerSquad();
+            var player = LocalPlayer.actor;
+            if (squad == null || player == null || !squad.HasPlayerLeader()) { NoDrill("only the leader assigns support"); return; }
+            Vector3 point;
+            if (!AimMark(out point) || !Tactics.SnapToNavmesh(ref point))
+            {
+                NoDrill("aim at a reachable support position");
+                return;
+            }
+            AiActorController support = null;
+            foreach (var ai in squad.aiMembers)
+            {
+                if (!Usable(ai)) { continue; }
+                SquadRole role;
+                if (!Roles.TryGetValue(ai.actor.actorIndex, out role)) { role = DetectRole(ai.actor); }
+                if (role == SquadRole.AutomaticRifleman) { support = ai; break; }
+            }
+            if (support == null) { NoDrill("no support rifleman available"); return; }
+            if (_drill != Drill.None) { EndDrill(DrillLine.None); }
+            _drill = Drill.Support;
+            _drillSquad = squad;
+            _drillSerial++;
+            _drillUntil = Time.time + Mathf.Clamp(CoverSeconds.Value, 5f, 300f);
+            _drillStatus = "SUPPORT MOVING";
+            Bound(support, point, _drillUntil);
+            var command = CommandFor(support);
+            command.WatchLane = true;
+            command.Lane = point + Forward().ToGround().normalized * 100f;
+            PlayerChat("Support rifleman, move to " + WhereWords(point) + " and watch ahead!");
+        }
+
+        private static void TickSupport()
+        {
+            if (Time.time >= _drillUntil || Commands.Count == 0) { BeginConsolidation(); return; }
+            var command = Commands[0];
+            if (!Usable(command.Ai)) { EndDrill(DrillLine.None); return; }
+            if (command.Moving)
+            {
+                if ((command.Ai.actor.Position() - command.Point).ToGround().sqrMagnitude > BoundArrived * BoundArrived)
+                {
+                    Reissue(new List<AiActorController> { command.Ai });
+                    return;
+                }
+                HoldAtCover(command.Ai, command.Lane - command.Ai.actor.Position(), _drillUntil);
+                _drillStatus = "SUPPORT COVERING";
+            }
+        }
+
+        internal static bool TryGetSupportLane(AiActorController ai, out Vector3 point)
+        {
+            point = Vector3.zero;
+            var command = FindCommand(ai);
+            if (command == null || !command.WatchLane || command.Moving || Time.time >= command.Until) { return false; }
+            point = command.Lane;
+            return true;
+        }
+
+        private static void BeginConsolidation()
+        {
+            var squad = _drillSquad;
+            var leader = squad != null ? squad.Leader() : null;
+            if (leader == null || leader.actor == null || leader.actor.dead) { EndDrill(DrillLine.None); return; }
+            ReleaseCommands();
+            _drill = Drill.Consolidate;
+            _drillUntil = Time.time + 45f;
+            _drillStatus = "CONSOLIDATE ON LEADER";
+            SayLeader("consolidate", "Consolidate! Return to formation on the leader!");
+        }
+
+        private static void TickConsolidation()
+        {
+            var leader = _drillSquad != null ? _drillSquad.Leader() : null;
+            var player = LocalPlayer.actor;
+            if (leader == null || leader.actor == null || leader.actor.dead || player == null || player.dead)
+            {
+                EndDrill(DrillLine.None);
+                return;
+            }
+            bool together = (leader.actor.Position() - player.Position()).ToGround().sqrMagnitude <= 12f * 12f;
+            foreach (var ai in _drillSquad.aiMembers)
+            {
+                if (Usable(ai) && (leader.actor.Position() - ai.actor.Position()).ToGround().sqrMagnitude > 12f * 12f)
+                {
+                    together = false;
+                }
+            }
+            if (together || Time.time >= _drillUntil) { EndDrill(DrillLine.Regroup); }
+        }
+
+        internal static bool HoldingForConsolidation(AiActorController ai)
+        {
+            return _drill == Drill.Consolidate && _drillSquad != null &&
+                _drillSquad.Leader() == ai && !_drillSquad.IsTakingFire() &&
+                !CalloutContext.HasRelevantContact(_drillSquad);
         }
 
         // ------------------------------------------------------------------ cover me
@@ -679,6 +793,9 @@ namespace MissionGunner
                 if (role == SquadRole.Rifleman || role == SquadRole.AutomaticRifleman)
                 {
                     HoldAtCover(ai, direction, until);
+                    var command = CommandFor(ai);
+                    command.WatchLane = true;
+                    command.Lane = ai.actor.Position() + direction * 100f;
                     held++;
                 }
                 else
@@ -722,6 +839,11 @@ namespace MissionGunner
             string line = holding > 1 ? LeaderCoverRiflemen.Pick() : LeaderCoverRifleman.Pick();
 
             SayAsLeader(leader, "leadercover:" + _leaderCoverSerial, line);
+            if (playerCovers)
+            {
+                SayAsLeader(leader, "leaderlane:" + _leaderCoverSerial,
+                    "Support, hold your position and watch " + WhereWords(player.Position() + direction * 100f) + "!");
+            }
 
             // Always logged, like the player's own drill: a callout that does not match what the
             // squad then does has to be traceable in the log.
@@ -839,7 +961,7 @@ namespace MissionGunner
             var player = LocalPlayer.actor;
             if (player == null || player.dead || Holders.Count == 0)
             {
-                EndDrill(DrillLine.Regroup);
+                BeginConsolidation();
                 return;
             }
 
@@ -903,7 +1025,7 @@ namespace MissionGunner
 
             if (now >= _drillUntil)
             {
-                EndDrill(DrillLine.Regroup);
+                BeginConsolidation();
                 return;
             }
 
@@ -935,7 +1057,7 @@ namespace MissionGunner
                 return;
             }
 
-            EndDrill(DrillLine.Regroup);
+            BeginConsolidation();
         }
 
         /// <summary>A spot just behind the player, fanned out so a returning element does not stack up on them.</summary>

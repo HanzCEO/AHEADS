@@ -118,7 +118,7 @@ namespace MissionGunner
             }
             if (!hold)
             {
-                hold = Lltb.WaitForFormation(bot);
+                hold = Lltb.HoldingForConsolidation(bot) || Lltb.WaitForFormation(bot);
             }
 
             // Recorded, not merely returned: a held bot still has a path, and the game drives the

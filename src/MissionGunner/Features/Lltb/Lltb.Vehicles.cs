@@ -437,6 +437,16 @@ namespace MissionGunner
             return player != null && player.IsSeated() && player.seat != null && player.seat.vehicle == vehicle;
         }
 
+        internal static bool WaitingForPlayer(AiActorController driver)
+        {
+            if (driver == null || driver.actor == null || driver.actor.dead || !driver.actor.IsSeated() ||
+                driver.actor.seat == null || !driver.actor.IsDriver() || !IsAiLedPlayerSquad(driver.squad)) { return false; }
+            var vehicle = driver.actor.seat.vehicle;
+            return vehicle != null && !vehicle.dead && !vehicle.burning &&
+                driver.squad.squadVehicle == vehicle && !PlayerAboard(vehicle) &&
+                LocalPlayer.actor != null && !LocalPlayer.actor.dead;
+        }
+
         /// <summary>
         /// Called from the <c>Actor.EnterSeat</c> prefix: gives the player the seat they aimed at
         /// even when a squadmate is sitting in it.

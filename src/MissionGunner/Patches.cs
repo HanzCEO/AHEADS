@@ -358,6 +358,40 @@ namespace MissionGunner
             }
         }
 
+        [HarmonyPatch(typeof(AiActorController), "GenerateCarInput")]
+        private static class PlayerPickupCarPatch
+        {
+            private static void Postfix(AiActorController __instance, ref Vector2 __result)
+            {
+                if (!Lltb.WaitingForPlayer(__instance)) { return; }
+                var vehicle = __instance.actor.seat.vehicle;
+                __result = new Vector2(0f, -Mathf.Clamp(vehicle.LocalVelocity().z, -1f, 1f));
+            }
+        }
+
+        [HarmonyPatch(typeof(AiActorController), "GenerateHelicopterInput")]
+        private static class PlayerPickupHelicopterPatch
+        {
+            private static void Postfix(AiActorController __instance, ref Vector4 __result)
+            {
+                if (Lltb.WaitingForPlayer(__instance) && !__instance.actor.seat.vehicle.IsAirborne())
+                {
+                    __result = new Vector4(0f, -1f, 0f, 0f);
+                }
+            }
+        }
+
+        [HarmonyPatch(typeof(AiActorController), "ShouldLandHelicopter")]
+        private static class PlayerPickupLandingPatch
+        {
+            private static void Postfix(AiActorController __instance, ref Vector3 landingPosition, ref bool __result)
+            {
+                if (!Lltb.WaitingForPlayer(__instance) || !__instance.actor.seat.vehicle.IsAirborne()) { return; }
+                landingPosition = LocalPlayer.actor.Position();
+                __result = true;
+            }
+        }
+
         // Moving bots normally overwrite LookAt with their path direction during Update.
         // Apply the shared cue with the same turn smoothing after native movement and detection.
         [HarmonyPatch(typeof(AiActorController), "Update")]
@@ -372,7 +406,9 @@ namespace MissionGunner
                 ref Quaternion ___lookRotation, Quaternion __state)
             {
                 Vector3 position;
-                if (___overrideLookTarget != null || !SquadPerception.TryGetLookCue(__instance, out position)) { return; }
+                if (___overrideLookTarget != null || __instance.HasSpottedTarget() ||
+                    (!Lltb.TryGetSupportLane(__instance, out position) &&
+                     !SquadPerception.TryGetLookCue(__instance, out position))) { return; }
                 Vector3 direction = position - __instance.actor.CenterPosition();
                 if (direction.sqrMagnitude < 0.0001f) { return; }
                 Quaternion desired = Quaternion.LookRotation(direction);

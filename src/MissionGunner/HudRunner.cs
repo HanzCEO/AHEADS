@@ -76,7 +76,8 @@ namespace MissionGunner
             Fx.Draw,
             Inventory.Draw,
             SquadMap.Draw,
-            SquadMap.DrawContacts
+            SquadMap.DrawContacts,
+            SquadMap.DrawGuidance
         };
 
         private static readonly Dictionary<string, bool> Logged = new Dictionary<string, bool>();

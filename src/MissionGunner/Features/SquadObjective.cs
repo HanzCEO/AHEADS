@@ -26,16 +26,20 @@ namespace MissionGunner
         /// </summary>
         internal static bool TryGet(out Vector3 position, out string label)
         {
+            var fps = LocalPlayer.controller;
+            return TryGet(fps != null ? fps.playerSquad : null, out position, out label);
+        }
+
+        internal static bool TryGet(Squad squad, out Vector3 position, out string label)
+        {
             position = Vector3.zero;
             label = null;
-
-            var fps = LocalPlayer.controller;
-            if (fps == null || fps.playerSquad == null || fps.playerSquad.disbanded)
+            if (squad == null || squad.disbanded)
             {
                 return false;
             }
 
-            var order = fps.playerSquad.order;
+            var order = squad.order;
             if (order == null ||
                 (order.target == null && order.targetSquad == null && !order.hasOverrideTargetPosition))
             {
