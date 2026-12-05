@@ -1,42 +1,13 @@
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using BepInEx.Configuration;
 using UnityEngine;
 
 namespace MissionGunner
 {
     /// <summary>
-    /// Feature 11: suppression.
-    ///
-    /// Being shot at is information, and Ravenfield throws most of it away. A round that passes a
-    /// metre from your head plays a flyby sound and nothing else, and a nearby blast only deafens
-    /// you: five seconds of everything quieter, then eight seconds fading back, with nothing on
-    /// screen. This feature turns both into something you can see, and gives bots the same
-    /// information.
-    ///
-    ///   * Near misses. Every round in flight is a segment from where it was last frame to where it
-    ///     is now. One passing within <see cref="NearMissRadius"/> of the player darkens the edges of
-    ///     the screen, more the closer it went, and the dark bleeds away over about a second, so
-    ///     sustained fire keeps it up.
-    ///   * Concussion. A blast inside <see cref="ConcussionRadius"/> concusses you: the screen
-    ///     flashes white, holds the frame it happened on as a blurred, smeared afterimage, and the
-    ///     edges of the picture darken. Hearing is left to the game's own deafened mix, which a blast
-    ///     already triggers; this feature only makes the visual half of it something you can see, and
-    ///     it does not move the camera at all - the camera is shaken by damage, by feature 15. A
-    ///     second blast while the first is still burning in deepens it instead of restarting it.
-    ///   * Reluctance. Bots do not start an advance into ground enemy rounds have been crossing.
-    ///     Each round leaves a short ray along the direction it is going, kept for
-    ///     <see cref="RayMemory"/> seconds; a bot's path destination within <see cref="BotRadius"/>
-    ///     of one is a spot under fire, and the bot holds where it is for up to <see cref="BotHold"/>
-    ///     seconds before going anyway - delayed, not stopped. Cover moves, player orders and
-    ///     scripted paths are never held, and a bot already in the beaten zone is left alone: the
-    ///     point is not to walk into it.
-    ///
-    /// The vignette, the flash and the burn-in are IMGUI, like the rest of the mod's overlays, so they
-    /// need no camera, prefab or shader. The two effects that cannot be faked with a quad - chromatic
-    /// aberration and a saturation shift - go through the game's own post-processing stack instead
-    /// (see <c>Suppression.PostFx.cs</c>).
+    /// Player suppression and concussion. The HUD draws the vignette, flash and afterimage.
+    /// Chromatic aberration and colour grading use the game's post-processing stack.
     /// </summary>
     internal static partial class Suppression
     {
@@ -82,10 +53,8 @@ namespace MissionGunner
         internal static ConfigEntry<float> BotDownSeconds;
         internal static ConfigEntry<bool> Diagnostic;
 
-        // One near miss adds this much at point blank, none at the edge of the radius, and the whole
-        // lot bleeds away in SuppressionSeconds.
-        private const float NearMissStrength = 0.4f;
-        private const float SuppressionSeconds = 1.1f;
+        private const float StartleSeconds = 0.23f;
+        private const float PressureSeconds = 1.2f;
         private const float FlashSeconds = 0.30f;
 
         // The game's own blast-blocking layer mask (ActorManager.EXPLOSION_BLOCKING_MASK).
@@ -106,29 +75,8 @@ namespace MissionGunner
         // Below this a blast is not worth a flash at all.
         private const float MinConcussion = 0.15f;
 
-        // Bullet rays: how many are kept, how long one counts as live fire, how often one projectile
-        // leaves one, and how far ahead of the round a ray reaches.
-        private const int TraceCount = 1024;
-        private const float RayMemory = 2.5f;
-        private const float RayInterval = 0.2f;
-        private const float RayReach = 30f;
-
-        /// <summary>A round's path over the last moment, as a line in the world.</summary>
-        private struct Trace
-        {
-            internal Vector3 A;
-            internal Vector3 B;
-            internal float Time;
-            internal int Team;
-        }
-
-        private static readonly Trace[] Traces = new Trace[TraceCount];
-        private static int _traceNext;
-        private static int _traceCount;
-        private static readonly Dictionary<int, float> LastTrace = new Dictionary<int, float>();
-        private static float _nextPrune;
-
-        private static float _suppression;
+        private static float _startle;
+        private static float _pressure;
         private static float _concussion;
         private static float _flash;
 
@@ -159,32 +107,34 @@ namespace MissionGunner
         private static float _imprintPeak;
         private static bool _capturing;
         private static int _suppressFrame = -1;
-
-        private static int _loggedHolds;
+        private static int _imprintGeneration;
+        private static bool _running;
 
         internal static void Reset()
         {
-            Array.Clear(Traces, 0, Traces.Length);
-            _traceNext = 0;
-            _traceCount = 0;
-            LastTrace.Clear();
-            Bots.Clear();
-            BotFire.Clear();
-            _nextBotScan = 0f;
-            _loggedDown = 0;
-            _nextPrune = 0f;
+            _running = false;
+            ResetFire();
+            ClearPlayerEffects();
+        }
 
-            _suppression = 0f;
+        internal static void OnPlayerSpawn(Actor actor)
+        {
+            if (actor == LocalPlayer.actor) { ClearPlayerEffects(); }
+        }
+
+        private static void ClearPlayerEffects()
+        {
+            _startle = 0f;
+            _pressure = 0f;
             _concussion = 0f;
             _flash = 0f;
             _concussionPeak = 0f;
-
-            _loggedHolds = 0;
-
+            _concussionStarted = float.NegativeInfinity;
             _imprintStrength = 0f;
             _imprintPeak = 0f;
             _imprintStarted = 0f;
             _capturing = false;
+            _imprintGeneration++;
             _suppressFrame = -1;
             if (_imprint != null)
             {
@@ -203,20 +153,29 @@ namespace MissionGunner
 
             if (!On)
             {
-                _suppression = 0f;
-                _concussion = 0f;
-                _flash = 0f;
-                BotFire.Clear();
-                ReleasePostFx();
+                if (_running) { Reset(); }
                 return;
             }
 
-            _suppression = Mathf.Max(0f, _suppression - dt / SuppressionSeconds);
+            _running = true;
+            UpdateBots(now);
+
+            var player = LocalPlayer.actor;
+            if (player == null || player.dead)
+            {
+                if (_startle > 0f || _pressure > 0f || _concussion > 0f || _imprint != null || _capturing)
+                {
+                    ClearPlayerEffects();
+                }
+                return;
+            }
+
+            _startle = Mathf.Max(0f, _startle - dt / StartleSeconds);
+            _pressure = Mathf.Max(0f, _pressure - dt / PressureSeconds);
             _flash = Mathf.Max(0f, _flash - dt / FlashSeconds);
 
             UpdateConcussion(now);
             UpdatePostFx();
-            UpdateBots(now, dt);
 
             // The still has faded out: release it, so the next blast takes a fresh one.
             if (_imprint != null && now >= _imprintStarted + _imprintSeconds)
@@ -224,12 +183,6 @@ namespace MissionGunner
                 UnityEngine.Object.Destroy(_imprint);
                 _imprint = null;
                 _imprintStrength = 0f;
-            }
-
-            if (now >= _nextPrune)
-            {
-                _nextPrune = now + 5f;
-                Prune(now);
             }
         }
 
@@ -246,84 +199,38 @@ namespace MissionGunner
             }
         }
 
-        /// <summary>Drops the rays and per-bot state of rounds and bots that are long gone.</summary>
-        private static void Prune(float now)
-        {
-            var stale = new List<int>();
-            foreach (var pair in LastTrace)
-            {
-                if (now - pair.Value > 5f)
-                {
-                    stale.Add(pair.Key);
-                }
-            }
-
-            for (int i = 0; i < stale.Count; i++)
-            {
-                LastTrace.Remove(stale[i]);
-            }
-        }
-
         // ------------------------------------------------------------------ player
 
-        /// <summary>
-        /// Called from the <c>Projectile.Update</c> postfix with the round's position before and
-        /// after this frame's travel: one frame of a round's flight is a short segment, and a round
-        /// that passes close to that segment passed close to the player.
-        /// </summary>
-        internal static void OnProjectileMoved(Projectile projectile, Vector3 from, Vector3 to)
+        private static void NearMiss(Shot shot, Vector3 from, Vector3 travel, bool stopped)
         {
-            if (!On || projectile == null)
-            {
-                return;
-            }
-
-            // A round that hit something this frame has already gone back to the pool.
-            if (!projectile.isActiveAndEnabled)
-            {
-                return;
-            }
-
-            // A projectile nobody fired (a scripted one) is not incoming fire.
-            var credit = projectile.killCredit;
-            if (credit == null)
-            {
-                return;
-            }
-
-            int team = credit.team;
-
-            if (team >= 0)
-            {
-                var player = LocalPlayer.actor;
-                if (player != null && !player.dead && team != player.team)
-                {
-                    NearMiss(player, from, to);
-                }
-
-                Record(projectile, to, team);
-            }
-        }
-
-        private static void NearMiss(Actor player, Vector3 from, Vector3 to)
-        {
+            var player = LocalPlayer.actor;
             float radius = NearMissRadius.Value;
-            if (radius <= 0f || (to - from).sqrMagnitude < 0.0001f)
+            if (shot.StartledPlayer || radius <= 0f || player == null || player.dead ||
+                player.team == shot.Team || player.IsSeated())
             {
                 return;
             }
 
-            Vector3 body = player.CenterPosition();
-            Vector3 closest = SMath.LineSegmentVsPointClosest(from, to, body);
-            float distance = Vector3.Distance(closest, body);
-
-            if (distance > radius)
+            Vector3 eye = Concealment.EyePosition(player);
+            float along = Vector3.Dot(eye - from, travel) / travel.sqrMagnitude;
+            // Wait until the round reaches closest approach, or reaches a surface and stops.
+            if (along < 0f || (!stopped && along > 1f))
             {
                 return;
             }
 
-            float closeness = 1f - distance / radius;
-            _suppression = Mathf.Clamp01(_suppression + NearMissStrength * closeness);
+            Vector3 closest = from + travel * Mathf.Clamp01(along);
+            float distanceSquared = (closest - eye).sqrMagnitude;
+            if (distanceSquared >= radius * radius || !Exposed(closest, eye, travel, stopped && along >= 0.99f))
+            {
+                return;
+            }
+
+            shot.StartledPlayer = true;
+            float closeness = 1f - Mathf.Sqrt(distanceSquared) / radius;
+            float strength = closeness * closeness;
+            _startle = Mathf.Max(_startle, strength);
+            _pressure += (1f - _pressure) * (0.5f * strength);
         }
 
         /// <summary>
@@ -351,6 +258,7 @@ namespace MissionGunner
                 return;
             }
 
+            _running = true;
             StartConcussion(strength);
         }
 
@@ -455,7 +363,7 @@ namespace MissionGunner
             {
                 _imprintStarted = now;
             }
-            else if (!_capturing && HudRunner.RunCoroutine(CaptureImprint()))
+            else if (!_capturing && HudRunner.RunCoroutine(CaptureImprint(_imprintGeneration)))
             {
                 _capturing = true;
 
@@ -479,9 +387,11 @@ namespace MissionGunner
         /// <see cref="Draw"/> to lay back over the world. It has to wait for the end of the frame:
         /// the screenshot is of a finished frame, and the game's own HUD is part of it.
         /// </summary>
-        internal static IEnumerator CaptureImprint()
+        internal static IEnumerator CaptureImprint(int generation)
         {
             yield return new WaitForEndOfFrame();
+
+            if (generation != _imprintGeneration || !On) { yield break; }
 
             Texture2D shot = null;
             try
@@ -626,358 +536,6 @@ namespace MissionGunner
             }
         }
 
-        // ------------------------------------------------------------------ bots
-
-        /// <summary>What one bot last thought about the spot it was told to go to.</summary>
-        private sealed class BotState
-        {
-            internal Vector3 Destination;
-            internal bool Tested;
-            internal bool Suppressed;
-            internal float TestedAt;
-            internal float Since;
-        }
-
-        private static readonly Dictionary<int, BotState> Bots = new Dictionary<int, BotState>();
-
-        /// <summary>
-        /// How suppressed each bot is, 0 to 1. A bot with rounds cracking past it goes to ground:
-        /// it stops where it is, gets low, and stays there until the fire lifts. This is the half of
-        /// suppression that happens to a bot already on the move - <see cref="HoldsAdvance"/> only
-        /// ever stopped a bot that had not started walking yet.
-        /// </summary>
-        private static readonly Dictionary<int, float> BotFire = new Dictionary<int, float>();
-
-        private const float BotScanInterval = 0.15f;
-        private const float BotFireSeconds = 1.6f;
-        private const float BotDownThreshold = 0.3f;
-        private static float _nextBotScan;
-
-        /// <summary>
-        /// Whether rounds are still cracking past this bot. A policy for <see cref="BotDirector"/>,
-        /// which decides what to do with the answer.
-        /// </summary>
-        internal static bool BotSuppressed(AiActorController bot)
-        {
-            if (!On || bot == null || bot.actor == null)
-            {
-                return false;
-            }
-
-            float level;
-            return BotFire.TryGetValue(Key(bot.actor.actorIndex, bot), out level) &&
-                   level >= BotDownThreshold;
-        }
-
-        private static int Key(int actorIndex, AiActorController bot)
-        {
-            return actorIndex >= 0 ? actorIndex : bot.GetInstanceID();
-        }
-
-        /// <summary>
-        /// Decays every bot's suppression and, a few times a second, looks for bots that enemy rounds
-        /// are currently passing. A bot that has just gone to ground has its advance cancelled once,
-        /// so it stops where it is instead of walking on into the fire.
-        /// </summary>
-        private static void UpdateBots(float now, float dt)
-        {
-            float decay = dt / Mathf.Max(0.1f, BotDownSeconds.Value);
-
-            if (BotFire.Count > 0)
-            {
-                var keys = new List<int>(BotFire.Keys);
-                for (int i = 0; i < keys.Count; i++)
-                {
-                    int key = keys[i];
-                    float level = BotFire[key] - decay;
-                    if (level <= 0f)
-                    {
-                        BotFire.Remove(key);
-                    }
-                    else
-                    {
-                        BotFire[key] = level;
-                    }
-                }
-            }
-
-            if (now < _nextBotScan)
-            {
-                return;
-            }
-
-            _nextBotScan = now + BotScanInterval;
-
-            float radius = BotRadius.Value;
-            if (radius <= 0f || ActorManager.instance == null || ActorManager.instance.actors == null)
-            {
-                return;
-            }
-
-            var actors = ActorManager.instance.actors;
-            for (int i = 0; i < actors.Count; i++)
-            {
-                var actor = actors[i];
-                if (actor == null || actor.dead || !actor.aiControlled)
-                {
-                    continue;
-                }
-
-                if (actor.IsSeated() || actor.IsSwimming() || actor.IsOnLadder() ||
-                    actor.parachuteDeployed || actor.fallenOver)
-                {
-                    continue;
-                }
-
-                if (!InBeatenZone(actor.CenterPosition(), actor.team, radius))
-                {
-                    continue;
-                }
-
-                var bot = actor.controller as AiActorController;
-                if (bot == null)
-                {
-                    continue;
-                }
-
-                int key = Key(actor.actorIndex, bot);
-                float before;
-                BotFire.TryGetValue(key, out before);
-                BotFire[key] = 1f;
-
-                // Going to ground is the moment the advance stops. Only on the crossing, or a bot
-                // under sustained fire would cancel its path four times a second.
-                if (before < BotDownThreshold)
-                {
-                    GoToGround(bot);
-                }
-            }
-        }
-
-        /// <summary>
-        /// Stops a bot that has walked into fire: the path is cancelled where it stands. Everything
-        /// one-shot - cover moves, player orders, scripted paths, vehicle entry, repairs - is left
-        /// alone, because cancelling those would strand the squad.
-        /// </summary>
-        private static void GoToGround(AiActorController bot)
-        {
-            if (bot.actor == null || !bot.HasPath() || bot.IsMovingToCover() ||
-                bot.isCompletingPlayerMoveOrder || bot.IsFollowingScriptedPath() ||
-                bot.IsEnteringVehicle() || bot.IsRepairing())
-            {
-                return;
-            }
-
-            var squad = bot.GetSquad();
-            if (squad != null && squad.pickingUpPassengers)
-            {
-                return;
-            }
-
-            bot.CancelPath(false);
-
-            if (Diagnostic.Value && _loggedDown < 20)
-            {
-                _loggedDown++;
-                MissionGunnerPlugin.Log.LogInfo(
-                    "suppression: actor " + ActorKey(bot) + " went to ground under fire");
-            }
-        }
-
-        private static int _loggedDown;
-
-        private static BotState GetBot(int key)
-        {
-            BotState state;
-            if (!Bots.TryGetValue(key, out state))
-            {
-                state = new BotState();
-                Bots[key] = state;
-            }
-
-            return state;
-        }
-
-        /// <summary>
-        /// Called from the <c>Goto</c> prefix before a bot starts a new path. True holds the request
-        /// back: the destination is ground enemy rounds have been crossing, and the bot would rather
-        /// not walk into it yet.
-        /// </summary>
-        internal static bool HoldsAdvance(AiActorController bot, Vector3 destination,
-                                          bool isMovementOverride)
-        {
-            if (!On || isMovementOverride || bot == null || bot.actor == null)
-            {
-                return false;
-            }
-
-            float radius = BotRadius.Value;
-            float hold = BotHold.Value;
-            if (radius <= 0f || hold <= 0f)
-            {
-                return false;
-            }
-
-            var actor = bot.actor;
-            if (actor.dead || actor.IsSeated() || actor.fallenOver || actor.IsSwimming() ||
-                actor.IsOnLadder() || actor.parachuteDeployed)
-            {
-                return false;
-            }
-
-            // Cover, player orders and scripted moves are one-shot and must never be swallowed.
-            if (bot.IsMovingToCover() || bot.isCompletingPlayerMoveOrder ||
-                bot.IsFollowingScriptedPath())
-            {
-                return false;
-            }
-
-            // So are passenger pickups and repair trips: the squad asks for those once, and a hold
-            // would leave it standing where it is.
-            var squad = bot.GetSquad();
-            if (squad != null)
-            {
-                if (squad.pickingUpPassengers)
-                {
-                    return false;
-                }
-
-                if (squad.order != null && squad.order.type == Order.OrderType.Repair &&
-                    bot.targetRepairVehicle != null && !bot.IsRepairing())
-                {
-                    return false;
-                }
-            }
-
-            int key = actor.actorIndex >= 0 ? actor.actorIndex : bot.GetInstanceID();
-            var state = GetBot(key);
-            float now = Time.time;
-
-            // The AI asks for the same destination several times a frame, and every bot asks every
-            // frame, so the answer is kept for a moment instead of walking the rays each time.
-            if (!state.Tested || now - state.TestedAt > 0.25f ||
-                (destination - state.Destination).sqrMagnitude > 0.25f)
-            {
-                state.Destination = destination;
-                state.Suppressed = InBeatenZone(destination, actor.team, radius);
-                state.Tested = true;
-                state.TestedAt = now;
-            }
-
-            if (!state.Suppressed)
-            {
-                state.Since = 0f;
-                return false;
-            }
-
-            if (state.Since <= 0f)
-            {
-                state.Since = now;
-            }
-
-            if (now - state.Since >= hold)
-            {
-                // Reluctant, not stubborn: the fire did not lift, so the order stands.
-                return false;
-            }
-
-            if (Diagnostic.Value && _loggedHolds < 20)
-            {
-                _loggedHolds++;
-                MissionGunnerPlugin.Log.LogInfo(
-                    "suppression: actor " + key + " is holding off an advance into fire at " +
-                    Format(destination));
-            }
-
-            return true;
-        }
-
-        /// <summary>A bot that has just respawned must not inherit the last holder's timer.</summary>
-        internal static void OnSpawn(AiActorController bot)
-        {
-            if (bot == null || bot.actor == null)
-            {
-                return;
-            }
-
-            Bots.Remove(bot.actor.actorIndex);
-        }
-
-        private static bool InBeatenZone(Vector3 point, int team, float radius)
-        {
-            float now = Time.time;
-            float squared = radius * radius;
-
-            // Newest first: entries are written in time order, so the first stale one ends the walk.
-            for (int i = 1; i <= _traceCount; i++)
-            {
-                int index = (_traceNext - i + TraceCount) % TraceCount;
-                var trace = Traces[index];
-
-                if (now - trace.Time > RayMemory)
-                {
-                    return false;
-                }
-
-                if (trace.Team < 0 || trace.Team == team)
-                {
-                    continue;
-                }
-
-                Vector3 closest = SMath.LineSegmentVsPointClosest(trace.A, trace.B, point);
-                if ((closest - point).sqrMagnitude <= squared)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        private static void Record(Projectile projectile, Vector3 position, int team)
-        {
-            if (team < 0)
-            {
-                return;
-            }
-
-            int id = projectile.GetInstanceID();
-            float now = Time.time;
-
-            float last;
-            if (LastTrace.TryGetValue(id, out last) && now - last < RayInterval)
-            {
-                return;
-            }
-
-            LastTrace[id] = now;
-
-            Vector3 velocity = projectile.velocity;
-            float speed = velocity.magnitude;
-            if (speed < 1f)
-            {
-                return;
-            }
-
-            // Where this round is going over the next moment, so a spot the fire is sweeping is
-            // flagged as the rounds come, not after they have passed it.
-            Vector3 reach = velocity / speed * Mathf.Min(speed * 0.25f, RayReach);
-
-            Traces[_traceNext] = new Trace
-            {
-                A = position,
-                B = position + reach,
-                Time = now,
-                Team = team
-            };
-
-            _traceNext = (_traceNext + 1) % TraceCount;
-            if (_traceCount < TraceCount)
-            {
-                _traceCount++;
-            }
-        }
-
         // ------------------------------------------------------------------ the overlays
 
         /// <summary>Draws the burn-in, the vignette and the flash. Called from <see cref="HudRunner"/>'s OnGUI.</summary>
@@ -1116,7 +674,8 @@ namespace MissionGunner
         private static float Darkness()
         {
             float strength = VignetteStrength;
-            return Mathf.Clamp01(_suppression * strength + _concussion * (0.35f + 0.65f * strength));
+            float fire = Mathf.Clamp01(0.28f * _startle + 0.85f * _pressure);
+            return Mathf.Clamp01(fire * strength + _concussion * (0.35f + 0.65f * strength));
         }
 
         /// <summary>
@@ -1155,17 +714,6 @@ namespace MissionGunner
             _vignette.filterMode = FilterMode.Bilinear;
             _vignette.hideFlags = HideFlags.DontUnloadUnusedAsset;
             return _vignette;
-        }
-
-        private static int ActorKey(AiActorController bot)
-        {
-            return bot.actor != null ? bot.actor.actorIndex : -1;
-        }
-
-        private static string Format(Vector3 position)
-        {
-            return position.x.ToString("0") + "," + position.y.ToString("0") + "," +
-                   position.z.ToString("0");
         }
     }
 }

@@ -32,7 +32,7 @@ namespace MissionGunner
     ///
     ///   1. <b>Exempt</b> - a scripted path, a cover move, a player order, vehicle entry, a repair
     ///      trip or a smoke deployment is one-shot and has to run to its end.
-    ///   2. <b>Suppressed</b> - rounds are cracking past; the bot goes to ground.
+    ///   2. <b>Suppressed</b> - the bot goes to ground or waits at a lane under fire.
     ///   3. <b>Bounding</b> - this element of its squad is covering while the other bounds.
     ///   4. <b>Corner</b> - a bend in the route, checked before it is rounded.
     ///   5. <b>Spacing</b> - ease off behind a squadmate. This scales the speed, it does not stop.
@@ -101,8 +101,9 @@ namespace MissionGunner
                 return velocity;
             }
 
-            // 2. Rounds cracking past. Feature 11.
-            bool hold = Suppression.On && Suppression.BotSuppressed(bot);
+            // 2. Rounds cracking past or crossing the next stretch of the route. Feature 11.
+            bool hold = Suppression.On &&
+                        (Suppression.BotSuppressed(bot) || Suppression.HoldsCrossing(bot, velocity));
 
             // 3. This element is covering while the other bounds. Feature 13.
             if (!hold)
@@ -190,15 +191,14 @@ namespace MissionGunner
         /// </summary>
         internal static bool ForcesCrouch(AiActorController bot)
         {
-            return bot != null && bot.actor != null && !bot.actor.dead &&
-                   Suppression.On && Suppression.BotSuppressed(bot);
+            return Suppression.BotSuppressed(bot) && !Exempt(bot);
         }
 
         /// <summary>
         /// Everything that must be allowed to run its course. A hold on any of these strands the
         /// squad, the vehicle, or the player's order.
         /// </summary>
-        private static bool Exempt(AiActorController bot)
+        internal static bool Exempt(AiActorController bot)
         {
             var actor = bot.actor;
             if (actor.dead || actor.fallenOver || actor.IsSeated() || actor.IsSwimming() ||
@@ -223,7 +223,9 @@ namespace MissionGunner
             }
 
             var squad = bot.GetSquad();
-            return squad != null && squad.pickingUpPassengers;
+            return squad != null && (squad.pickingUpPassengers ||
+                (squad.order != null && squad.order.type == Order.OrderType.Repair &&
+                 bot.targetRepairVehicle != null));
         }
 
         private static void Note(AiActorController bot, bool hold)

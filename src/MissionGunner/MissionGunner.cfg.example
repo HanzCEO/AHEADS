@@ -420,8 +420,8 @@ Squad callsigns on map = true
 # Default value: true
 Enabled = true
 
-## An enemy round passing this close to you darkens the screen edges, more the closer it went. 0
-## turns the player's vignette off.
+## Distance within which an exposed enemy round can startle the player. 0 disables bullet
+## suppression effects for the player.
 # Setting type: Single
 # Default value: 5
 # Acceptable value range: From 0 to 20
@@ -436,15 +436,14 @@ Near-miss radius (metres) = 5
 # Acceptable value range: From 1 to 100
 Concussion radius (metres) = 20
 
-## A bot will not start an advance to a spot this close to where enemy rounds have been passing. 0
-## turns it off.
+## Maximum distance from recent enemy fire that bots consider for ducking or crossing a lane.
+## 0 disables both bot reactions.
 # Setting type: Single
 # Default value: 8
 # Acceptable value range: From 0 to 40
 Bot fire-zone radius (metres) = 8
 
-## How long a bot waits for the fire to lift before it goes anyway. 0 makes bots ignore fire
-## altogether.
+## Maximum time a bot waits to cross a lane under sustained fire. 0 disables crossing holds.
 # Setting type: Single
 # Default value: 2.5
 # Acceptable value range: From 0 to 15
@@ -455,9 +454,8 @@ Bot reluctance (seconds) = 2.5
 # Default value: false
 Log diagnostics = false
 
-## A bot with enemy rounds passing within the fire-zone radius stops where it is, gets low, and
-## stays down this long after the last round. This is what makes suppressive fire work on a bot that
-## is already walking. 0 turns it off.
+## How long a bot stays low after close or sustained fire. Lighter fire clears sooner.
+## 0 disables ducking under fire.
 # Setting type: Single
 # Default value: 1.6
 # Acceptable value range: From 0 to 10

@@ -15,9 +15,8 @@ namespace MissionGunner
     ///     the further from the centre you look. It is the signature of pressure and of a shock wave,
     ///     and it cannot be faked: a quad can only cover pixels, not move them relative to one
     ///     another.
-    ///   * A saturation shift. A blast drains the colour out of the world while the concussion
-    ///     clears; fire coming your way sharpens it instead, which is the small amount of adrenaline
-    ///     that makes the picture read as *now*.
+    ///   * A saturation shift. A blast drains colour during concussion. Repeated near misses
+    ///     build a milder drop in saturation while the player stays under fire.
     ///
     /// Both are effects in the game's own rendering stack rather than anything this mod draws. The
     /// game ships the Post Processing Stack v2, its volume renders <c>PostProcessingManager.ingameProfile</c>
@@ -53,21 +52,15 @@ namespace MissionGunner
             get { return Mutators.Range(Mutators.Feature.Suppression, AberrationId, DefaultAberration); }
         }
 
-        /// <summary>How far a blast drains the colour, 0 to 1 of the effect.</summary>
+        /// <summary>How far incoming fire and blasts drain the colour, 0 to 1 of the effect.</summary>
         internal static float SaturationStrength
         {
             get { return Mutators.Range(Mutators.Feature.Suppression, SaturationId, DefaultSaturation); }
         }
 
-        // A round cracking past your head is not a shell landing on you: near-miss suppression takes
-        // the aberration a little over half of the way that a blast does.
-        private const float NearMissShare = 0.62f;
-
-        // Saturation is in the stack's own units, where -100 is monochrome and 0 leaves the level's
-        // grading alone. A blast stops just short of grey so the picture never loses its shape; fire
-        // coming in lifts the colour slightly instead.
+        // Saturation is a shift from the level's grading, in the stack's own units.
         private const float MaxDesaturation = 88f;
-        private const float MaxSaturationBoost = 9f;
+        private const float FireDesaturation = 27f;
 
         // The volume's private profile field. PostProcessVolume.profile returns a *clone* of
         // sharedProfile when the game has not assigned one yet, and creating that clone would change
@@ -93,6 +86,16 @@ namespace MissionGunner
         /// </summary>
         private static void UpdatePostFx()
         {
+            float aberration = AberrationStrength *
+                Mathf.Clamp01(0.32f * _startle * _startle + 0.1f * _pressure + _concussion);
+            float desaturation = SaturationStrength *
+                (FireDesaturation * _pressure + MaxDesaturation * _concussion);
+            if (aberration <= 0.001f && desaturation <= 0.05f)
+            {
+                ReleasePostFx();
+                return;
+            }
+
             var manager = PostProcessingManager.instance;
             var volume = manager != null ? manager.globalVolume : null;
 
@@ -107,22 +110,24 @@ namespace MissionGunner
 
             Attach(profile);
 
-            // One curve for both effects: a blast takes it all the way, a near miss a little over
-            // half, and they add because both are happening at once.
-            float level = Mathf.Clamp01(_suppression * NearMissShare + _concussion);
-
-            if (_aberration != null)
+            if (_aberration != null && aberration > 0.001f)
             {
-                _aberration.intensity.Override(AberrationStrength * level);
+                _aberration.intensity.Override(_aberrationBase + (1f - _aberrationBase) * aberration);
+            }
+            else if (_aberration != null)
+            {
+                _aberration.intensity.value = _aberrationBase;
+                _aberration.intensity.overrideState = _aberrationBaseOverride;
             }
 
-            if (_grading != null)
+            if (_grading != null && desaturation > 0.05f)
             {
-                // The level's own saturation plus a shift. Down for a blast, up a touch for fire
-                // coming in, clamped at the range the stack understands.
-                float shift = SaturationStrength *
-                              (MaxSaturationBoost * _suppression - MaxDesaturation * _concussion);
-                _grading.saturation.Override(Mathf.Clamp(_saturationBase + shift, -100f, 100f));
+                _grading.saturation.Override(Mathf.Clamp(_saturationBase - desaturation, -100f, 100f));
+            }
+            else if (_grading != null)
+            {
+                _grading.saturation.value = _saturationBase;
+                _grading.saturation.overrideState = _saturationBaseOverride;
             }
         }
 

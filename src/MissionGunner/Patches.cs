@@ -157,12 +157,6 @@ namespace MissionGunner
             {
                 BotNav.ClampChaseRequest(__instance, ref request.destination);
 
-                if (Suppression.HoldsAdvance(__instance, request.destination, isMovementOverride))
-                {
-                    __result = false;
-                    return false;
-                }
-
                 if (BotNav.ShouldAllowPathRequest(__instance, request.destination, isMovementOverride))
                 {
                     BotNav.SetPendingDestination(__instance, request.destination);
@@ -379,6 +373,7 @@ namespace MissionGunner
             {
                 Lltb.OnActorSpawned(__instance);
                 NerveSystem.OnPlayerSpawned(__instance);
+                Suppression.OnPlayerSpawn(__instance);
             }
         }
 
@@ -569,27 +564,80 @@ namespace MissionGunner
             }
         }
 
-        // Projectile.Update: one frame of a round's flight, so the mod knows where the fire is going
-        // and whether a round passed close to the player. GrenadeProjectile overrides Update, so a
-        // grenade's slow arc is not counted as small-arms fire - it is felt as a blast instead.
+        // Projectile.Update: the callout context observes the round's movement each frame.
         [HarmonyPatch(typeof(Projectile), "Update")]
         private static class ProjectileUpdatePatch
         {
             private static void Prefix(Projectile __instance, out Vector3 __state)
             {
-                __state = (Suppression.On || Lltb.On) && __instance != null ? __instance.transform.position : Vector3.zero;
+                __state = Lltb.On && __instance != null ? __instance.transform.position : Vector3.zero;
             }
 
             private static void Postfix(Projectile __instance, Vector3 __state)
             {
-                if ((!Suppression.On && !Lltb.On) || __instance == null)
+                if (!Lltb.On || __instance == null)
                 {
                     return;
                 }
 
                 Vector3 at = __instance.transform.position;
                 CalloutContext.OnProjectileMoved(__instance, __state, at);
-                if (Suppression.On) { Suppression.OnProjectileMoved(__instance, __state, at); }
+            }
+        }
+
+        // Travel also runs for the last step of a round. Preserve the collision point before Hit
+        // can return the object to the pool, since a stopped round never moves its transform there.
+        [HarmonyPatch(typeof(Projectile), "Travel")]
+        private static class ProjectileTravelPatch
+        {
+            private struct Flight
+            {
+                internal Projectile Projectile;
+                internal Suppression.Shot Shot;
+                internal Vector3 From;
+                internal Vector3 Hit;
+                internal bool HasHit;
+            }
+
+            [ThreadStatic]
+            private static Flight _flight;
+
+            private static void Prefix(Projectile __instance, out Flight __state)
+            {
+                __state = _flight;
+                _flight = default(Flight);
+                var shot = Suppression.TrackShot(__instance);
+                if (shot != null)
+                {
+                    _flight.Projectile = __instance;
+                    _flight.Shot = shot;
+                    _flight.From = __instance.transform.position;
+                }
+            }
+
+            internal static void NoteHit(Projectile projectile, Vector3 point)
+            {
+                if (ReferenceEquals(_flight.Projectile, projectile))
+                {
+                    _flight.Hit = point;
+                    _flight.HasHit = true;
+                }
+            }
+
+            private static void Postfix(Projectile __instance, bool __result, Flight __state)
+            {
+                var flight = _flight;
+                _flight = __state;
+                if (flight.Shot != null && (__result || flight.HasHit))
+                {
+                    Vector3 to = __result ? __instance.transform.position : flight.Hit;
+                    Suppression.OnShotTravelled(flight.Shot, flight.From, to, !__result);
+                }
+            }
+
+            private static void Finalizer(Exception __exception, Flight __state)
+            {
+                if (__exception != null) { _flight = __state; }
             }
         }
 
@@ -619,6 +667,10 @@ namespace MissionGunner
                 if (__result && Penetration.Pierces(__instance, ray, distance, hitInfo))
                 {
                     __result = false;
+                }
+                if (__result)
+                {
+                    ProjectileTravelPatch.NoteHit(__instance, hitInfo.point);
                 }
             }
         }
@@ -653,6 +705,7 @@ namespace MissionGunner
             private static void Postfix(Projectile __instance)
             {
                 Penetration.OnStartTravelling(__instance);
+                Suppression.ForgetShot(__instance);
             }
         }
 
@@ -662,6 +715,7 @@ namespace MissionGunner
             private static void Postfix(Projectile __instance)
             {
                 Penetration.OnReturnedToPool(__instance);
+                Suppression.ForgetShot(__instance);
             }
         }
     }

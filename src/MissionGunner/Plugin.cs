@@ -464,8 +464,8 @@ namespace MissionGunner
             Suppression.NearMissRadius = Config.Bind(
                 "Suppression", "Near-miss radius (metres)", 5f,
                 new ConfigDescription(
-                    "An enemy round passing this close to you darkens the screen edges, more the " +
-                    "closer it went. 0 turns the player's vignette off.",
+                    "Distance within which an exposed enemy round can startle the player. " +
+                    "0 disables bullet suppression effects for the player.",
                     new AcceptableValueRange<float>(0f, 20f)));
 
             Suppression.ConcussionRadius = Config.Bind(
@@ -480,15 +480,15 @@ namespace MissionGunner
             Suppression.BotRadius = Config.Bind(
                 "Suppression", "Bot fire-zone radius (metres)", 8f,
                 new ConfigDescription(
-                    "A bot will not start an advance to a spot this close to where enemy rounds have " +
-                    "been passing. 0 turns it off.",
+                    "Maximum distance from recent enemy fire that bots consider for ducking " +
+                    "or crossing a lane. 0 disables both bot reactions.",
                     new AcceptableValueRange<float>(0f, 40f)));
 
             Suppression.BotHold = Config.Bind(
                 "Suppression", "Bot reluctance (seconds)", 2.5f,
                 new ConfigDescription(
-                    "How long a bot waits for the fire to lift before it goes anyway. 0 makes bots " +
-                    "ignore fire altogether.",
+                    "Maximum time a bot waits to cross a lane under sustained fire. " +
+                    "0 disables crossing holds.",
                     new AcceptableValueRange<float>(0f, 15f)));
 
             Suppression.Diagnostic = Config.Bind(
@@ -498,9 +498,8 @@ namespace MissionGunner
             Suppression.BotDownSeconds = Config.Bind(
                 "Suppression", "Bot time down (seconds)", 1.6f,
                 new ConfigDescription(
-                    "A bot with enemy rounds passing within the fire-zone radius stops where it is, " +
-                    "gets low, and stays down this long after the last round. This is what makes " +
-                    "suppressive fire work on a bot that is already walking. 0 turns it off.",
+                    "How long a bot stays low after close or sustained fire. Lighter fire " +
+                    "clears sooner. 0 disables ducking under fire.",
                     new AcceptableValueRange<float>(0f, 10f)));
 
             Visor.Enabled = Config.Bind(

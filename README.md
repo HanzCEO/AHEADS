@@ -1099,23 +1099,11 @@ flyby sound and is otherwise invisible, and a nearby blast only deafens you: eve
 five seconds, then eight seconds fading back, with nothing on screen at all. This feature makes both
 readable, for you and for the bots.
 
-**Near misses.** Every round in flight is tracked for the frame it is in, from where it was to where it
-is now. One that passes within `Near-miss radius` of you (5 m by default) darkens the edges of the
-screen, more the closer it went, and the dark bleeds away over about a second. A burst that keeps
-coming keeps it up, so a near miss you never saw still tells you which way to move. The dark is a
-vignette drawn by the mod, not the game's damage flash: it is screen-shaped, clear in the middle, and
-only ever at the edges, so you can still shoot through it.
-
-Both near misses and blasts also move the picture itself, through two effects in the game's own
-post-processing stack rather than anything laid over the top of it:
-
-- **Chromatic aberration.** The colour channels come apart towards the edges of the screen, so the
-  further from the centre you look the wider the fringing. A round cracking past your head takes it a
-  little over half of the way; a blast takes it all the way. It is the one part of being shot at that
-  cannot be faked with a quad, because it moves pixels rather than covering them.
-- **Saturation.** A blast drains the colour out of the world while the concussion clears, stopping
-  just short of grey so the picture never loses its shape. Fire coming your way lifts the colour
-  slightly instead, which is the small amount of adrenaline that makes the picture read as *now*.
+**Near misses.** An enemy round passing close to your head can cause a brief pulse of edge
+fringing and a vignette. The closer the pass, the sharper the pulse. Repeated rounds build a
+vignette and mild desaturation that clear after the fire lets up. Each round contributes once, and
+solid cover between you and the round blocks the reaction. The saturation and fringing run in
+the game's post-processing stack.
 
 **Concussion.** A blast concusses you, if it is close enough and big enough to:
 
@@ -1145,18 +1133,14 @@ post-processing stack rather than anything laid over the top of it:
 Hearing is left to the game: a blast still deafens through `FpsActorController.Deafen` and the game's
 own deafened mix, unchanged by this feature. `AHEADS: Ear Pro` (feature 9) still shortens that.
 
-**Reluctance.** Bots get the same information. Every round in flight leaves a short ray along the
-direction it is going - 30 m ahead of it, at most once every 0.2 s per round, kept for 2.5 s - so the
-mod knows which ground is being swept right now. A bot that is told to advance to a spot within
-`Bot fire-zone radius` (8 m) of one of those rays holds where it is, and only goes when the fire lifts
-or after `Bot reluctance` seconds (2.5), whichever comes first. It is a delay, not a refusal: a squad
-pinned by fire is held up, then pushes through. Cover moves, player move orders and scripted paths are
-never held, and a bot that is already in the beaten zone is left alone - the point is not to walk into
-it in the first place.
+**Fire lanes.** Bots remember where hostile projectiles actually travelled. A very close round
+or several nearby rounds can make an exposed bot stop and crouch. Bots also check the next few
+metres of their movement and wait at a lane under fire, even when their destination is farther
+away. They keep their path and resume when the lane clears or the crossing delay expires. A
+bot can take a route away from a hot lane, and cover moves, player move orders, and scripted
+paths take priority.
 
-Only enemy fire counts, for you and for the bots: a squad is not held up by its own tracers. Grenades
-are not treated as small-arms fire at all; `GrenadeProjectile` overrides `Update`, so its slow arc is
-never a ray, and it is felt as a blast instead.
+Friendly fire has no suppression effect. Explosive projectiles are handled by the blast effects.
 
 ### The picture itself
 
@@ -1196,7 +1180,7 @@ On the `AHEADS: Suppression` mutator's settings button, saved with the match set
 | --- | --- | --- |
 | `Near-miss vignette` | `0.55` | How dark the screen edges go at full suppression. 0 turns the vignette off. |
 | `Chromatic aberration` | `0.85` | How far the colour channels come apart at full suppression. 0 turns it off. |
-| `Saturation shift` | `0.85` | How far a blast drains the colour, and a near miss lifts it. 0 turns both off. |
+| `Saturation shift` | `0.85` | How much colour incoming fire and blasts drain. 0 turns both off. |
 | `Concussion strength` | `0.7` | How hard a blast right on top of you hits. 0 turns the concussion off. |
 | `Afterimage (s)` | `4` | How long the flash and the burnt-in afterimage take to clear. 0.5 to 8. |
 
@@ -1205,10 +1189,11 @@ Under `[Suppression]`:
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `Enabled` | `true` | Master switch. |
-| `Near-miss radius (metres)` | `5` | How close an enemy round must pass to darken the edges. |
+| `Near-miss radius (metres)` | `5` | Maximum distance for an exposed round to trigger player suppression. |
 | `Concussion radius (metres)` | `20` | Ceiling on a blast's reach. Each explosion's own size decides the rest. |
-| `Bot fire-zone radius (metres)` | `8` | How close a bot's destination must be to ground under fire. |
-| `Bot reluctance (seconds)` | `2.5` | How long a bot waits for the fire to lift. 0 makes bots ignore fire. |
+| `Bot fire-zone radius (metres)` | `8` | Maximum distance bots consider for ducking and crossing holds. 0 disables both. |
+| `Bot reluctance (seconds)` | `2.5` | Maximum delay at a crossing under fire. 0 disables crossing holds. |
+| `Bot time down (seconds)` | `1.6` | Time down under heavy fire. 0 disables ducking. |
 | `Log diagnostics` | `false` | Logs concussions and every advance a bot holds off. |
 
 ## Feature 12 - the Harp Visor
@@ -1738,7 +1723,8 @@ src\MissionGunner\
     EarPro.cs                       feature 9 - the hear-through filter on the audio listener
     Platoon.cs                      feature 10 - the platoon net and calls for support
     SquadMap.cs                     feature 10 - squad callsigns drawn on the game's map
-    Suppression.cs                  feature 11 - near misses, concussion, and bots that avoid fire
+    Suppression.cs                  feature 11 - near misses and concussion
+    Suppression.Fire.cs             feature 11 - projectile traces and bot fire-lane decisions
     Suppression.PostFx.cs           feature 11 - chromatic aberration and saturation, via the game's stack
     Visor.cs                        feature 12 - spotting, fire team markers, contact pings, scope drawing
     SightRules.cs                   one visibility question, asked the same way by visor and bots
@@ -1944,14 +1930,9 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 - `Squad.AddMember` is prefixed to enforce the fire-team size. `Squad` constructors call
   `AddMember`, but during the player's solo-squad construction `FpsActorController.playerSquad`
   still points at the previous squad, so the prefix correctly treats it as a different squad.
-- Suppression hangs off `Projectile.Update`, which is `virtual`: `GrenadeProjectile` overrides it, so
-  a grenade never reaches the base method and never leaves a bullet ray. That is deliberate - a
-  grenade's slow arc is a blast, not small-arms fire. Do not move the hook to `UpdatePosition` or
-  `Travel`, which the grenade does not override either but which the projectile calls more than once
-  per frame.
-- The `Projectile.Update` prefix passes the round's position to its postfix with a Harmony `__state`
-  parameter. Prefix and postfix on one method are always paired, so a single value is enough; do not
-  put it in a static field, because a nested or re-entrant `Update` would overwrite it.
+- Suppression records `Projectile.Travel` up to the resolved collision point, including the
+  final step before the projectile is returned to the pool. Explosive rounds use the blast hook.
+  `Projectile.Update` continues to feed the squad callout context separately.
 - `ActorManager.Explode(ExplosionInfo, bool)` is prefixed, not postfixed, on purpose. The blast's
   damage runs inside `Explode`, and the damage calls `FpsActorController.Deafen`, which ear pro
   shortens. Starting the visual concussion in the prefix means the still that gets burned in is the
@@ -1992,11 +1973,9 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   replaced the game's deafened mix, and it did not sound like a real blast injury. The game's own
   `Deafen` is left alone now, and this feature is visual only. Do not re-add an audio filter without
   the same objection being answered.
-- The bot side is a hold on the `Goto` prefix, not a change to the bot's velocity. Bots re-request
-  the same destination several times a frame, so the beaten-zone answer is cached per bot for 0.25 s;
-  walking all 1024 rays on every request would be the expensive part of the feature. The hold is also
-  keyed on the bot, not the destination, so a squad cannot be held forever by feeding it a new hot
-  destination each time.
+- `BotDirector` applies suppression to actual movement while retaining the nav path. Recent
+  travel segments are merged per projectile and kept in a bounded buffer. Bot exposure and crossing
+  checks run on short timers, with geometry queried only for nearby hostile traces.
 - The visor's line-of-sight check is its own `SightRules` ray pair, not `ActorManager.CanSeeRayTest`:
   the game's own test was the reason a target behind a wall could be marked, because its answer is
   cached and sampled with jittered endpoints. The visor raycasts both directions along the sight
