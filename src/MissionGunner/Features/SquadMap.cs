@@ -17,12 +17,12 @@ namespace MissionGunner
     /// its leader's position with its callsign in NATO short form: Alpha-One is "A1", Bravo-One
     /// is "B1", Charlie-Two is "C2". The letter is the squad's place in its platoon, the number
     /// is the platoon - the same callsigns the radio uses (feature 10), so the map, the platoon
-    /// net and the visor all call one squad one name. Your own squad is boxed rather than just
-    /// lettered, and the player's own squad keeps its name even when the player leads it.
+    /// net and the visor all call one squad one name. Your own squad has a bolder label with a
+    /// team-colour underline and keeps its name even when the player leads it.
     ///
     /// Each label is placed through the map's own rectangle - the game's map is a RawImage on the
     /// HUD canvas, and the picture it shows does not always fill the screen edge to edge - and
-    /// every callsign sits on a dark plate with a black outline, so one glance picks a squad out
+    /// every callsign sits on a dark plate with a team-colour accent, so one glance picks a squad out
     /// of any terrain. The squad's own order is marked too: where its leader is taking it is
     /// drawn as a gold diamond with the order in words under it (<see cref="SquadObjective"/>),
     /// which the compass also points at.
@@ -45,11 +45,9 @@ namespace MissionGunner
         /// <summary>How open the map has to be before the labels appear, 0 to 1.</summary>
         private const float OpenEnough = 0.9f;
 
-        /// <summary>Labels closer than this in screen pixels are spread apart, so two squads on one spot stay readable.</summary>
-        private const float LabelGap = 40f;
-
-        /// <summary>The order marker's colour: gold reads as "go here" against the team colours the rest of the map uses.</summary>
         private static readonly Color Gold = new Color(1f, 0.82f, 0.25f, 1f);
+        private static readonly Color Ink = new Color(0.04f, 0.08f, 0.11f, 0.94f);
+        private static readonly Color Paper = new Color(0.92f, 0.96f, 1f);
 
         private static GUIStyle _style;
         private static GUIStyle _ownStyle;
@@ -135,7 +133,8 @@ namespace MissionGunner
         /// <summary>Called from <see cref="HudRunner"/>'s OnGUI, after the visor and the compass.</summary>
         internal static void Draw()
         {
-            if (!On || PlayerView.Spectating() || MinimapUi.instance == null || MinimapCamera.instance == null)
+            if (Event.current.type != EventType.Repaint || !On || PlayerView.Spectating() ||
+                MinimapUi.instance == null || MinimapCamera.instance == null)
             {
                 return;
             }
@@ -159,14 +158,21 @@ namespace MissionGunner
                 !HudStyle.IsCurrent(_objectiveStyle))
             {
                 _styleScale = scale;
-                _style = HudStyle.Label(16f * scale, TextAnchor.UpperLeft);
-                _ownStyle = HudStyle.Label(16f * scale, TextAnchor.UpperLeft);
+                _style = HudStyle.Label(15f * scale, TextAnchor.MiddleCenter);
+                _ownStyle = HudStyle.Label(16f * scale, TextAnchor.MiddleCenter);
                 _ownStyle.fontStyle = FontStyle.Bold;
-                _objectiveStyle = HudStyle.Label(15f * scale, TextAnchor.UpperCenter);
+                _objectiveStyle = HudStyle.Label(15f * scale, TextAnchor.MiddleCenter);
                 _objectiveStyle.fontStyle = FontStyle.Bold;
+                _objectiveStyle.clipping = TextClipping.Clip;
             }
 
             Rect map = MapRect();
+            Rect bounds = Rect.MinMaxRect(Mathf.Max(0f, map.xMin), Mathf.Max(0f, map.yMin),
+                Mathf.Min(Screen.width, map.xMax), Mathf.Min(Screen.height, map.yMax));
+            if (bounds.width < 24f * scale || bounds.height < 24f * scale)
+            {
+                return;
+            }
 
             var squads = ActorManager.GetSquadsOnTeam(player.team);
             if (squads == null)
@@ -174,8 +180,8 @@ namespace MissionGunner
                 return;
             }
 
-            // First pass: where each squad's label goes. Second pass: draw, pushing apart labels
-            // that landed on the same patch of map.
+            Color team = HudStyle.TeamColor(player.team);
+            team.a = 1f;
             List<Label> labels = new List<Label>(squads.Count);
             for (int i = 0; i < squads.Count; i++)
             {
@@ -195,58 +201,25 @@ namespace MissionGunner
                     continue;
                 }
 
-                var label = new Label
+                var anchor = new Vector2(map.x + view.x * map.width, map.y + (1f - view.y) * map.height);
+                if (!bounds.Contains(anchor))
                 {
-                    Code = Callsigns.Short(squad),
-                    Position = new Vector2(view.x, 1f - view.y), // IMGUI y runs the other way
-                    Colour = HudStyle.TeamColor(player.team),
-                    Own = squad == fps.playerSquad
-                };
-                label.Colour.a = label.Own ? 1f : 0.92f;
-                labels.Add(label);
-            }
-
-            float outline = HudStyle.Outline(scale);
-            for (int i = 0; i < labels.Count; i++)
-            {
-                var label = labels[i];
-
-                float x = map.x + label.Position.x * map.width;
-                float y = map.y + label.Position.y * map.height;
-
-                // Two squads close together on the map stack their labels: push this one down
-                // the map until it is clear of the ones already placed.
-                for (int j = 0; j < i; j++)
-                {
-                    if (Mathf.Abs(labels[j].Screen.x - x) < LabelGap * scale &&
-                        Mathf.Abs(labels[j].Screen.y - y) < LabelGap * scale)
-                    {
-                        y = labels[j].Screen.y + LabelGap * scale;
-                    }
+                    continue;
                 }
 
-                label.Screen = new Vector2(x, y);
-
-                // Every callsign sits on a dark plate sized to its own text, so it reads on any
-                // terrain the map can show; the leader's own dot is the game's, at the plate's
-                // left edge. The player's own squad is boxed in the team colour as well.
-                var style = label.Own ? _ownStyle : _style;
-                Vector2 size = style.CalcSize(new GUIContent(label.Code));
-                Rect plate = new Rect(x - 3f * scale, y - 3f * scale, size.x + 6f * scale, size.y + 2f * scale);
-                HudStyle.Bar(plate, new Color(0f, 0f, 0f, label.Own ? 0.6f : 0.45f), 0f);
-
+                var label = new Label { Code = Callsigns.Short(squad), Anchor = anchor, Own = squad == fps.playerSquad };
                 if (label.Own)
                 {
-                    Frame(plate, label.Colour, 1.5f * scale);
+                    labels.Insert(0, label);
                 }
-
-                HudStyle.Text(new Rect(plate.x + 3f * scale, y - 2f * scale, size.x, size.y),
-                    label.Code, style, label.Colour, outline);
+                else
+                {
+                    labels.Add(label);
+                }
             }
 
-            // The order annotation: where the squad's leader is taking it, marked so the map can
-            // be read as "we go there" in one glance. Drawn last so it sits over the callsigns
-            // that crowd an objective, not under them.
+            Rect objectiveLabel = default(Rect);
+            Vector2 destination = Vector2.zero;
             Vector3 objective;
             string order;
             if (SquadObjective.TryGet(out objective, out order))
@@ -258,60 +231,155 @@ namespace MissionGunner
                     // blits: the marker keeps saying which way out of the frame to go.
                     float ox = map.x + Mathf.Clamp(view.x, 0.02f, 0.98f) * map.width;
                     float oy = map.y + (1f - Mathf.Clamp(view.y, 0.02f, 0.98f)) * map.height;
-                    DrawObjective(ox, oy, order, scale);
+                    float inset = 9f * scale;
+                    destination = new Vector2(Mathf.Clamp(ox, bounds.xMin + inset, bounds.xMax - inset),
+                        Mathf.Clamp(oy, bounds.yMin + inset, bounds.yMax - inset));
+                    float width = _objectiveStyle.CalcSize(new GUIContent(order)).x + 6f * scale;
+                    float height = 20f * scale;
+                    float gap = 11f * scale;
+                    float y = destination.y + gap;
+                    if (y + height > bounds.yMax)
+                    {
+                        y = destination.y - gap - height;
+                    }
+                    objectiveLabel = Fit(new Rect(destination.x - width / 2f, y, width, height), bounds);
                 }
             }
-        }
 
-        /// <summary>The order marker: a gold diamond on the spot, the order in words under it.</summary>
-        private static void DrawObjective(float x, float y, string order, float scale)
-        {
-            float radius = 11f * scale;
-            float row = Mathf.Max(1f, 1.5f * scale);
-            float outline = HudStyle.Outline(scale);
-
-            // A black diamond behind the gold one, so the marker reads on snow, sea and town alike.
-            Diamond(x, y, radius + 2f * scale, row, new Color(0f, 0f, 0f, 0.8f));
-            Diamond(x, y, radius, row, Gold);
-
-            HudStyle.Text(new Rect(x - 120f * scale, y + radius + 3f * scale, 240f * scale, 18f * scale),
-                order, _objectiveStyle, Gold, outline);
-        }
-
-        /// <summary>A filled diamond as stacked bars - the one way IMGUI's bars can draw one cheaply.</summary>
-        private static void Diamond(float x, float y, float radius, float row, Color colour)
-        {
-            for (float d = 0f; d < radius; d += row)
+            for (int i = 0; i < labels.Count; i++)
             {
-                float half = radius - d;
-                if (half <= 0f)
-                {
-                    break;
-                }
+                Label label = labels[i];
+                GUIStyle style = label.Own ? _ownStyle : _style;
+                float width = Mathf.Max(34f * scale, style.CalcSize(new GUIContent(label.Code)).x + 16f * scale);
+                label.Plate = PlaceLabel(labels, i, width, bounds, objectiveLabel, destination, scale);
+                DrawLeader(label, team, scale);
+            }
 
-                HudStyle.Bar(new Rect(x - half, y - d - row, half * 2f, row), colour, 0f);
-                if (d > 0f)
+            // Draw the player's squad on top if a crowded area runs out of space.
+            for (int i = labels.Count - 1; i >= 0; i--)
+            {
+                Label label = labels[i];
+                Rect plate = label.Plate;
+                HudStyle.Bar(plate, Ink, 1f);
+                float accent = (label.Own ? 3f : 2f) * scale;
+                HudStyle.Bar(new Rect(plate.x, plate.y, accent, plate.height), team, 0f);
+                if (label.Own)
                 {
-                    HudStyle.Bar(new Rect(x - half, y + d, half * 2f, row), colour, 0f);
+                    HudStyle.Bar(new Rect(plate.x + accent, plate.yMax - scale, plate.width - accent, scale), team, 0f);
                 }
+                HudStyle.Text(new Rect(plate.x + accent, plate.y, plate.width - accent, plate.height),
+                    label.Code, label.Own ? _ownStyle : _style, label.Own ? Color.white : Paper, 1f);
+            }
+
+            if (objectiveLabel.width > 0f)
+            {
+                DrawObjective(destination, objectiveLabel, order, scale);
             }
         }
 
-        /// <summary>A thin frame of four bars, for the player's own squad's label.</summary>
-        private static void Frame(Rect rect, Color colour, float thickness)
+        private static Rect Fit(Rect rect, Rect bounds)
         {
-            HudStyle.Bar(new Rect(rect.x - thickness, rect.y - thickness, rect.width + thickness * 2f, thickness), colour, 0f);
-            HudStyle.Bar(new Rect(rect.x - thickness, rect.yMax, rect.width + thickness * 2f, thickness), colour, 0f);
-            HudStyle.Bar(new Rect(rect.x - thickness, rect.y - thickness, thickness, rect.height + thickness * 2f), colour, 0f);
-            HudStyle.Bar(new Rect(rect.xMax, rect.y - thickness, thickness, rect.height + thickness * 2f), colour, 0f);
+            rect.width = Mathf.Min(rect.width, bounds.width);
+            rect.x = Mathf.Clamp(rect.x, bounds.xMin, bounds.xMax - rect.width);
+            rect.y = Mathf.Clamp(rect.y, bounds.yMin, bounds.yMax - rect.height);
+            return rect;
+        }
+
+        private static Rect PlaceLabel(List<Label> labels, int index, float width, Rect bounds,
+            Rect objectiveLabel, Vector2 destination, float scale)
+        {
+            Vector2 anchor = labels[index].Anchor;
+            float height = 22f * scale;
+            float gap = 7f * scale;
+            var preferred = new Rect(anchor.x + gap, anchor.y - height / 2f, width, height);
+            var marker = new Rect(destination.x - 10f * scale, destination.y - 10f * scale, 20f * scale, 20f * scale);
+            for (int row = 0; row <= 8; row++)
+            {
+                // Alternate below and above the anchor, checking both sides at each height.
+                int offset = (row + 1) / 2 * (row % 2 == 0 ? -1 : 1);
+                float y = preferred.y + offset * (height + 4f * scale);
+                for (int side = 0; side < 2; side++)
+                {
+                    float x = side == 0 ? preferred.x : anchor.x - gap - width;
+                    Rect plate = Fit(new Rect(x, y, width, height), bounds);
+                    Rect clearance = Rect.MinMaxRect(plate.xMin - scale, plate.yMin - scale,
+                        plate.xMax + scale, plate.yMax + scale);
+                    if (clearance.Contains(anchor) ||
+                        (objectiveLabel.width > 0f && (clearance.Overlaps(objectiveLabel) || clearance.Overlaps(marker))))
+                    {
+                        continue;
+                    }
+
+                    int j = 0;
+                    while (j < index && !clearance.Overlaps(labels[j].Plate))
+                    {
+                        j++;
+                    }
+                    if (j == index)
+                    {
+                        return plate;
+                    }
+                }
+            }
+            return Fit(preferred, bounds);
+        }
+
+        private static void DrawLeader(Label label, Color team, float scale)
+        {
+            Vector2 anchor = label.Anchor;
+            Rect plate = label.Plate;
+            float x = Mathf.Clamp(anchor.x, plate.xMin, plate.xMax);
+            float y = Mathf.Clamp(anchor.y, plate.yMin, plate.yMax);
+            float stroke = Mathf.Max(1f, scale);
+            if (x != anchor.x)
+            {
+                HudStyle.Bar(new Rect(Mathf.Min(anchor.x, x), anchor.y - stroke / 2f, Mathf.Abs(anchor.x - x), stroke),
+                    team, 1f);
+            }
+            if (y != anchor.y)
+            {
+                HudStyle.Bar(new Rect(x - stroke / 2f, Mathf.Min(anchor.y, y), stroke, Mathf.Abs(anchor.y - y)),
+                    team, 1f);
+            }
+        }
+
+        private static void DrawObjective(Vector2 destination, Rect label, string order, float scale)
+        {
+            // Rotate a square around its centre to keep the diamond even at every HUD scale.
+            Matrix4x4 matrix = GUI.matrix;
+            try
+            {
+                GUIUtility.RotateAroundPivot(45f, destination);
+                float side = 10f * scale;
+                float stroke = Mathf.Max(1f, 1.5f * scale);
+                float x = destination.x - side / 2f;
+                float y = destination.y - side / 2f;
+                // Draw the entire rim's outline first so it cannot cut into the gold corners.
+                DrawObjectiveRim(x, y, side, stroke, new Color(0f, 0f, 0f, 0.75f), 1f);
+                DrawObjectiveRim(x, y, side, stroke, Gold, 0f);
+            }
+            finally
+            {
+                GUI.matrix = matrix;
+            }
+
+            HudStyle.Text(label, order, _objectiveStyle, Gold, HudStyle.Outline(scale));
+        }
+
+        private static void DrawObjectiveRim(float x, float y, float side, float stroke, Color color, float outline)
+        {
+            float middle = side - 2f * stroke;
+            HudStyle.Bar(new Rect(x, y, side, stroke), color, outline);
+            HudStyle.Bar(new Rect(x, y + side - stroke, side, stroke), color, outline);
+            HudStyle.Bar(new Rect(x, y + stroke, stroke, middle), color, outline);
+            HudStyle.Bar(new Rect(x + side - stroke, y + stroke, stroke, middle), color, outline);
         }
 
         private sealed class Label
         {
             internal string Code;
-            internal Vector2 Position;
-            internal Vector2 Screen;
-            internal Color Colour;
+            internal Vector2 Anchor;
+            internal Rect Plate;
             internal bool Own;
         }
     }

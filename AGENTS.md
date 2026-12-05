@@ -1,5 +1,10 @@
 # Agent notes
 
+## Commit before building
+
+After completing requested repository changes, commit the changes for the task,
+then run `build.ps1` to build the mod.
+
 ## Do not launch Ravenfield on your own
 
 Never start the game (`ravenfield.exe`, `steam://rungameid/636480`, `Start-Process`, Steam, or
