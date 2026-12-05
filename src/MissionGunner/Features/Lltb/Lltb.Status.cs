@@ -44,6 +44,7 @@ namespace MissionGunner
 
         private static readonly List<StatusLine> Status = new List<StatusLine>();
         private static readonly Dictionary<int, string> SquadNames = new Dictionary<int, string>();
+        private static readonly Dictionary<int, Actor> TrackedMembers = new Dictionary<int, Actor>();
         private static readonly HashSet<int> AliveNow = new HashSet<int>();
         private static readonly Dictionary<int, float> LastDry = new Dictionary<int, float>();
         private static readonly Dictionary<int, bool> WasReloading = new Dictionary<int, bool>();
@@ -131,6 +132,7 @@ namespace MissionGunner
                 {
                     AliveNow.Add(index);
                     SquadNames[index] = DisplayName(ai.actor);
+                    TrackedMembers[index] = ai.actor;
                 }
 
                 if (!alive)
@@ -205,10 +207,34 @@ namespace MissionGunner
             else if (_wasInContact && now - _quietSince >= AllPresentQuiet)
             {
                 _wasInContact = false;
-                Enqueue(reporter, AllPresentLine.Pick(), false);
+                Enqueue(reporter, SquadHeadcount(squad), false);
             }
 
             DeliverStatus(now);
+        }
+
+        private static string SquadHeadcount(Squad squad)
+        {
+            int killed = 0;
+            int missing = 0;
+            int wounded = 0;
+            foreach (var pair in TrackedMembers)
+            {
+                var actor = pair.Value;
+                if (actor == null) { missing++; }
+                else if (actor.dead) { killed++; }
+                else if (!AliveNow.Contains(pair.Key)) { missing++; }
+            }
+            if (squad != null && squad.members != null)
+            {
+                foreach (var member in squad.members)
+                {
+                    var actor = member != null ? member.actor : null;
+                    if (actor != null && !actor.dead && actor.health < actor.maxHealth) { wounded++; }
+                }
+            }
+            if (killed == 0 && missing == 0 && wounded == 0) { return AllPresentLine.Pick(); }
+            return "Squad status: " + killed + " KIA, " + missing + " missing, " + wounded + " wounded.";
         }
 
         private static void Enqueue(AiActorController speaker, string text, bool stressed)
@@ -317,6 +343,7 @@ namespace MissionGunner
         {
             Status.Clear();
             SquadNames.Clear();
+            TrackedMembers.Clear();
             AliveNow.Clear();
             LastDry.Clear();
             WasReloading.Clear();

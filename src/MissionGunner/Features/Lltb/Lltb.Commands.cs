@@ -417,7 +417,8 @@ namespace MissionGunner
             {
                 // The AI leader gives the same order to its own base of fire. It only ever starts a
                 // drill when the player has not, so the two never fight over the same squadmates.
-                TickLeaderCoverOrders();
+                TickLeaderBreakContact();
+                if (_drill == Drill.None) { TickLeaderCoverOrders(); }
                 return;
             }
 
@@ -1021,7 +1022,25 @@ namespace MissionGunner
         /// a covering element with no leader has nobody to call the next bound. Two bounds each is
         /// one drill; the team ends rallied on the player.
         /// </summary>
-        private static void BreakContact()
+        private static void TickLeaderBreakContact()
+        {
+            if (!CommandsEnabled.Value || Time.time - _lastLeaderCover < LeaderCoverCooldown) { return; }
+            var squad = PlayerSquad();
+            var player = LocalPlayer.actor;
+            var leader = squad != null ? squad.Leader() as AiActorController : null;
+            if (player == null || player.dead || leader == null || leader.actor == null || leader.actor.dead ||
+                squad.HasSquadVehicle() || !squad.IsTakingFire() || !CalloutContext.HasGroundCombatContact(squad))
+            {
+                return;
+            }
+            bool badlyHurt = leader.actor.health <= leader.actor.maxHealth * 0.5f ||
+                player.health <= player.maxHealth * 0.5f;
+            if (!badlyHurt) { return; }
+            _lastLeaderCover = Time.time;
+            BreakContact(true);
+        }
+
+        private static void BreakContact(bool leaderOrdered = false)
         {
             if (_drill == Drill.Break)
             {
@@ -1146,8 +1165,12 @@ namespace MissionGunner
                 HoldAtCover(First[i], _breakThreat - First[i].actor.Position(), _drillUntil);
             }
 
-            PlayerChat(BreakContactCall.Pick());
-            SayLeader("break", BreakContactAck.Pick());
+            if (leaderOrdered) { SayLeader("break", BreakContactCall.Pick()); }
+            else
+            {
+                PlayerChat(BreakContactCall.Pick());
+                SayLeader("break", BreakContactAck.Pick());
+            }
 
             if (CommandDiagnostic.Value)
             {
@@ -1575,7 +1598,7 @@ namespace MissionGunner
                 int missing = Mathf.Max(0, strength - now);
 
                 message = missing > 0 ? BreakShort.Format(missing)
-                    : strength > 0 ? BreakAllPresent.Pick()
+                    : strength > 0 ? "Contact broken. " + SquadHeadcount(_drillSquad)
                     : BreakDone.Pick();
             }
             else if (line == DrillLine.Regroup)

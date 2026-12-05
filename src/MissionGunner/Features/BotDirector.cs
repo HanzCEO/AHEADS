@@ -116,6 +116,10 @@ namespace MissionGunner
             {
                 hold = Milsim.On && Milsim.HoldsForCorner(bot);
             }
+            if (!hold)
+            {
+                hold = Lltb.WaitForFormation(bot);
+            }
 
             // Recorded, not merely returned: a held bot still has a path, and the game drives the
             // walk animation from IsMoving() alone. See <see cref="Holding"/>.

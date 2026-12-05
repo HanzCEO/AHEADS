@@ -7,6 +7,49 @@ namespace MissionGunner
 {
     internal static partial class Lltb
     {
+        private static Squad _waitingFormationSquad;
+        private static float _formationWaitStarted;
+        private static float _formationWaitCooldown;
+
+        internal static bool WaitForFormation(AiActorController leader)
+        {
+            var squad = leader != null ? leader.squad : null;
+            var player = LocalPlayer.actor;
+            if (!On || squad == null || !IsAiLedPlayerSquad(squad) || squad.Leader() != leader ||
+                player == null || player.dead || player.IsSeated() || squad.HasSquadVehicle() ||
+                squad.IsTakingFire() || CalloutContext.HasRelevantContact(squad) || _drill != Drill.None ||
+                _rallyRoutine != null)
+            {
+                _waitingFormationSquad = null;
+                return false;
+            }
+
+            bool straggler = (leader.actor.Position() - player.Position()).sqrMagnitude > 20f * 20f;
+            foreach (var member in squad.aiMembers)
+            {
+                if (member != null && member != leader && member.actor != null && !member.actor.dead &&
+                    !member.actor.IsSeated() &&
+                    (leader.actor.Position() - member.actor.Position()).sqrMagnitude > 20f * 20f)
+                {
+                    straggler = true;
+                }
+            }
+            if (!straggler)
+            {
+                _waitingFormationSquad = null;
+                return false;
+            }
+            if (Time.time < _formationWaitCooldown) { return false; }
+            if (_waitingFormationSquad != squad)
+            {
+                _waitingFormationSquad = squad;
+                _formationWaitStarted = Time.time;
+            }
+            if (Time.time - _formationWaitStarted < 8f) { return true; }
+            _waitingFormationSquad = null;
+            _formationWaitCooldown = Time.time + 15f;
+            return false;
+        }
         /// <summary>
         /// Called from the <c>Squad.AddMember</c> prefix. The player's squad may never grow past the
         /// configured fire-team size, including the player.
@@ -190,7 +233,13 @@ namespace MissionGunner
             if (changed)
             {
                 ApplyLeadership(squad, player, playerRole);
-                squad.SetRandomFormation();
+                // Two scouts forward of the leader, with the remaining member covering the rear.
+                squad.SetCustomFormation(new[]
+                {
+                    new Vector2(-1f, 1f),
+                    new Vector2(1f, 1f),
+                    new Vector2(0f, -1f)
+                });
 
                 if (GameModeBase.activeGameMode != null)
                 {
