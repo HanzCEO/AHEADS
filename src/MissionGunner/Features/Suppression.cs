@@ -46,12 +46,12 @@ namespace MissionGunner
             get { return Mutators.Range(Mutators.Feature.Suppression, ConcussionSecondsId, DefaultConcussionSeconds); }
         }
 
-        internal static ConfigEntry<float> NearMissRadius;
-        internal static ConfigEntry<float> ConcussionRadius;
-        internal static ConfigEntry<float> BotRadius;
-        internal static ConfigEntry<float> BotHold;
-        internal static ConfigEntry<float> BotDownSeconds;
-        internal static ConfigEntry<bool> Diagnostic;
+        internal static Mutators.Setting<float> NearMissRadius;
+        internal static Mutators.Setting<float> ConcussionRadius;
+        internal static Mutators.Setting<float> BotRadius;
+        internal static Mutators.Setting<float> BotHold;
+        internal static Mutators.Setting<float> BotDownSeconds;
+        internal static Mutators.Setting<bool> Diagnostic;
 
         private const float StartleSeconds = 0.23f;
         private const float PressureSeconds = 1.2f;

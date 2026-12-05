@@ -47,10 +47,10 @@ namespace MissionGunner
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.Concealment); }
         }
 
-        internal static ConfigEntry<bool> RequiresCoverage;
-        internal static ConfigEntry<VehicleCover> VehicleMode;
-        internal static ConfigEntry<float> MemorySeconds;
-        internal static ConfigEntry<bool> Diagnostic;
+        internal static Mutators.Setting<bool> RequiresCoverage;
+        internal static Mutators.Setting<VehicleCover> VehicleMode;
+        internal static Mutators.Setting<float> MemorySeconds;
+        internal static Mutators.Setting<bool> Diagnostic;
 
         /// <summary>Which kinds of vehicle seat count as cover.</summary>
         internal enum VehicleCover

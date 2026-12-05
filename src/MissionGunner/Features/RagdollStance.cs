@@ -37,8 +37,8 @@ namespace MissionGunner
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.RagdollStance); }
         }
 
-        internal static ConfigEntry<float> HoldSeconds;
-        internal static ConfigEntry<bool> Diagnostic;
+        internal static Mutators.Setting<float> HoldSeconds;
+        internal static Mutators.Setting<bool> Diagnostic;
 
         /// <summary>A stance a bot must stay in until a moment in time.</summary>
         private sealed class Hold

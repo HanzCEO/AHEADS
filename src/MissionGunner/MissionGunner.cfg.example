@@ -1,3 +1,7 @@
+## Tune gameplay from the AHEADS mutator settings in Instant Action.
+## Saved match settings take precedence over the gameplay defaults below.
+## Feature master switches, the mod cache and the load profiler are read from this file.
+
 [Vegetation]
 
 ## Master switch. Trees and ground cover keep their full-detail meshes close to the

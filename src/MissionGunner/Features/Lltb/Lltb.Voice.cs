@@ -34,9 +34,9 @@ namespace MissionGunner
     internal static partial class Lltb
     {
         internal static ConfigEntry<bool> VoiceEnabled;
-        internal static ConfigEntry<float> VoiceVolume;
-        internal static ConfigEntry<bool> VoiceStressed;
-        internal static ConfigEntry<int> VoiceOverlap;
+        internal static Mutators.Setting<float> VoiceVolume;
+        internal static Mutators.Setting<bool> VoiceStressed;
+        internal static Mutators.Setting<int> VoiceOverlap;
 
         // How far a spoken line carries, on the Squad Voices settings: full volume within NearMetres
         // and silent at this distance. It is the sound of a man shouting, not a radio.

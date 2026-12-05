@@ -34,8 +34,8 @@ namespace MissionGunner
     /// </summary>
     internal static class GrassCover
     {
-        internal static ConfigEntry<bool> Enabled;
-        internal static ConfigEntry<float> SeenWithinMetres;
+        internal static Mutators.Setting<bool> Enabled;
+        internal static Mutators.Setting<float> SeenWithinMetres;
 
         internal static bool On
         {

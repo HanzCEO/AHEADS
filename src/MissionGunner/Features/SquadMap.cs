@@ -35,7 +35,7 @@ namespace MissionGunner
     /// </summary>
     internal static class SquadMap
     {
-        internal static ConfigEntry<bool> Enabled;
+        internal static Mutators.Setting<bool> Enabled;
 
         /// <summary>Enabled, and the "Platoon Coordination" box on The Brotherhood mutator is ticked.</summary>
         internal static bool On

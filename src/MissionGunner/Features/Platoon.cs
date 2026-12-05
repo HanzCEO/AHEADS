@@ -47,10 +47,10 @@ namespace MissionGunner
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.Platoon); }
         }
 
-        internal static ConfigEntry<float> Range;
-        internal static ConfigEntry<int> Squads;
-        internal static ConfigEntry<KeyboardShortcut> SupportKey;
-        internal static ConfigEntry<bool> Diagnostic;
+        internal static Mutators.Setting<float> Range;
+        internal static Mutators.Setting<int> Squads;
+        internal static Mutators.Setting<KeyboardShortcut> SupportKey;
+        internal static Mutators.Setting<bool> Diagnostic;
 
         private const float NetGap = 4f;
         private const float NetStale = 6f;

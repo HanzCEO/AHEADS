@@ -31,7 +31,7 @@ namespace MissionGunner
     /// </summary>
     internal static partial class Lltb
     {
-        internal static ConfigEntry<float> ThreatMemory;
+        internal static Mutators.Setting<float> ThreatMemory;
 
         private const float SameDirection = 30f;
         private const float SamePlace = 40f;

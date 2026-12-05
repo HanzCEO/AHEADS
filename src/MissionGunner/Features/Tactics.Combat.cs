@@ -36,9 +36,9 @@ namespace MissionGunner
     /// </summary>
     internal static partial class Tactics
     {
-        internal static ConfigEntry<bool> BetterCover;
-        internal static ConfigEntry<bool> SupportPositions;
-        internal static ConfigEntry<bool> SuppressFire;
+        internal static Mutators.Setting<bool> BetterCover;
+        internal static Mutators.Setting<bool> SupportPositions;
+        internal static Mutators.Setting<bool> SuppressFire;
 
         // Cover search. 25 m is a little past vanilla's MAX_COVER_DISTANCE so a bot under fire
         // will jog a few extra metres for a genuinely better position, but never leave its fight.

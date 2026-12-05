@@ -9,14 +9,12 @@ namespace MissionGunner
     internal static class Visor
     {
         internal static ConfigEntry<bool> Enabled;
-        internal static ConfigEntry<KeyboardShortcut> ToggleKey;
-        internal static ConfigEntry<float> SpottingRange;
-        internal static ConfigEntry<float> SquadRange;
-        internal static ConfigEntry<bool> Diagnostic;
+        internal static Mutators.Setting<KeyboardShortcut> ToggleKey;
+        internal static Mutators.Setting<float> SpottingRange;
+        internal static Mutators.Setting<float> SquadRange;
+        internal static Mutators.Setting<bool> Diagnostic;
         internal const string MarkerSizeId = "markerSize";
-        internal const string SpottingRangeId = "spottingRange";
         internal const float DefaultMarkerSize = 1f;
-        internal const float DefaultSpottingRange = 350f;
 
         internal static bool Available
         {
@@ -115,7 +113,7 @@ namespace MissionGunner
             }
 
             Vector3 eye = camera.transform.position;
-            float range = Mutators.Range(Mutators.Feature.HarpVisor, SpottingRangeId, DefaultSpottingRange);
+            float range = SpottingRange.Value;
             if (player.IsAiming()) { range = PerceptionMath.MagnifiedRange(range, 60f, camera.fieldOfView); }
             var squad = LocalPlayer.squad;
             var actors = ActorManager.instance.actors;

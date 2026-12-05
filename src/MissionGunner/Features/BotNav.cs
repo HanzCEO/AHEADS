@@ -39,13 +39,13 @@ namespace MissionGunner
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.BotNavigation); }
         }
 
-        internal static ConfigEntry<float> PathCooldown;
-        internal static ConfigEntry<float> RepathDeadzone;
-        internal static ConfigEntry<float> FailedPathBackoff;
-        internal static ConfigEntry<float> ChaseLeadLimit;
-        internal static ConfigEntry<float> StrafeCooldown;
-        internal static ConfigEntry<float> TurnRate;
-        internal static ConfigEntry<bool> Diagnostic;
+        internal static Mutators.Setting<float> PathCooldown;
+        internal static Mutators.Setting<float> RepathDeadzone;
+        internal static Mutators.Setting<float> FailedPathBackoff;
+        internal static Mutators.Setting<float> ChaseLeadLimit;
+        internal static Mutators.Setting<float> StrafeCooldown;
+        internal static Mutators.Setting<float> TurnRate;
+        internal static Mutators.Setting<bool> Diagnostic;
 
         private const float Never = -9999f;
 

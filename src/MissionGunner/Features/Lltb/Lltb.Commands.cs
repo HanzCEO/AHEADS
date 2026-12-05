@@ -39,11 +39,11 @@ namespace MissionGunner
     /// </summary>
     internal static partial class Lltb
     {
-        internal static ConfigEntry<bool> CommandsEnabled;
-        internal static ConfigEntry<KeyboardShortcut> CoverKey;
-        internal static ConfigEntry<KeyboardShortcut> BreakKey;
-        internal static ConfigEntry<float> CoverSeconds;
-        internal static ConfigEntry<bool> CommandDiagnostic;
+        internal static Mutators.Setting<bool> CommandsEnabled;
+        internal static Mutators.Setting<KeyboardShortcut> CoverKey;
+        internal static Mutators.Setting<KeyboardShortcut> BreakKey;
+        internal static Mutators.Setting<float> CoverSeconds;
+        internal static Mutators.Setting<bool> CommandDiagnostic;
 
         private enum Drill
         {

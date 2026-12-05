@@ -49,14 +49,14 @@ namespace MissionGunner
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.Tactics); }
         }
 
-        internal static ConfigEntry<bool> CoverWhenEngaged;
-        internal static ConfigEntry<bool> KeepSquadTogether;
-        internal static ConfigEntry<bool> WatchContact;
-        internal static ConfigEntry<bool> FlankSupport;
-        internal static ConfigEntry<float> FlankRange;
-        internal static ConfigEntry<bool> CommanderAwareness;
-        internal static ConfigEntry<bool> HoldOrders;
-        internal static ConfigEntry<bool> Diagnostic;
+        internal static Mutators.Setting<bool> CoverWhenEngaged;
+        internal static Mutators.Setting<bool> KeepSquadTogether;
+        internal static Mutators.Setting<bool> WatchContact;
+        internal static Mutators.Setting<bool> FlankSupport;
+        internal static Mutators.Setting<float> FlankRange;
+        internal static Mutators.Setting<bool> CommanderAwareness;
+        internal static Mutators.Setting<bool> HoldOrders;
+        internal static Mutators.Setting<bool> Diagnostic;
 
         // Squad knowledge.
         private const float ContactFresh = 8f;          // a contact this old still pins the squad

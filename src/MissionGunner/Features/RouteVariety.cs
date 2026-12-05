@@ -36,10 +36,10 @@ namespace MissionGunner
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.RouteVariety); }
         }
 
-        internal static ConfigEntry<float> BowDistance;
-        internal static ConfigEntry<float> SideBias;
-        internal static ConfigEntry<float> WaypointSpacing;
-        internal static ConfigEntry<bool> Diagnostic;
+        internal static Mutators.Setting<float> BowDistance;
+        internal static Mutators.Setting<float> SideBias;
+        internal static Mutators.Setting<float> WaypointSpacing;
+        internal static Mutators.Setting<bool> Diagnostic;
 
         /// <summary>Below this path length a bend is pointless and only risks clipping cover.</summary>
         private const float MinimumLength = 10f;

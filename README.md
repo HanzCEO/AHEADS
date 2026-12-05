@@ -36,7 +36,7 @@ There are ten mutators. Features that are one way of playing share one of them:
 | `AHEADS: Bot Mechanics` | 2 - concealment, 3 - bot navigation and milsim movement, 4 - bot route variety, 5 - ragdoll stance |
 | `AHEADS: Ear Pro` | 9 - electronic hearing protection |
 | `AHEADS: Suppression` | 11 - near misses, concussion, bots that will not walk into fire |
-| `AHEADS: The Brotherhood` | 7 - fire team, squad radio and squad voices, 8 - squad and team tactics, 10 - the platoon net |
+| `AHEADS: The Brotherhood` | 7 - fire team, fire team orders, squad radio and squad voices, 8 - squad and team tactics, 10 - the platoon net |
 | `AHEADS: Nerve System` | 14 - what the player feels; it starts with dying |
 | `AHEADS: FX` | 15 - explosions |
 | `AHEADS: Inventory System` | 16 - dropping, picking up, and what the dead leave behind |
@@ -48,25 +48,17 @@ Mechanics` and all four bot features run, and switch `Bot Route Variety` off the
 three keep running. That is the difference from unticking a mutator - the feature's settings
 survive, so a later match with it on again has your sliders and dropdowns back.
 
-Ear Pro's group holds all of its settings (feature 9), and Suppression's holds its feel settings
-(feature 11). Full Vegetation Render holds every draw distance (feature 1) - grass, the full-detail
-radius, the vegetation and tree cut-offs, the two terrain-tree LOD knobs - and its diagnostics
-switch. The Harp Visor's group holds its marker size and spotting range (feature 12), Bot
-Navigation's holds the movement doctrine's bound length, corner check and spacing (feature 13), and
-Long Live The Brotherhood's holds the fire team size. Squad Voices' sets how far a spoken voice
-carries and which ear the platoon net plays in (see Squad voices), and where the voice server runs:
-every GPU this machine has, as GPU A, GPU B, GPU C... with its name, in the order Windows lists them,
-then the CPU. It starts on the GPU with the most dedicated memory, and the list is made afresh each
-time the game starts. Nerve System stands on
-its own because it is not about the bots (feature 14): it holds the blackout length and whether the
-black holds until you respawn. FX stands on its own for the same reason (feature 15): it holds the
-size of an explosion, how long its smoke hangs, how hard it shakes the camera and whether a close one
-whites out the screen. The Inventory System stands on its own because it is about the player's kit
-(feature 16): it holds the one key and how long dropped kit stays. Shoot Through Walls stands on its
-own because it is about the world rather than about either side (feature 17): it holds how hard rounds
-hit cover, how many surfaces one round may cross, and how much of it is left after each. A feature's
-`Enabled` (or `Full vegetation render`) entry in the config is still a master switch: off, its box on
-the mutator does nothing.
+Use each mutator's settings button in Instant Action to change its gameplay settings and save
+them with your match setup. Vision Pro includes compass width, visor ranges and the visor toggle
+key. Bot Mechanics includes navigation, route variation, concealment, ragdoll stance and milsim
+movement controls. Suppression includes the player effects and the bots' reactions. The Brotherhood
+includes fire team size, order keys and wheel layout, radio timings, voice volume, tactics and
+platoon controls. Use a Unity key name such as `B` or `F6` in a shortcut field, or enter `None`
+to disable it.
+
+Where a feature table below lists a BepInEx config section, its gameplay values seed the corresponding
+mutator controls. Saved match values take precedence. Config master switches still gate their
+features, and the mod cache and load profiler use the config during startup.
 
 The game only knows mutators from content mods, so the plugin adds these to its list
 (`Mutators.cs`) whenever the game finishes loading content. The game renders a mutator's
@@ -618,7 +610,8 @@ nothing.
 
 Press `B` to open the squad command wheel, move the mouse over an order and click. Press `B`
 again or Escape to cancel. The wheel offers cover, support position, break contact and consolidate.
-Aim at the support position before opening the wheel. In `[Fire team orders]`, change
+Aim at the support position before opening the wheel. In **Fire Team Orders** on the
+**AHEADS: The Brotherhood** mutator, change
 `Command menu key` to rebind it and `Command menu layout` to arrange the four actions clockwise
 from the top. Use the names `Cover`, `Support`, `Break` and `Regroup`, separated by commas.
 The existing direct keys remain available.
@@ -2149,11 +2142,10 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   makes it walk away from a fight at 3 m/s.
 - The player's own fire team is deliberately not bounded. The player sets the pace, and half of the
   squad stopping while the player walks reads as broken rather than as doctrine.
-- The vegetation draw distances live on the `AHEADS: Full Vegetation Render` mutator, not in the
-  config file, so they follow a match setup. A value has exactly one home: do not add a config key
-  back "for convenience" - the panel would then disagree with it, and the panel is what the player
-  last touched. The same rule is why `EarPro`, `Visor`, `Suppression`, `Milsim` and `Lltb` keep their
-  feel settings on the mutator and only an `Enabled` master switch in the config.
+- The vegetation draw distances and other native mutator fields follow the match setup. Previously
+  config-only gameplay settings use their existing BepInEx values as initial defaults. Runtime
+  queries read the saved panel value when present. Keep existing mutator names and field IDs so
+  older match setups retain their settings.
 - Those values are read through `Mutators.Range` / `Mutators.Bool` with the old config defaults as
   fallbacks, so a feature still behaves before the mutators exist (early start-up, no content loaded
   yet). `Mutators.Range` returns the fallback on a missing or malformed field; never dereference a

@@ -32,23 +32,21 @@ namespace MissionGunner
     /// </summary>
     internal static class Milsim
     {
-        internal static ConfigEntry<bool> Enabled;
+        internal static Mutators.Setting<bool> Enabled;
 
         /// <summary>
         /// Enabled, and the "Bot Navigation" box on the "AHEADS: Bot Mechanics" mutator is ticked.
         ///
-        /// The doctrine has no switch of its own: it and the navigation smoothing are one
-        /// subsystem - <see cref="BotDirector"/> resolves both in a single decision - so they share
-        /// one box rather than making the player tick two for one behaviour.
+        /// The movement doctrine can be turned off separately within Bot Navigation.
         /// </summary>
         internal static bool On
         {
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.BotNavigation); }
         }
 
-        internal static ConfigEntry<bool> Bound;
-        internal static ConfigEntry<float> NoSprintRange;
-        internal static ConfigEntry<bool> Diagnostic;
+        internal static Mutators.Setting<bool> Bound;
+        internal static Mutators.Setting<float> NoSprintRange;
+        internal static Mutators.Setting<bool> Diagnostic;
 
         // Settings on the mutator itself.
         internal const string BoundSecondsId = "boundSeconds";

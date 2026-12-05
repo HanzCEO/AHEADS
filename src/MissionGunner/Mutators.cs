@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using HarmonyLib;
@@ -57,15 +58,14 @@ namespace MissionGunner
     /// dropdown because the game's mutator panels have no key field. Shoot Through Walls carries four:
     /// how hard rounds hit cover, how many surfaces one round may cross, how much damage is left
     /// after each, and whether every crossing is logged.
-    /// The Harp Visor carries two (<see cref="Visor"/>): marker size and spotting range. Bot
-    /// Navigation carries three (<see cref="Milsim"/>): bound length, corner check and squad spacing.
-    /// Squad Voices carries three: which ear the squad net and the platoon net each play in
-    /// (<see cref="CommsEar"/>), and where the voice server runs. The device dropdown lists every GPU
+    /// The feature groups also hold the controls seeded from the BepInEx config. Squad Voices
+    /// includes the squad and platoon radio channels (<see cref="CommsEar"/>) and the voice server
+    /// device. The device dropdown lists every GPU
     /// this machine has, as GPU A, GPU B, GPU C... in the order Windows (DXGI) lists them, each with
     /// its name, then the CPU. The list is made afresh at each game start, so a GPU added or removed
     /// shows up the next time.
     /// </summary>
-    internal static class Mutators
+    internal static partial class Mutators
     {
         /// <summary>The features. Most of them share a mutator; see <see cref="Toggles"/>.</summary>
         internal enum Feature
@@ -548,10 +548,7 @@ namespace MissionGunner
             // settings directly under the box.
             for (int p = 0; p < _entries.Length; p++)
             {
-                var labels = new List<MutatorConfigurationLabel>();
-                var bools = new List<BoolConfigurationField>();
-                var ranges = new List<RangeConfigurationField>();
-                var dropdowns = new List<DropdownConfigurationField>();
+                var fields = new List<SortableConfigurationField>();
 
                 int order = 0;
                 for (int t = 0; t < Toggles.Length; t++)
@@ -563,19 +560,20 @@ namespace MissionGunner
 
                     if (Toggles[t].Label != null)
                     {
-                        labels.Add(Label(Toggles[t].Id + "Header", Toggles[t].Label, order));
+                        fields.Add(Label(Toggles[t].Id + "Header", Toggles[t].Label, order));
                     }
 
-                    bools.Add(Checkbox(Toggles[t].Id, "Enabled", order + 1, true));
-                    Settings(Toggles[t].Feature, order + 2, ranges, bools, dropdowns);
-                    order += 10;
+                    fields.Add(Checkbox(Toggles[t].Id, "Enabled", order + 1, true));
+                    order = AddPanelSettings(Toggles[t].Feature, order + 2, fields);
+                    order = Settings(Toggles[t].Feature, order, fields);
                 }
 
                 var configuration = _entries[p].configuration;
-                configuration.labels = labels.Count > 0 ? labels.ToArray() : null;
-                configuration.bools = bools.ToArray();
-                configuration.ranges = ranges.Count > 0 ? ranges.ToArray() : null;
-                configuration.dropdowns = dropdowns.Count > 0 ? dropdowns.ToArray() : null;
+                configuration.labels = fields.OfType<MutatorConfigurationLabel>().ToArray();
+                configuration.bools = fields.OfType<BoolConfigurationField>().ToArray();
+                configuration.ranges = fields.OfType<RangeConfigurationField>().ToArray();
+                configuration.dropdowns = fields.OfType<DropdownConfigurationField>().ToArray();
+                configuration.strings = fields.OfType<StringConfigurationField>().ToArray();
             }
         }
 
@@ -583,90 +581,78 @@ namespace MissionGunner
         /// The settings that used to sit on their own mutator's button, listed under the feature's
         /// box. <paramref name="order"/> is the first slot after that box.
         /// </summary>
-        private static void Settings(
-            Feature feature,
-            int order,
-            List<RangeConfigurationField> ranges,
-            List<BoolConfigurationField> bools,
-            List<DropdownConfigurationField> dropdowns)
+        private static int Settings(Feature feature, int order, List<SortableConfigurationField> fields)
         {
             switch (feature)
             {
                 // Every draw distance in feature 1, so the frame cost of the vegetation is set per
                 // match on the panel rather than in the config file.
                 case Feature.Vegetation:
-                    ranges.Add(Slider(Vegetation.GrassDistanceId, "Grass distance (m)", order, Vegetation.DefaultGrassDistance, 100f, 20000f, true));
-                    ranges.Add(Slider(Vegetation.FullDetailDistanceId, "Full detail distance (m)", order + 1, Vegetation.DefaultFullDetailDistance, 50f, 20000f, true));
-                    ranges.Add(Slider(Vegetation.VegetationDistanceId, "Vegetation distance (m)", order + 2, Vegetation.DefaultVegetationDistance, 100f, 20000f, true));
-                    ranges.Add(Slider(Vegetation.TreeDistanceId, "Tree distance (m)", order + 3, Vegetation.DefaultTreeDistance, 100f, 20000f, true));
-                    ranges.Add(Slider(Vegetation.LodBiasId, "LOD bias multiplier", order + 4, Vegetation.DefaultLodBias, 1f, 1000f, false));
-                    ranges.Add(Slider(Vegetation.MaxFullLodCountId, "Max full LOD count", order + 5, Vegetation.DefaultMaxFullLodCount, 150f, 2000000f, true));
-                    bools.Add(Checkbox(Vegetation.DiagnosticId, "Log diagnostics", order + 6, Vegetation.DefaultDiagnostic));
+                    fields.Add(Slider(Vegetation.GrassDistanceId, "Grass distance (m)", order++, Vegetation.DefaultGrassDistance, 100f, 20000f, true));
+                    fields.Add(Slider(Vegetation.FullDetailDistanceId, "Full detail distance (m)", order++, Vegetation.DefaultFullDetailDistance, 50f, 20000f, true));
+                    fields.Add(Slider(Vegetation.VegetationDistanceId, "Vegetation distance (m)", order++, Vegetation.DefaultVegetationDistance, 100f, 20000f, true));
+                    fields.Add(Slider(Vegetation.TreeDistanceId, "Tree distance (m)", order++, Vegetation.DefaultTreeDistance, 100f, 20000f, true));
+                    fields.Add(Slider(Vegetation.LodBiasId, "LOD bias multiplier", order++, Vegetation.DefaultLodBias, 1f, 1000f, false));
+                    fields.Add(Slider(Vegetation.MaxFullLodCountId, "Max full LOD count", order++, Vegetation.DefaultMaxFullLodCount, 150f, 2000000f, true));
+                    fields.Add(Checkbox(Vegetation.DiagnosticId, "Log diagnostics", order++, Vegetation.DefaultDiagnostic));
                     break;
 
                 case Feature.EarPro:
-                    ranges.Add(Slider(EarPro.GainId, "Hear-through gain (dB)", order, EarPro.DefaultGain, 0f, 18f, true));
-                    ranges.Add(Slider(EarPro.LimitId, "Output limit (dB below full)", order + 1, EarPro.DefaultLimit, -40f, 0f, true));
-                    ranges.Add(Slider(EarPro.CancelId, "Noise cancelling (dB)", order + 2, EarPro.DefaultCancel, 0f, 30f, true));
-                    ranges.Add(Slider(EarPro.RecoveryId, "Recovery after a shot (ms)", order + 3, EarPro.DefaultRecovery, 20f, 1000f, true));
-                    ranges.Add(Slider(EarPro.DeafId, "Deafness after a blast (s)", order + 4, EarPro.DefaultDeafSeconds, 0f, 5f, false));
-                    bools.Add(Checkbox(EarPro.RadioId, "Squad radio in the ear", order + 5, EarPro.DefaultRadioInEar));
+                    fields.Add(Slider(EarPro.GainId, "Hear-through gain (dB)", order++, EarPro.DefaultGain, 0f, 18f, true));
+                    fields.Add(Slider(EarPro.LimitId, "Output limit (dB below full)", order++, EarPro.DefaultLimit, -40f, 0f, true));
+                    fields.Add(Slider(EarPro.CancelId, "Noise cancelling (dB)", order++, EarPro.DefaultCancel, 0f, 30f, true));
+                    fields.Add(Slider(EarPro.RecoveryId, "Recovery after a shot (ms)", order++, EarPro.DefaultRecovery, 20f, 1000f, true));
+                    fields.Add(Slider(EarPro.DeafId, "Deafness after a blast (s)", order++, EarPro.DefaultDeafSeconds, 0f, 5f, false));
+                    fields.Add(Checkbox(EarPro.RadioId, "Squad radio in the ear", order++, EarPro.DefaultRadioInEar));
                     break;
 
                 case Feature.Suppression:
-                    ranges.Add(Slider(Suppression.VignetteId, "Near-miss vignette", order, Suppression.DefaultVignette, 0f, 1f, false));
-                    ranges.Add(Slider(Suppression.AberrationId, "Chromatic aberration", order + 1, Suppression.DefaultAberration, 0f, 1f, false));
-                    ranges.Add(Slider(Suppression.SaturationId, "Saturation shift", order + 2, Suppression.DefaultSaturation, 0f, 1f, false));
-                    ranges.Add(Slider(Suppression.ConcussionId, "Concussion strength", order + 3, Suppression.DefaultConcussion, 0f, 1f, false));
-                    ranges.Add(Slider(Suppression.ConcussionSecondsId, "Afterimage (s)", order + 4, Suppression.DefaultConcussionSeconds, 0.5f, 8f, false));
+                    fields.Add(Slider(Suppression.VignetteId, "Near-miss vignette", order++, Suppression.DefaultVignette, 0f, 1f, false));
+                    fields.Add(Slider(Suppression.AberrationId, "Chromatic aberration", order++, Suppression.DefaultAberration, 0f, 1f, false));
+                    fields.Add(Slider(Suppression.SaturationId, "Saturation shift", order++, Suppression.DefaultSaturation, 0f, 1f, false));
+                    fields.Add(Slider(Suppression.ConcussionId, "Concussion strength", order++, Suppression.DefaultConcussion, 0f, 1f, false));
+                    fields.Add(Slider(Suppression.ConcussionSecondsId, "Afterimage (s)", order++, Suppression.DefaultConcussionSeconds, 0.5f, 8f, false));
                     break;
 
                 // Movement doctrine is part of Bot Navigation: BotDirector resolves the navigation
                 // smoothing and the milsim policies in one pass, so they are one feature.
                 case Feature.BotNavigation:
-                    ranges.Add(Slider(Milsim.BoundSecondsId, "Bound length (s)", order, Milsim.DefaultBoundSeconds, 1f, 10f, false));
-                    ranges.Add(Slider(Milsim.CornerPauseId, "Corner check (s)", order + 1, Milsim.DefaultCornerPause, 0f, 2f, false));
-                    ranges.Add(Slider(Milsim.SpacingId, "Squad spacing (m)", order + 2, Milsim.DefaultSpacing, 0f, 10f, false));
+                    fields.Add(Slider(Milsim.BoundSecondsId, "Bound length (s)", order++, Milsim.DefaultBoundSeconds, 1f, 10f, false));
+                    fields.Add(Slider(Milsim.CornerPauseId, "Corner check (s)", order++, Milsim.DefaultCornerPause, 0f, 2f, false));
+                    fields.Add(Slider(Milsim.SpacingId, "Squad spacing (m)", order++, Milsim.DefaultSpacing, 0f, 10f, false));
                     break;
 
                 case Feature.HarpVisor:
-                    ranges.Add(Slider(Visor.MarkerSizeId, "Marker size", order, Visor.DefaultMarkerSize, 0.4f, 2.5f, false));
-                    ranges.Add(Slider(Visor.SpottingRangeId, "Spotting range (m)", order + 1, Visor.DefaultSpottingRange, 50f, 1200f, true));
-                    break;
-
-                // The fire team size is the one Brotherhood setting worth changing from the match
-                // setup rather than the config file, so it is on both.
-                case Feature.Brotherhood:
-                    ranges.Add(Slider(Lltb.SquadSizeId, "Fire team size", order, Lltb.DefaultSquadSize, 2f, 8f, true));
+                    fields.Add(Slider(Visor.MarkerSizeId, "Marker size", order++, Visor.DefaultMarkerSize, 0.4f, 2.5f, false));
                     break;
 
                 case Feature.Voices:
                     // The fire team is heard both where the men are and on the squad radio, in its
                     // own ear; the platoon net is radio only, in the other ear by default.
-                    ranges.Add(Slider(Lltb.CarryId, "Voice carries (m)", order, Lltb.DefaultCarry, 20f, 500f, true));
-                    dropdowns.Add(Ear(SquadCommsField, "Squad comms", order + 1, 0));
-                    dropdowns.Add(Ear(PlatoonCommsField, "Platoon comms", order + 2, 1));
-                    dropdowns.Add(new DropdownConfigurationField
+                    fields.Add(Slider(Lltb.CarryId, "Voice carries (m)", order++, Lltb.DefaultCarry, 20f, 500f, true));
+                    fields.Add(Ear(SquadCommsField, "Squad comms", order++, 0));
+                    fields.Add(Ear(PlatoonCommsField, "Platoon comms", order++, 1));
+                    fields.Add(new DropdownConfigurationField
                     {
                         id = DeviceField,
                         displayName = "Voice device",
-                        orderPriority = order + 3,
+                        orderPriority = order++,
                         value = new DropdownConfigurationField.FieldData { index = DefaultDevice(), labels = DeviceLabels() }
                     });
                     break;
 
                 case Feature.NerveSystem:
-                    ranges.Add(Slider(NerveSystem.BlackoutSecondsId, "Blackout (s)", order, NerveSystem.DefaultBlackoutSeconds, 0.2f, 3f, false));
-                    bools.Add(Checkbox(NerveSystem.StayBlackId, "Hold the black until you respawn", order + 1, true));
-                    ranges.Add(Slider(NerveSystem.SilenceId, "Silence after death (s)", order + 2, NerveSystem.DefaultSilence, 0f, 10f, false));
+                    fields.Add(Slider(NerveSystem.BlackoutSecondsId, "Blackout (s)", order++, NerveSystem.DefaultBlackoutSeconds, 0.2f, 3f, false));
+                    fields.Add(Checkbox(NerveSystem.StayBlackId, "Hold the black until you respawn", order++, true));
+                    fields.Add(Slider(NerveSystem.SilenceId, "Silence after death (s)", order++, NerveSystem.DefaultSilence, 0f, 10f, false));
                     break;
 
                 // How big and how long the blast is drawn, and how much of it the player feels.
                 case Feature.Explosions:
-                    ranges.Add(Slider(Fx.ScaleId, "Explosion size", order, Fx.DefaultScale, 0.4f, 2.5f, false));
-                    ranges.Add(Slider(Fx.SmokeSecondsId, "Smoke (s)", order + 1, Fx.DefaultSmokeSeconds, 0f, 10f, false));
-                    ranges.Add(Slider(Fx.ShakeId, "Camera shake", order + 2, Fx.DefaultShake, 0f, 2f, false));
-                    bools.Add(Checkbox(Fx.FlashId, "Screen flash up close", order + 3, true));
+                    fields.Add(Slider(Fx.ScaleId, "Explosion size", order++, Fx.DefaultScale, 0.4f, 2.5f, false));
+                    fields.Add(Slider(Fx.SmokeSecondsId, "Smoke (s)", order++, Fx.DefaultSmokeSeconds, 0f, 10f, false));
+                    fields.Add(Slider(Fx.ShakeId, "Camera shake", order++, Fx.DefaultShake, 0f, 2f, false));
+                    fields.Add(Checkbox(Fx.FlashId, "Screen flash up close", order++, true));
                     break;
 
                 // The two things the player has to decide: which key does it, and how long a dropped
@@ -674,18 +660,19 @@ namespace MissionGunner
                 // because the game's mutator panels have no key field; it saves an index, so
                 // `Inventory.KeyLabels` only ever grows.
                 case Feature.Inventory:
-                    dropdowns.Add(Choice(Inventory.KeyId, "Drop / pick up key", order, Inventory.KeyLabels, 0));
-                    ranges.Add(Slider(Inventory.LifetimeId, "Items last (s)", order + 1, Inventory.DefaultLifetime, 10f, 300f, true));
+                    fields.Add(Choice(Inventory.KeyId, "Drop / pick up key", order++, Inventory.KeyLabels, 0));
+                    fields.Add(Slider(Inventory.LifetimeId, "Items last (s)", order++, Inventory.DefaultLifetime, 10f, 300f, true));
                     break;
 
                 // How hard rounds hit the world, and what is left of them afterwards.
                 case Feature.ShootThroughWalls:
-                    ranges.Add(Slider(Penetration.PowerId, "Penetration power", order, Penetration.DefaultPower, 0.2f, 3f, false));
-                    ranges.Add(Slider(Penetration.LayersId, "Walls per round", order + 1, Penetration.DefaultLayers, 1f, 6f, true));
-                    ranges.Add(Slider(Penetration.KeepId, "Damage kept per wall", order + 2, Penetration.DefaultKeep, 0.1f, 1f, false));
-                    bools.Add(Checkbox(Penetration.LogId, "Log every penetration", order + 3, false));
+                    fields.Add(Slider(Penetration.PowerId, "Penetration power", order++, Penetration.DefaultPower, 0.2f, 3f, false));
+                    fields.Add(Slider(Penetration.LayersId, "Walls per round", order++, Penetration.DefaultLayers, 1f, 6f, true));
+                    fields.Add(Slider(Penetration.KeepId, "Damage kept per wall", order++, Penetration.DefaultKeep, 0.1f, 1f, false));
+                    fields.Add(Checkbox(Penetration.LogId, "Log every penetration", order++, false));
                     break;
             }
+            return order;
         }
 
         private static MutatorConfigurationLabel Label(string id, string text, int order)

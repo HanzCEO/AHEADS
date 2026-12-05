@@ -6,8 +6,8 @@ namespace MissionGunner
 {
     internal static partial class Lltb
     {
-        internal static ConfigEntry<KeyboardShortcut> CommandMenuKey;
-        internal static ConfigEntry<string> CommandMenuLayout;
+        internal static Mutators.Setting<KeyboardShortcut> CommandMenuKey;
+        internal static Mutators.Setting<string> CommandMenuLayout;
 
         private enum MenuAction { Cover, Support, Break, Regroup }
         private static readonly MenuAction[] MenuActions =
