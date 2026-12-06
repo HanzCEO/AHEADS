@@ -10,7 +10,7 @@ namespace MissionGunner
     /// <summary>
     /// Feature 16: the inventory system.
     ///
-    /// There is no inventory. Ravenfield gives a soldier five slots - primary, secondary and three
+    /// Ravenfield gives a soldier five slots - primary, secondary and three
     /// gear slots - and that is already the model; what it does not have is a way to put something
     /// down or pick something up. Once a match starts, the kit you spawned with is the kit you die
     /// with, and every weapon on the battlefield disappears with the man carrying it. This feature
@@ -26,7 +26,8 @@ namespace MissionGunner
     ///   * <b>Bots leave their kit behind.</b> A bot that dies drops everything it was carrying, at
     ///     the spot it fell.
     ///
-    /// The key and how long the kit stays on the ground are on the mutator's settings button; the
+    /// The backpack and vicinity panel share the same ground items and ammo handling. The keys
+    /// and how long the kit stays on the ground are on the mutator's settings button. The
     /// config file keeps only the master switch, like every other feature.
     ///
     /// <b>How the items are made.</b> A mod cannot ship a prefab, so the game's own weapon prefab is
@@ -35,11 +36,11 @@ namespace MissionGunner
     /// once the player is close enough to see it, so a squad that dies across the map does not cost
     /// a hundred weapon prefabs in the frame they died.
     /// </summary>
-    internal static class Inventory
+    internal static partial class Inventory
     {
         internal static ConfigEntry<bool> Enabled;
 
-        /// <summary>Enabled, and the "AHEADS: Inventory System" mutator is ticked for this match.</summary>
+        /// <summary>Enabled, and the "AHEADS: Inventory" mutator is ticked for this match.</summary>
         internal static bool On
         {
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.Inventory); }
@@ -150,6 +151,8 @@ namespace MissionGunner
         {
             if (!On)
             {
+                CloseBackpack();
+                Backpack.Stacks.Clear();
                 if (Items.Count > 0)
                 {
                     Clear();
@@ -181,6 +184,12 @@ namespace MissionGunner
             _polledFrame = Time.frameCount;
 
             var player = LocalPlayer.actor;
+            TickBackpack();
+            if (_backpackController != null || _cancelBackpackFrame == Time.frameCount)
+            {
+                if (GameUse.PressedThisFrame()) { GameUse.Claim(player); }
+                return;
+            }
             if (!CanAct(player))
             {
                 return;
@@ -437,6 +446,11 @@ namespace MissionGunner
         /// </summary>
         private static int Intent(Actor player, InventoryItem item, out int carriedSlot)
         {
+            if (item.Definition != null || player.weapons == null)
+            {
+                carriedSlot = -1;
+                return 0;
+            }
             carriedSlot = Carried(player, item.Entry);
             if (carriedSlot < 0 || !Ammo.Refillable(player.weapons[carriedSlot]))
             {
@@ -448,6 +462,11 @@ namespace MissionGunner
 
         private static void PickUp(Actor player, InventoryItem item)
         {
+            if (item.Definition != null)
+            {
+                StoreGroundItem(item);
+                return;
+            }
             var entry = item.Entry;
             if (entry == null || entry.prefab == null || player.weapons == null || player.weapons.Length < 2)
             {
@@ -475,11 +494,18 @@ namespace MissionGunner
                 return;
             }
 
+            if (EquipLoot(player, entry, item.Ammo, item.transform.position)) { item.Consume(); }
+        }
+
+        private static bool EquipLoot(Actor player, WeaponManager.WeaponEntry entry, Ammo ammo, Vector3 at)
+        {
+            if (entry == null || entry.prefab == null || player.weapons == null || player.weapons.Length < 2)
+            {
+                return false;
+            }
             bool toggleable = IsToggleable(entry);
             var placement = Place(player, entry, toggleable);
             int slot = Mathf.Clamp(placement.Slot, 0, player.weapons.Length - 1);
-
-            Vector3 at = item.transform.position;
 
             // What was in that slot goes down with the ammunition it has left. Read before the swap:
             // EquipNewWeaponEntry destroys it.
@@ -492,18 +518,14 @@ namespace MissionGunner
                 replacedAmmo = Ammo.Read(held);
             }
 
-            // Equip before consuming the item. A prefab the game cannot spawn leaves the item on the
-            // ground rather than eating it. A toggleable is never auto-drawn: the game would put a
+            // The caller keeps the item if the prefab cannot spawn. A toggleable is never auto-drawn: the game would put a
             // flashlight in the hands as if it were a gun.
             var weapon = player.EquipNewWeaponEntry(entry, slot, !toggleable);
             if (weapon == null)
             {
                 Log("could not equip " + NameOf(entry) + " into slot " + slot);
-                return;
+                return false;
             }
-
-            var ammo = item.Ammo;
-            item.Consume();
 
             // A large piece of gear takes slot 4 as well. What was there moves to 2 if 2 is free, and
             // goes on the ground if not.
@@ -558,6 +580,7 @@ namespace MissionGunner
             }
 
             Log("picked up " + NameOf(entry) + " into slot " + slot);
+            return true;
         }
 
         /// <summary>Empties a slot for a large piece of gear: into slot 2 when it is free, onto the ground when not.</summary>
@@ -1201,6 +1224,7 @@ namespace MissionGunner
         {
             internal readonly List<WeaponManager.WeaponEntry> Entries = new List<WeaponManager.WeaponEntry>();
             internal readonly List<Ammo> Ammo = new List<Ammo>();
+            internal bool MedicalLoot;
         }
 
         /// <summary>
@@ -1239,7 +1263,8 @@ namespace MissionGunner
                 drop.Ammo.Add(Ammo.Read(weapon));
             }
 
-            return drop.Entries.Count > 0 ? drop : null;
+            drop.MedicalLoot = Random.value < 0.25f;
+            return drop.Entries.Count > 0 || drop.MedicalLoot ? drop : null;
         }
 
         /// <summary>Lays a dead bot's kit on the ground, after the game has finished killing it.</summary>
@@ -1251,6 +1276,7 @@ namespace MissionGunner
             }
 
             Vector3 at = actor.Position();
+            if (drop.MedicalLoot) { DropCustom(FieldDressing, 1, at); }
 
             for (int i = 0; i < drop.Entries.Count; i++)
             {
@@ -1271,18 +1297,21 @@ namespace MissionGunner
 
         // ------------------------------------------------------------------ the items themselves
 
-        private static void Spawn(WeaponManager.WeaponEntry entry, Vector3 point, Ammo ammo)
+        private static bool Spawn(WeaponManager.WeaponEntry entry, Vector3 point, Ammo ammo,
+                                  InventoryItemDefinition definition = null, int quantity = 1)
         {
-            if (entry == null || entry.prefab == null)
+            if (definition == null && (entry == null || entry.prefab == null))
             {
-                return;
+                return false;
             }
 
             Prune();
+            string name = definition != null ? definition.Name : NameOf(entry);
+            GameObject go = null;
 
             try
             {
-                var go = new GameObject("AHEADS item " + NameOf(entry));
+                go = new GameObject("AHEADS item " + name);
                 go.SetActive(false);
                 go.layer = ItemLayer;
 
@@ -1309,6 +1338,8 @@ namespace MissionGunner
 
                 var item = go.AddComponent<InventoryItem>();
                 item.Setup(entry, ammo, point, body, collision, box);
+                item.Definition = definition;
+                item.Quantity = quantity;
 
                 go.transform.position = point + Vector3.up * 0.35f;
                 go.transform.rotation = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
@@ -1320,13 +1351,16 @@ namespace MissionGunner
             }
             catch (System.Exception e)
             {
-                MissionGunnerPlugin.Log.LogWarning("inventory: could not drop a " + NameOf(entry) + ": " + e.Message);
+                if (go != null) { Object.Destroy(go); }
+                MissionGunnerPlugin.Log.LogWarning("inventory: could not drop " + name + ": " + e.Message);
+                return false;
             }
 
             while (Items.Count > MaxItems)
             {
                 Evict();
             }
+            return true;
         }
 
         /// <summary>
@@ -1377,10 +1411,13 @@ namespace MissionGunner
         /// <summary>Every item on the ground goes away: a new level, or the feature switched off.</summary>
         internal static void Reset()
         {
+            CloseBackpack();
+            Backpack.Stacks.Clear();
             Clear();
             _aimItem = null;
             _aimFrame = -1;
             _polledFrame = -1;
+            _cancelBackpackFrame = -1;
         }
 
         private static void Clear()
@@ -1423,6 +1460,11 @@ namespace MissionGunner
             {
                 return;
             }
+            if (_backpackController != null)
+            {
+                DrawBackpack(player);
+                return;
+            }
 
             var camera = PlayerView.Current();
             if (camera == null)
@@ -1445,7 +1487,7 @@ namespace MissionGunner
 
             int carried;
             int intent = Intent(player, item, out carried);
-            string name = NameOf(item.Entry).ToUpperInvariant();
+            string name = (item.Definition != null ? item.Definition.Name : NameOf(item.Entry)).ToUpperInvariant();
             string text;
             Color color = new Color(1f, 1f, 1f, 0.9f);
             if (intent == 1)
@@ -1648,6 +1690,8 @@ namespace MissionGunner
     {
         internal WeaponManager.WeaponEntry Entry;
         internal Inventory.Ammo Ammo;
+        internal InventoryItemDefinition Definition;
+        internal int Quantity = 1;
 
         private float _born;
         private float _life;
@@ -1684,7 +1728,7 @@ namespace MissionGunner
 
         internal bool Pickable()
         {
-            return !_consumed && Entry != null;
+            return !_consumed && (Entry != null || Definition != null);
         }
 
         /// <summary>Takes the item off the ground: it has been picked up, or it has timed out.</summary>
@@ -1736,7 +1780,7 @@ namespace MissionGunner
                 return;
             }
 
-            if (_built || _building || Entry == null || !alive)
+            if (_built || _building || !Pickable() || !alive)
             {
                 return;
             }
@@ -1757,6 +1801,17 @@ namespace MissionGunner
         /// stripped components are really gone before anything can run.</summary>
         private IEnumerator Build()
         {
+            if (Definition != null)
+            {
+                var parcel = BoxModel(transform);
+                if (parcel != null)
+                {
+                    parcel.transform.localScale = new Vector3(0.24f, 0.10f, 0.17f);
+                    FitModel(parcel);
+                }
+                _built = true;
+                yield break;
+            }
             GameObject model = null;
 
             try

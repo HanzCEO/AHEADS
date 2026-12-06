@@ -577,10 +577,9 @@ namespace MissionGunner
 
             Inventory.Enabled = Config.Bind(
                 "Inventory system", "Enabled", true,
-                "Master switch. One key drops the weapon, gear or equipment in your hands and picks " +
-                "up what you are aiming at, and a bot that dies leaves everything it was carrying " +
-                "where it fell. The key and how long dropped kit stays are on the AHEADS: Inventory " +
-                "System mutator.");
+                "Master switch for the backpack, nearby loot, quick weapon pickup and bot kit drops. " +
+                "Controls and item lifetime are on the AHEADS: Inventory mutator.");
+            Inventory.RegisterBuiltInItems();
 
             Penetration.Enabled = Config.Bind(
                 "Shoot through walls", "Enabled", true,
@@ -620,6 +619,7 @@ namespace MissionGunner
         private void OnDestroy()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
+            Inventory.Reset();
             HudRunner.Destroy();
             VegetationRunner.Destroy();
             Application.quitting -= Lltb.StopVoice;

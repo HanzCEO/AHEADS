@@ -165,7 +165,7 @@ namespace MissionGunner
             "AHEADS: The Brotherhood",
             "AHEADS: Nerve System",
             "AHEADS: FX",
-            "AHEADS: Inventory System",
+            "AHEADS: Inventory",
             "AHEADS: Shoot Through Walls"
         };
 
@@ -193,9 +193,8 @@ namespace MissionGunner
             "Explosions are explosions: a white-hot flash, a fireball that rises and cools, a shockwave " +
                 "across the ground, sparks and debris, and smoke that hangs where the blast went off. A " +
                 "close one whites out the screen, shakes the camera and lights the ground.",
-            "Kit changes hands: put the weapon in your hands on the ground with one key and pick up " +
-                "what you are aiming at, and a bot that dies leaves everything it was carrying where " +
-                "it fell. Nothing is carried in an inventory - the five slots are the inventory.",
+            "Manage equipped gear, a grid backpack, and loot within reach. Open Inventory to stow, " +
+                "rotate, equip, use, or drop items. Quick pickup and dropped bot kit are also available.",
             "Rounds go through cover instead of stopping at it: a fence or a window costs a rifle round " +
                 "almost nothing, plasterboard and planks cost it some of its energy, and a concrete " +
                 "wall still stops it. A rocket goes through a fence and detonates on the wall behind it."
@@ -661,6 +660,7 @@ namespace MissionGunner
                 // `Inventory.KeyLabels` only ever grows.
                 case Feature.Inventory:
                     fields.Add(Choice(Inventory.KeyId, "Drop / pick up key", order++, Inventory.KeyLabels, 0));
+                    fields.Add(Choice(Inventory.BackpackKeyId, "Open inventory key", order++, Inventory.KeyLabels, Inventory.DefaultBackpackKey));
                     fields.Add(Slider(Inventory.LifetimeId, "Items last (s)", order++, Inventory.DefaultLifetime, 10f, 300f, true));
                     break;
 

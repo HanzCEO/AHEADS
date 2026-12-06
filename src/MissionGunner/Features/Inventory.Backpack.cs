@@ -1,0 +1,238 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace MissionGunner
+{
+    internal static partial class Inventory
+    {
+        internal const string BackpackKeyId = "backpackKey";
+        internal const int DefaultBackpackKey = 12; // I in the existing key dropdown.
+        private static readonly InventoryGrid Backpack = new InventoryGrid();
+        private static FpsActorController _backpackController;
+        private static bool _savedBackpackCursor;
+        private static int _cancelBackpackFrame = -1;
+        private static bool _usingBackpackItem;
+
+        private static readonly InventoryItemDefinition FieldDressing = new InventoryItemDefinition(
+            "local.missiongunner.field-dressing", "Field dressing", "Medical", 1, 1, 3, onUse: player =>
+            {
+                if (player.health >= player.maxHealth) { return false; }
+                player.SetHealth(Mathf.Min(player.health + 25f, player.maxHealth));
+                return true;
+            });
+
+        internal static void RegisterBuiltInItems()
+        {
+            InventoryApi.Register(FieldDressing);
+        }
+
+        private static int BackpackKeyIndex
+        {
+            get
+            {
+                return Mathf.Clamp(Mutators.Dropdown(Mutators.Feature.Inventory, BackpackKeyId, DefaultBackpackKey),
+                    0, KeyValues.Length - 1);
+            }
+        }
+
+        private static void TickBackpack()
+        {
+            var player = LocalPlayer.actor;
+            var controller = LocalPlayer.controller;
+            if (!CanAct(player) || (_backpackController != null && controller != _backpackController) ||
+                (LoadoutUi.instance != null && LoadoutUi.IsOpen()) || SquadMap.CommanderMapOpen)
+            {
+                CloseBackpack();
+                return;
+            }
+
+            bool pressed = Input.GetKeyDown(KeyValues[BackpackKeyIndex]);
+            if (_backpackController != null)
+            {
+                if (Input.GetKeyDown(KeyCode.Escape) || pressed)
+                {
+                    _cancelBackpackFrame = Time.frameCount;
+                    CloseBackpack();
+                }
+                return;
+            }
+
+            if (!pressed || controller.IsCursorFree()) { return; }
+            _backpackController = controller;
+            _savedBackpackCursor = controller.unlockCursorRavenscriptOverride;
+            controller.unlockCursorRavenscriptOverride = true;
+            _vicinityScroll = Vector2.zero;
+            _nextVicinityScan = 0f;
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+
+        internal static bool CancelBackpackFromPause()
+        {
+            if (_cancelBackpackFrame == Time.frameCount) { return true; }
+            if (_backpackController == null) { return false; }
+            _cancelBackpackFrame = Time.frameCount;
+            CloseBackpack();
+            return true;
+        }
+
+        private static void CloseBackpack()
+        {
+            if (_backpackController != null)
+            {
+                _backpackController.unlockCursorRavenscriptOverride = _savedBackpackCursor;
+            }
+            _backpackController = null;
+            _selectedStack = null;
+            _selectedGround = null;
+            _selectedSlot = -1;
+            _backpackNotice = null;
+        }
+
+        internal static bool StoreCustom(InventoryItemDefinition item, int quantity)
+        {
+            return Backpack.TryAdd(new InventoryStack { Item = item, Quantity = quantity });
+        }
+
+        internal static int CountCustom(InventoryItemDefinition item)
+        {
+            int total = 0;
+            if (item != null)
+            {
+                foreach (var stack in Backpack.Stacks)
+                {
+                    if (stack.Item == item) { total += stack.Quantity; }
+                }
+            }
+            return total;
+        }
+
+        internal static bool TakeCustom(InventoryItemDefinition item, int quantity)
+        {
+            if (_usingBackpackItem || CountCustom(item) < quantity) { return false; }
+            for (int i = Backpack.Stacks.Count - 1; i >= 0 && quantity > 0; i--)
+            {
+                var stack = Backpack.Stacks[i];
+                if (stack.Item != item) { continue; }
+                int taken = Mathf.Min(stack.Quantity, quantity);
+                stack.Quantity -= taken;
+                quantity -= taken;
+                if (stack.Quantity == 0) { Backpack.Stacks.RemoveAt(i); }
+            }
+            return true;
+        }
+
+        internal static bool DropCustom(InventoryItemDefinition item, int quantity, Vector3 position)
+        {
+            Vector3 ground;
+            return Ground(position, position.y, null, out ground) && Spawn(null, ground, null, item, quantity);
+        }
+
+        private static bool StoreGroundItem(InventoryItem item)
+        {
+            if (item == null || !item.Pickable()) { return false; }
+            var stack = new InventoryStack
+            {
+                Item = item.Definition, Quantity = item.Quantity, Weapon = item.Entry, Ammo = item.Ammo
+            };
+            if (!Backpack.TryAdd(stack))
+            {
+                _backpackNotice = "No room in the backpack.";
+                return false;
+            }
+            item.Consume();
+            return true;
+        }
+
+        private static bool StowEquipped(Actor player, int slot)
+        {
+            var weapon = WeaponAt(player, slot);
+            if (weapon == null || weapon.weaponEntry == null || !Backpack.TryAdd(new InventoryStack
+                { Weapon = weapon.weaponEntry, Ammo = Ammo.Read(weapon) })) { return false; }
+            bool active = player.activeWeapon == weapon;
+            if (active) { player.HolsterActiveWeapon(); }
+            player.DropWeapon(slot);
+            player.weapons[slot] = null;
+            SyncKitFlags(player);
+            if (active) { DrawNext(player); }
+            return true;
+        }
+
+        private static bool UseBackpackItem(Actor player, InventoryStack stack)
+        {
+            if (_usingBackpackItem || !Backpack.Stacks.Contains(stack)) { return false; }
+            if (stack.Weapon != null)
+            {
+                return EquipLoot(player, stack.Weapon, stack.Ammo, player.Position()) && Backpack.Stacks.Remove(stack);
+            }
+            if (stack.Item.OnUse == null) { return false; }
+            _usingBackpackItem = true;
+            try
+            {
+                if (!stack.Item.OnUse(player)) { return false; }
+                if (--stack.Quantity == 0) { Backpack.Stacks.Remove(stack); }
+                return true;
+            }
+            catch (Exception e)
+            {
+                MissionGunnerPlugin.Log.LogWarning("inventory item " + stack.Item.Id + ": " + e);
+                return false;
+            }
+            finally
+            {
+                _usingBackpackItem = false;
+            }
+        }
+
+        internal static void DropBackpackOnDeath(Actor actor, bool silent)
+        {
+            if (actor == null || actor != LocalPlayer.actor || !actor.dead) { return; }
+            CloseBackpack();
+            if (!silent && InventoryApi.IsActive)
+            {
+                Vector3 origin = actor.Position();
+                for (int i = 0; i < Backpack.Stacks.Count; i++)
+                {
+                    var stack = Backpack.Stacks[i];
+                    float angle = i * 2.4f;
+                    Vector3 offset = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * 0.8f;
+                    Vector3 ground;
+                    if (Ground(ShortOfWalls(origin, origin + offset), origin.y, actor, out ground))
+                    {
+                        Spawn(stack.Weapon, ground, stack.Ammo, stack.Item, stack.Quantity);
+                    }
+                }
+            }
+            Backpack.Stacks.Clear();
+        }
+
+        private static bool InVicinity(Actor player, InventoryItem item)
+        {
+            if (item == null || !item.Pickable()) { return false; }
+            Vector3 from = player.CenterPosition();
+            Vector3 delta = item.transform.position - from;
+            if (delta.sqrMagnitude > PickupRange * PickupRange) { return false; }
+            var hits = Physics.RaycastAll(from, delta.normalized, delta.magnitude,
+                Projectile.HIT_MASK_NO_FIRST_PERSON_MODEL_COLLISION & ~(1 << ItemLayer), QueryTriggerInteraction.Ignore);
+            foreach (var hit in hits)
+            {
+                var owner = OwnerOf(hit.collider);
+                if (owner != player && (owner == null || !owner.dead)) { return false; }
+            }
+            return true;
+        }
+
+        private static readonly List<InventoryItem> Vicinity = new List<InventoryItem>();
+        private static float _nextVicinityScan;
+
+        private static void ScanVicinity(Actor player)
+        {
+            Vicinity.Clear();
+            foreach (var item in Items)
+            {
+                if (InVicinity(player, item)) { Vicinity.Add(item); }
+            }
+        }
+    }
+}

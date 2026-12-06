@@ -5,7 +5,7 @@ namespace MissionGunner
 {
     internal static partial class Lltb
     {
-        private static readonly Color32 MenuAccent = new Color32(119, 235, 200, 255);
+        private static readonly Color32 MenuAccent = HudStyle.EquipmentAccent;
         private static Texture2D[] _menuIcons;
         private static Texture2D _menuWheel;
         private static Texture2D _menuHighlight;
@@ -16,29 +16,25 @@ namespace MissionGunner
 
             const int wheelSize = 512;
             var wheel = new MenuTexture(wheelSize);
-            wheel.Disk(Vector2.zero, 0.997f, new Color32(3, 6, 9, 158));
-            wheel.Disk(Vector2.zero, 0.985f, new Color32(34, 47, 55, 250));
-            wheel.Disk(Vector2.zero, 0.979f, new Color32(11, 18, 23, 250));
+            wheel.Disk(Vector2.zero, 0.985f, new Color32(111, 116, 106, 100));
+            wheel.Disk(Vector2.zero, 0.979f, new Color32(12, 18, 18, 80));
 
             for (int i = 0; i < MenuActions.Length; i++)
             {
                 float angle = i * MenuSectorAngle;
-                wheel.Wedge(angle, MenuHalfGap, MenuInnerRadius, MenuOuterRadius, new Color32(57, 72, 81, 255));
+                wheel.Wedge(angle, MenuHalfGap, MenuInnerRadius, MenuOuterRadius, new Color32(105, 112, 105, 160));
                 wheel.Wedge(angle, MenuHalfGap + 0.005f, MenuInnerRadius + 0.005f, MenuOuterRadius - 0.005f,
-                    new Color32(25, 36, 44, 255));
-                wheel.Wedge(angle, MenuHalfGap + 0.035f, MenuOuterRadius - 0.018f, MenuOuterRadius - 0.005f,
-                    new Color32(46, 63, 72, 255));
+                    new Color32(22, 29, 28, 170));
             }
 
-            wheel.Disk(Vector2.zero, 0.393f, new Color32(63, 81, 89, 255));
-            wheel.Disk(Vector2.zero, 0.387f, new Color32(13, 21, 27, 255));
+            wheel.Disk(Vector2.zero, 0.393f, new Color32(105, 112, 105, 170));
+            wheel.Disk(Vector2.zero, 0.387f, new Color32(21, 27, 26, 189));
 
             // One highlight is enough. IMGUI rotates it to the selected sector when drawing.
             var highlight = new MenuTexture(wheelSize);
             highlight.Wedge(0f, MenuHalfGap, MenuInnerRadius, MenuOuterRadius, MenuAccent);
             highlight.Wedge(0f, MenuHalfGap + 0.007f, MenuInnerRadius + 0.009f, MenuOuterRadius - 0.015f,
-                new Color32(35, 78, 72, 255));
-            highlight.Wedge(0f, MenuHalfGap + 0.05f, MenuOuterRadius - 0.028f, MenuOuterRadius - 0.007f, MenuAccent);
+                new Color32(115, 86, 43, 104));
 
             _menuIcons = new Texture2D[DefaultMenuActions.Length];
             for (int i = 0; i < _menuIcons.Length; i++) { _menuIcons[i] = BuildMenuIcon((MenuAction)i); }

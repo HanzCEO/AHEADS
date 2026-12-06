@@ -636,9 +636,21 @@ namespace MissionGunner
 
             // Laid on the ground after the actor has left its vehicle, so a bot killed in a seat does
             // not drop its rifle inside the hull.
-            private static void Postfix(Actor __instance, Inventory.DeathDrop __state)
+            private static void Postfix(Actor __instance, bool isSilentKill, Inventory.DeathDrop __state)
             {
+                Inventory.DropBackpackOnDeath(__instance, isSilentKill);
                 Inventory.SpawnDeathDrop(__instance, __state);
+            }
+        }
+
+        [HarmonyPatch(typeof(FpsActorController), "TogglePauseMenuInput")]
+        private static class InventoryPausePatch
+        {
+            private static bool Prefix(ref bool __result)
+            {
+                if (!Input.GetKeyDown(KeyCode.Escape) || !Inventory.CancelBackpackFromPause()) { return true; }
+                __result = false;
+                return false;
             }
         }
 

@@ -180,7 +180,7 @@ namespace MissionGunner
             Matrix4x4 previousMatrix = GUI.matrix;
             try
             {
-                GUI.color = new Color(0.018f, 0.025f, 0.032f, 0.42f);
+                GUI.color = new Color(0.02f, 0.03f, 0.03f, 0.23f);
                 GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
                 GUI.color = Color.white;
                 Rect wheel = CenteredMenuRect(center, diameter, diameter);
@@ -197,10 +197,10 @@ namespace MissionGunner
                     Vector2 direction = WheelDirection(i * MenuSectorAngle);
                     Vector2 at = center + new Vector2(direction.x, -direction.y) * radius * 0.715f;
                     int action = (int)MenuActions[i];
-                    GUI.color = i == _menuHover ? MenuAccent : new Color32(163, 182, 192, 255);
+                    GUI.color = i == _menuHover ? MenuAccent : new Color32(185, 189, 178, 255);
                     GUI.DrawTexture(CenteredMenuRect(at + Vector2.up * (-17f * menuScale),
                         37f * menuScale, 37f * menuScale), _menuIcons[action]);
-                    GUI.color = i == _menuHover ? Color.white : (Color)new Color32(223, 232, 236, 255);
+                    GUI.color = i == _menuHover ? Color.white : (Color)new Color32(238, 238, 228, 255);
                     GUI.Label(CenteredMenuRect(at + Vector2.up * (17f * menuScale),
                         128f * menuScale, 40f * menuScale), MenuNames[action], _menuStyle);
                 }
@@ -208,7 +208,7 @@ namespace MissionGunner
                 GUI.color = Color.white;
                 GUI.Label(CenteredMenuRect(center + Vector2.up * (-18f * menuScale),
                     145f * menuScale, 34f * menuScale), "SQUAD", _menuTitleStyle);
-                GUI.color = new Color32(174, 194, 202, 255);
+                GUI.color = new Color32(185, 189, 178, 255);
                 string hint = _menuHover >= 0 ? MenuHints[(int)MenuActions[_menuHover]] : "Select an order";
                 GUI.Label(CenteredMenuRect(center + Vector2.up * (17f * menuScale),
                     145f * menuScale, 40f * menuScale), hint, _menuHintStyle);

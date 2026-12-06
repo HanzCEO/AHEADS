@@ -39,7 +39,7 @@ There are ten mutators. Features that are one way of playing share one of them:
 | `AHEADS: The Brotherhood` | 7 - fire team, fire team orders, squad radio and squad voices, 8 - squad and team tactics, 10 - the platoon net |
 | `AHEADS: Nerve System` | 14 - what the player feels; it starts with dying |
 | `AHEADS: FX` | 15 - explosions |
-| `AHEADS: Inventory System` | 16 - dropping, picking up, and what the dead leave behind |
+| `AHEADS: Inventory` | 16 - backpack, equipped gear, nearby loot, and custom items |
 | `AHEADS: Shoot Through Walls` | 17 - what a round does to the cover it hits |
 
 Ticking a mutator does not switch its features on by itself. Each feature has its own tick box on
@@ -1529,24 +1529,28 @@ Under `[Explosion FX]` in the config:
 | --- | --- | --- |
 | `Enabled` | `true` | Master switch. |
 
-## Feature 16 - inventory system
+## Feature 16 - inventory
 
-There is no inventory, and this feature does not add one. Ravenfield already has the model: five slots
-- primary, secondary and three gear slots - and every weapon has its own loaded and spare ammunition.
-What it does not have is a way to put something down or pick something up, so the kit you spawn with is
-the kit you die with, and every weapon on the battlefield vanishes with the man carrying it. Three
-things fix that:
+Enable **AHEADS: Inventory** and press `I` on foot. **Vicinity** shows ground loot within reach.
+Select an item there and choose **Take** to put it in the **Backpack**. Select a weapon under
+**Equipped** and choose **Stow** to put it in the backpack with its ammunition. In the backpack,
+click an empty square to move a selected item or choose **Rotate** to turn it in place. **Equip**,
+**Use**, and **Drop** appear according to the item selected. The 6 × 6 grid accepts items only when
+their full footprint or stack fits. Some dead bots drop a field dressing, which restores up to 25
+health when used. The backpack drops on a normal death and resets between matches.
+
+Quick interaction still uses `F` by default:
 
 | Action | How | What happens |
 | --- | --- | --- |
 | **Drop** | the key (`F`), with nothing pickable under the crosshair | The weapon, gear or equipment in your hands goes on the ground in front of you, with the ammunition it has left, and the slot is freed. |
 | **Pick up** | the key (`F`), with a dropped item under the crosshair | The item goes into the slot it belongs in - primary, secondary, or a gear slot - with the ammunition it went down with, and whatever was already in that slot takes its place on the ground. |
 | **Take ammo** | the key (`F`), aiming at a weapon you already carry | Its rounds, loaded and spare, go into your own copy's reserve, up to that weapon's full reserve. What does not fit stays in the item; an item emptied this way is gone. |
+| **Take a custom item** | the key (`F`), aiming at a custom item | The stack goes into the backpack if it fits. |
 | **Loot the dead** | nothing - it happens by itself | A bot that dies leaves everything it was carrying where it fell, spread over about a metre. |
 
-The prompt under the crosshair (`F   PICK UP   M1 CARBINE`, `F   TAKE AMMO   M1 CARBINE`, or a dim
-`M1 CARBINE   AMMO FULL`) is the only thing this draws, and it is only drawn when the key would
-actually do something: not seated, not on a ladder, not swimming, not knocked down.
+The quick-interaction prompt appears when your hands are free. **Vicinity** and quick pickup both
+respect walls and reach.
 
 **A pickup is not "replace what is in my hands".** The slot a weapon belongs in is a property of the
 weapon, and the game's own cycling and HUD read from that slot. Picking a rifle up while holding the
@@ -1627,12 +1631,13 @@ sets the instance's own counters, which is the only place they belong.
 
 ### Settings
 
-On the `AHEADS: Inventory System` mutator's settings button:
+On the `AHEADS: Inventory` mutator's settings button:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `Enabled` | on | The feature's box on the mutator. |
 | `Drop / pick up key` | `F` | The one key. `G`, `H`, `J`, `K`, `B`, `V`, `N`, `M`, `T`, `Y`, `U`, `I`, `O`, `P`, `L`, `X`, `C`, `R`, `Z`, `Q`, `E` are the alternatives. |
+| `Open inventory key` | `I` | Opens or closes the inventory panel. |
 | `Items last (s)` | `90` | How long dropped kit stays on the ground before it is cleaned up. 10 to 300. |
 
 Under `[Inventory system]` in the config:
@@ -1640,6 +1645,32 @@ Under `[Inventory system]` in the config:
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `Enabled` | `true` | Master switch. |
+
+### Custom items for C# add-ons
+
+Reference `MissionGunner.dll` and declare `[BepInDependency("local.missiongunner")]` on your BepInEx
+plugin. Register each definition once in `Awake` using a namespaced ID. An optional `Sprite` supplies
+the inventory icon. Item footprints range from 1 × 1 to 6 × 6 cells, and `maxStack` caps each stack.
+
+```csharp
+using MissionGunner;
+using UnityEngine;
+
+InventoryApi.Register(new InventoryItemDefinition(
+    "example.fieldkit.salvage", "Salvage bundle", "Materials", 2, 1, maxStack: 4));
+
+// Call from a gameplay event on Unity's main thread while Inventory is enabled.
+InventoryApi.TrySpawn("example.fieldkit.salvage", worldPosition, 2);
+InventoryApi.TryGive("example.fieldkit.salvage", 1);
+int carried = InventoryApi.Count("example.fieldkit.salvage");
+bool spent = InventoryApi.TryTake("example.fieldkit.salvage", 1);
+```
+
+`Find(id)` returns the registered definition. Duplicate IDs keep the original definition and
+`Register` returns `false`. `TryGive` and `TryTake` apply the full quantity or leave the backpack
+unchanged. For a consumable, pass `onUse: actor => ...` and return `true` only when the effect should
+consume one unit. The callback runs on the main thread. The API manages the local player's backpack
+and ground items for the current match.
 
 At most 100 items are kept across the whole map; the hundred and first removes the one furthest from
 you, not the oldest - in a big battle the oldest is often the one at your feet. An item whose time is

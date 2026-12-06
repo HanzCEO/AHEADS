@@ -10,6 +10,7 @@ namespace MissionGunner
     /// </summary>
     internal static class HudStyle
     {
+        internal static readonly Color32 EquipmentAccent = new Color32(228, 187, 118, 255);
         private static Font _font;
 
         /// <summary>
