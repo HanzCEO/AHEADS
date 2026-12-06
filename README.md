@@ -608,7 +608,8 @@ nothing.
 
 ### Fire team orders
 
-Press `B` to open the squad command wheel and click an order. Press `B` again or Escape to close it.
+Press `B` to open the squad command wheel and click an order. The key works while you hold movement
+or stance keys. Press `B` again or Escape to close it.
 While leading on foot, use **Hold Here** to post the squad where it stands or aim at walkable ground
 and use **Hold There** to deploy it to that position. Aim first when assigning **Support Position**
 as well. **Consolidate** brings the squad back into formation, including after an order that had

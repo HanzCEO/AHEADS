@@ -1,4 +1,5 @@
 using System;
+using BepInEx;
 using BepInEx.Configuration;
 using UnityEngine;
 
@@ -53,7 +54,7 @@ namespace MissionGunner
 
             if (_commandMenuOpen)
             {
-                if (Input.GetKeyDown(KeyCode.Escape) || CommandMenuKey.Value.IsDown())
+                if (Input.GetKeyDown(KeyCode.Escape) || CommandMenuPressed())
                 {
                     CloseCommandMenu();
                     return;
@@ -67,7 +68,7 @@ namespace MissionGunner
                 return;
             }
 
-            if (!fps.IsCursorFree() && CommandMenuKey != null && CommandMenuKey.Value.IsDown())
+            if (!fps.IsCursorFree() && CommandMenuPressed())
             {
                 ParseMenuLayout();
                 _menuController = fps;
@@ -79,6 +80,21 @@ namespace MissionGunner
                 Cursor.lockState = CursorLockMode.None;
                 Cursor.visible = true;
             }
+        }
+
+        private static bool CommandMenuPressed()
+        {
+            if (CommandMenuKey == null) { return false; }
+            var shortcut = CommandMenuKey.Value;
+            var input = UnityInput.Current;
+            if (shortcut.MainKey == KeyCode.None || !input.GetKeyDown(shortcut.MainKey)) { return false; }
+
+            // Require the configured chord while allowing unrelated movement or stance keys.
+            foreach (var modifier in shortcut.Modifiers)
+            {
+                if (!input.GetKey(modifier)) { return false; }
+            }
+            return true;
         }
 
         private static void CloseCommandMenu()
