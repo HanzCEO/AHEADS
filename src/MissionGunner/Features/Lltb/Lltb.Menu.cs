@@ -23,7 +23,7 @@ namespace MissionGunner
         private static readonly float MenuSectorAngle = 360f / MenuActions.Length;
         private const float MenuInnerRadius = 0.43f;
         private const float MenuOuterRadius = 0.97f;
-        private const float MenuWedgeGap = 2f;
+        private const float MenuHalfGap = 0.018f;
         private static FpsActorController _menuController;
         private static bool _savedCursorOverride;
         private static bool _commandMenuOpen;
@@ -217,7 +217,8 @@ namespace MissionGunner
             float angle = Mathf.Atan2(offset.x, -offset.y) * Mathf.Rad2Deg;
             float sectorAngle = Mathf.Repeat(angle + MenuSectorAngle * 0.5f, 360f);
             float withinSector = Mathf.Repeat(sectorAngle, MenuSectorAngle);
-            if (withinSector < MenuWedgeGap || withinSector > MenuSectorAngle - MenuWedgeGap) { return -1; }
+            float gapAngle = WedgeInsetAngle(Mathf.Sqrt(offset.sqrMagnitude), MenuHalfGap);
+            if (withinSector < gapAngle || withinSector > MenuSectorAngle - gapAngle) { return -1; }
             return Mathf.FloorToInt(sectorAngle / MenuSectorAngle);
         }
     }

@@ -20,14 +20,13 @@ namespace MissionGunner
             wheel.Disk(Vector2.zero, 0.985f, new Color32(34, 47, 55, 250));
             wheel.Disk(Vector2.zero, 0.979f, new Color32(11, 18, 23, 250));
 
-            float halfSweep = MenuSectorAngle * 0.5f - MenuWedgeGap;
             for (int i = 0; i < MenuActions.Length; i++)
             {
                 float angle = i * MenuSectorAngle;
-                wheel.Wedge(angle, halfSweep, MenuInnerRadius, MenuOuterRadius, new Color32(57, 72, 81, 255));
-                wheel.Wedge(angle, halfSweep - 0.55f, MenuInnerRadius + 0.005f, MenuOuterRadius - 0.005f,
+                wheel.Wedge(angle, MenuHalfGap, MenuInnerRadius, MenuOuterRadius, new Color32(57, 72, 81, 255));
+                wheel.Wedge(angle, MenuHalfGap + 0.005f, MenuInnerRadius + 0.005f, MenuOuterRadius - 0.005f,
                     new Color32(25, 36, 44, 255));
-                wheel.Wedge(angle, halfSweep - 2f, MenuOuterRadius - 0.018f, MenuOuterRadius - 0.005f,
+                wheel.Wedge(angle, MenuHalfGap + 0.035f, MenuOuterRadius - 0.018f, MenuOuterRadius - 0.005f,
                     new Color32(46, 63, 72, 255));
             }
 
@@ -36,10 +35,10 @@ namespace MissionGunner
 
             // One highlight is enough. IMGUI rotates it to the selected sector when drawing.
             var highlight = new MenuTexture(wheelSize);
-            highlight.Wedge(0f, halfSweep, MenuInnerRadius, MenuOuterRadius, MenuAccent);
-            highlight.Wedge(0f, halfSweep - 0.65f, MenuInnerRadius + 0.009f, MenuOuterRadius - 0.015f,
+            highlight.Wedge(0f, MenuHalfGap, MenuInnerRadius, MenuOuterRadius, MenuAccent);
+            highlight.Wedge(0f, MenuHalfGap + 0.007f, MenuInnerRadius + 0.009f, MenuOuterRadius - 0.015f,
                 new Color32(35, 78, 72, 255));
-            highlight.Wedge(0f, halfSweep - 3f, MenuOuterRadius - 0.028f, MenuOuterRadius - 0.007f, MenuAccent);
+            highlight.Wedge(0f, MenuHalfGap + 0.05f, MenuOuterRadius - 0.028f, MenuOuterRadius - 0.007f, MenuAccent);
 
             _menuIcons = new Texture2D[DefaultMenuActions.Length];
             for (int i = 0; i < _menuIcons.Length; i++) { _menuIcons[i] = BuildMenuIcon((MenuAction)i); }
@@ -51,6 +50,12 @@ namespace MissionGunner
         {
             float radians = angle * Mathf.Deg2Rad;
             return new Vector2(Mathf.Sin(radians), Mathf.Cos(radians));
+        }
+
+        private static float WedgeInsetAngle(float radius, float halfGap)
+        {
+            // Both corners sit the same perpendicular distance from the sector boundary.
+            return Mathf.Asin(halfGap / radius) * Mathf.Rad2Deg;
         }
 
         private static Texture2D BuildMenuIcon(MenuAction action)
@@ -121,15 +126,17 @@ namespace MissionGunner
                 Fill(points, color);
             }
 
-            internal void Wedge(float angle, float halfSweep, float inner, float outer, Color32 color)
+            internal void Wedge(float angle, float halfGap, float inner, float outer, Color32 color)
             {
                 const int steps = 12;
                 var points = new Vector2[(steps + 1) * 2];
+                float innerSweep = MenuSectorAngle * 0.5f - WedgeInsetAngle(inner, halfGap);
+                float outerSweep = MenuSectorAngle * 0.5f - WedgeInsetAngle(outer, halfGap);
                 for (int i = 0; i <= steps; i++)
                 {
-                    Vector2 ray = WheelDirection(angle + Mathf.Lerp(-halfSweep, halfSweep, (float)i / steps));
-                    points[i] = ray * outer;
-                    points[points.Length - 1 - i] = ray * inner;
+                    float progress = (float)i / steps;
+                    points[i] = WheelDirection(angle + Mathf.Lerp(-outerSweep, outerSweep, progress)) * outer;
+                    points[points.Length - 1 - i] = WheelDirection(angle + Mathf.Lerp(-innerSweep, innerSweep, progress)) * inner;
                 }
                 Fill(points, color);
             }
