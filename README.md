@@ -963,10 +963,25 @@ Under `[Squad tactics]`:
 | `Keep squad together` | `true` | The leader does not sprint away from lagging followers. |
 | `Watch the contact` | `true` | Idle squadmates watch the squad's last contact. |
 | `Flanking support` | `true` | Send a nearby squad round the flank of a squad in contact. |
+| `Infantry maneuvers` | `true` | Let AI infantry on both teams initiate flank attacks, covered advances, and withdrawals. |
 | `Flanking range (metres)` | `250` | How far a squad may be from the enemy to be sent. |
 | `Commander awareness` | `true` | Order priorities follow what the team has seen. |
 | `Hold the objective` | `true` | A squad keeps its order for two minutes instead of being re-tasked as soon as it stops moving. |
 | `Log diagnostics` | `false` | Log flanking moves, lost points and orders held. |
+
+When a nearby squad is available, **Flanking support** can send it around the contact. A squad
+fighting on its own can split into two elements with **Infantry maneuvers**:
+
+- **Hammer and anvil.** The leader and support gunners establish a firing position. Once they can
+  cover the move, the other element swings to the side and closes from that angle.
+- **Covered advance.** When a flank is unavailable or the squad is too small for one, the two
+  elements advance in turn, with one staying back to cover the other.
+- **Withdrawal.** A squad taking heavy fire steps back in two groups. The first group gets set
+  before the second leaves its position.
+
+The squads keep their original objective and return to it after the maneuver. A blocked route
+or a new order can end the maneuver early. Vehicle crews, scripted paths, and squads with a
+player keep their existing orders.
 
 ## Feature 9 - ear pro
 

@@ -527,6 +527,17 @@ namespace MissionGunner
             }
         }
 
+        [HarmonyPatch(typeof(Squad), "CompletingOrderStandingStill")]
+        private static class SquadManeuverStandStillPatch
+        {
+            private static bool Prefix(Squad __instance, ref bool __result)
+            {
+                if (!Tactics.Maneuvering(__instance)) { return true; }
+                __result = true;
+                return false;
+            }
+        }
+
         // Squad.RequestNewOrder: a squad that is only waiting - for the player to mount up, for the
         // lift, for a door - has no leader path, and vanilla reads that after three seconds as "give
         // it another job". That re-tasks it every few seconds and can land it on the other side of

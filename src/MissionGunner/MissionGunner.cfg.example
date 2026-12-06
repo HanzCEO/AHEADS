@@ -297,6 +297,9 @@ Watch the contact = true
 # Default value: true
 Flanking support = true
 
+## Let AI infantry split into covering and moving elements during its own orders.
+Infantry maneuvers = true
+
 ## How far from the enemy a squad may be to be sent round its flank.
 # Setting type: Single
 # Default value: 250

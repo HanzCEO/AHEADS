@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Pathfinding;
 using BepInEx.Configuration;
 using UnityEngine;
 
@@ -622,7 +621,7 @@ namespace MissionGunner
                 if (ai == null || ai.actor == null || ai.actor.dead || ai.IsEnteringVehicle() ||
                     ai.IsFollowingScriptedPath() || ai.isDefaultMovementOverridden) { continue; }
                 // Vanilla marks this after Goto. Set it first so BotNav accepts the one-shot path.
-                StopCommandMovement(ai);
+                BotNav.StopMovement(ai);
                 ai.MarkCompletingPlayerMoveOrder();
             }
         }
@@ -677,7 +676,7 @@ namespace MissionGunner
             {
                 if (!Usable(ai) || ai.IsEnteringVehicle() || ai.IsFollowingScriptedPath() ||
                     ai.isDefaultMovementOverridden) { continue; }
-                if (ai.isCompletingPlayerMoveOrder) { StopCommandMovement(ai); }
+                if (ai.isCompletingPlayerMoveOrder) { BotNav.StopMovement(ai); }
                 ai.isCompletingPlayerMoveOrder = false;
                 ai.LeaveCover();
             }
@@ -1694,7 +1693,7 @@ namespace MissionGunner
             command.Moving = false;
             command.Until = until;
             // Drop the old route even if there is nowhere to take cover.
-            if (!ai.IsInCover()) { StopCommandMovement(ai); ai.LeaveCover(); }
+            if (!ai.IsInCover()) { BotNav.StopMovement(ai); ai.LeaveCover(); }
             CheckHeldCover(command, true);
             ai.OverrideDefaultMovement();
         }
@@ -1716,7 +1715,7 @@ namespace MissionGunner
             if (current != null && ai.IsMovingToCover() && !ai.HasPath())
             {
                 command.FailedCover = current;
-                StopCommandMovement(ai);
+                BotNav.StopMovement(ai);
                 ai.LeaveCover();
                 current = null;
             }
@@ -1727,11 +1726,11 @@ namespace MissionGunner
                 command.WatchLane, command.FailedCover);
             if (next == null)
             {
-                if (ai.IsMovingToCover()) { StopCommandMovement(ai); ai.LeaveCover(); }
+                if (ai.IsMovingToCover()) { BotNav.StopMovement(ai); ai.LeaveCover(); }
                 return;
             }
 
-            StopCommandMovement(ai);
+            BotNav.StopMovement(ai);
             ai.ReleaseDefaultMovementOverride();
             try { command.Sheltered = ai.EnterCover(next); }
             finally { ai.OverrideDefaultMovement(); }
@@ -1766,7 +1765,7 @@ namespace MissionGunner
             }
 
             ai.OverrideDefaultMovement();
-            StopCommandMovement(ai);
+            BotNav.StopMovement(ai);
             ai.Goto(point, true);
 
             var command = CommandFor(ai);
@@ -1786,15 +1785,6 @@ namespace MissionGunner
             command = new FieldCommand { Ai = ai };
             Commands.Add(command);
             return command;
-        }
-
-        private static void StopCommandMovement(AiActorController ai)
-        {
-            // Cancel the pending calculation as well as the active route so a late callback
-            // cannot put a holding squadmate back on the old path.
-            var seeker = ai.GetComponent<Seeker>();
-            if (seeker != null) { seeker.CancelCurrentPathRequest(); }
-            ai.CancelPath(true);
         }
 
         private static FieldCommand FindCommand(AiActorController ai)
@@ -1852,7 +1842,7 @@ namespace MissionGunner
 
             if (ai.actor != null && !ai.actor.IsSeated() && !ai.IsFollowingScriptedPath() && !ai.IsEnteringVehicle())
             {
-                StopCommandMovement(ai);
+                BotNav.StopMovement(ai);
             }
             ai.ReleaseDefaultMovementOverride();
 

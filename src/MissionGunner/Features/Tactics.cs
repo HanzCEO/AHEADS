@@ -108,6 +108,7 @@ namespace MissionGunner
             internal bool Located;
             internal float Seen = -999f;
             internal float LastSupported = -999f;
+            internal float NextManeuver;
 
             /// <summary>
             /// The enemy the contact is, when the squad is fighting a man rather than hearing a
@@ -184,6 +185,7 @@ namespace MissionGunner
 
         internal static void Reset()
         {
+            while (Maneuvers.Count > 0) { ReleaseManeuver(Maneuvers.Count - 1, false); }
             Squads.Clear();
             Holds.Clear();
             Flanks.Clear();
@@ -207,6 +209,8 @@ namespace MissionGunner
             // Platoon coordination sends squads to support through the same flanks, so they are
             // looked after whenever either feature is on.
             bool on = On;
+            bool infantry = on && InfantryManeuvers.Value;
+            if (!infantry && Maneuvers.Count > 0) { TickInfantryManeuvers(Time.time, false); }
             if ((!on && !Platoon.On) || GameManager.instance == null || ActorManager.instance == null ||
                 Time.time < _nextTick)
             {
@@ -229,6 +233,7 @@ namespace MissionGunner
                 }
 
                 UpdateSquads();
+                if (infantry) { TickInfantryManeuvers(Time.time, true); }
 
                 if (Time.time >= _nextSquadPass)
                 {
@@ -238,6 +243,11 @@ namespace MissionGunner
                     {
                         StartFlanks(0);
                         StartFlanks(1);
+                    }
+                    if (infantry)
+                    {
+                        StartInfantryManeuvers(0, Time.time);
+                        StartInfantryManeuvers(1, Time.time);
                     }
                 }
 
@@ -589,7 +599,7 @@ namespace MissionGunner
                 }
 
                 if (!intel.Located || now - intel.Seen > ContactFresh || !pinned.IsTakingFire() ||
-                    now - intel.LastSupported < FlankCooldown || IsHelping(pinned))
+                    now - intel.LastSupported < FlankCooldown || IsHelping(pinned) || Maneuvering(pinned))
                 {
                     continue;
                 }
@@ -695,7 +705,7 @@ namespace MissionGunner
             {
                 var squad = squads[i];
                 if (squad == null || squad == pinned || squad.disbanded || squad.HasPlayerLeader() ||
-                    squad.HasSquadVehicle() || squad.members.Count < 2 || IsFlanking(squad) ||
+                    squad.HasSquadVehicle() || squad.members.Count < 2 || IsFlanking(squad) || Maneuvering(squad) ||
                     (eligible != null && !eligible(squad)))
                 {
                     continue;
@@ -909,6 +919,11 @@ namespace MissionGunner
                 return;
             }
 
+            for (int i = Maneuvers.Count - 1; i >= 0; i--)
+            {
+                if (Maneuvers[i].Squad == squad && Maneuvers[i].Order != order) { ReleaseManeuver(i, false); }
+            }
+
             if (!On || !HoldOrders.Value || order == null || order.isIssuedByPlayer)
             {
                 Holds.Remove(squad);
@@ -993,6 +1008,8 @@ namespace MissionGunner
             {
                 return true;
             }
+
+            if (Maneuvering(squad)) { return false; }
 
             Hold hold;
             if (!Holds.TryGetValue(squad, out hold) || hold.Order != order)

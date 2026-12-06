@@ -31,6 +31,15 @@ namespace MissionGunner
     /// </summary>
     internal static class BotNav
     {
+        internal static void StopMovement(AiActorController bot)
+        {
+            // Cancel the pending calculation as well as the active route so its callback cannot
+            // put a holding bot back on the old path.
+            var seeker = bot.GetComponent<Seeker>();
+            if (seeker != null) { seeker.CancelCurrentPathRequest(); }
+            bot.CancelPath(true);
+        }
+
         internal static ConfigEntry<bool> Enabled;
 
         /// <summary>Enabled, and the "Bot Navigation" box on the "AHEADS: Bot Mechanics" mutator is ticked.</summary>

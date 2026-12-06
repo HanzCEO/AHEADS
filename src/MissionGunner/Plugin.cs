@@ -189,6 +189,11 @@ namespace MissionGunner
                 "When a squad is in a firefight, one nearby squad that is not fighting moves to a point " +
                 "beside the enemy, on the side it is already on, then returns to its own order."));
 
+            Tactics.InfantryManeuvers = Mutators.Expose(Mutators.Feature.Tactics, "tacticsInfantryManeuvers", Config.Bind(
+                "Squad tactics", "Infantry maneuvers", true,
+                "AI infantry squads divide into a covering element and a maneuver element. " +
+                "They hook around infantry contacts, advance in short bounds, or withdraw by turns under heavy fire."));
+
             Tactics.FlankRange = Mutators.Expose(Mutators.Feature.Tactics, "tacticsFlankRange", Config.Bind(
                 "Squad tactics", "Flanking range (metres)", 250f,
                 new ConfigDescription(
