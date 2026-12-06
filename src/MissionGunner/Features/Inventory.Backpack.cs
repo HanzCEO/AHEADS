@@ -213,14 +213,7 @@ namespace MissionGunner
             Vector3 from = player.CenterPosition();
             Vector3 delta = item.transform.position - from;
             if (delta.sqrMagnitude > PickupRange * PickupRange) { return false; }
-            var hits = Physics.RaycastAll(from, delta.normalized, delta.magnitude,
-                Projectile.HIT_MASK_NO_FIRST_PERSON_MODEL_COLLISION & ~(1 << ItemLayer), QueryTriggerInteraction.Ignore);
-            foreach (var hit in hits)
-            {
-                var owner = OwnerOf(hit.collider);
-                if (owner != player && (owner == null || !owner.dead)) { return false; }
-            }
-            return true;
+            return !PickupBlocked(player, new Ray(from, delta.normalized), delta.magnitude);
         }
 
         private static readonly List<InventoryItem> Vicinity = new List<InventoryItem>();

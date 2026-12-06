@@ -119,10 +119,6 @@ namespace MissionGunner
         private const float GroundBelow = 500f;         // how far below it the ground is looked for
         private const float LostDepth = 1.0f;           // water deeper than this keeps what falls in
 
-        // Unity's built-in "Ignore Raycast" layer. The game's own hit, ground and use masks all leave
-        // it out, so a round, a bot's eyes and the game's own use ray all pass straight through an
-        // item; only this feature's crosshair ray asks for it by name.
-        internal const int ItemLayer = 2;
         private static readonly RaycastHit[] GroundHits = new RaycastHit[16];
 
         // The model is built only when the player is this close.
@@ -706,11 +702,8 @@ namespace MissionGunner
         /// <summary>
         /// The item under the crosshair, or null.
         ///
-        /// Everything along the ray is looked at in order, not just the first thing hit. The first
-        /// thing is very often not the item: the player's own body when looking down at their feet, a
-        /// corpse lying across the rifle it dropped, or a trigger volume such as a capture zone. Those
-        /// are passed over. Solid level geometry is not - a rifle on the other side of a wall stays
-        /// there.
+        /// Compare pickup bounds directly and query physics only to find obstructions. The pickup
+        /// bounds never enter Unity's collision or trigger systems.
         /// </summary>
         private static InventoryItem Aimed(Camera camera, Actor player)
         {
@@ -723,53 +716,35 @@ namespace MissionGunner
             _aimFrame = Time.frameCount;
             _aimItem = null;
 
-            var transform = camera.transform;
-            int mask = Projectile.HIT_MASK_NO_FIRST_PERSON_MODEL_COLLISION | (1 << ItemLayer);
-            var hits = Physics.RaycastAll(transform.position, transform.forward, PickupRange, mask,
-                                          QueryTriggerInteraction.Collide);
-            if (hits == null || hits.Length == 0)
+            var ray = new Ray(camera.transform.position, camera.transform.forward);
+            float nearest = PickupRange;
+            foreach (var item in Items)
             {
-                return null;
+                float distance;
+                if (item != null && item.Pickable() && item.IntersectsPickup(ray, out distance) && distance < nearest)
+                {
+                    nearest = distance;
+                    _aimItem = item;
+                }
             }
 
-            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            if (_aimItem != null && PickupBlocked(player, ray, nearest)) { _aimItem = null; }
+            return _aimItem;
+        }
 
-            for (int i = 0; i < hits.Length; i++)
+        private static bool PickupBlocked(Actor player, Ray ray, float distance)
+        {
+            if (distance <= 0f) { return false; }
+            var hits = Physics.RaycastAll(ray, distance, Projectile.HIT_MASK_NO_FIRST_PERSON_MODEL_COLLISION,
+                QueryTriggerInteraction.Ignore);
+            foreach (var hit in hits)
             {
-                var collider = hits[i].collider;
-                if (collider == null)
-                {
-                    continue;
-                }
-
-                var item = collider.GetComponent<InventoryItem>();
-                if (item != null)
-                {
-                    if (item.Pickable())
-                    {
-                        _aimItem = item;
-                        return item;
-                    }
-
-                    continue;
-                }
-
-                if (collider.isTrigger)
-                {
-                    continue;
-                }
-
-                // The player's own body, and the dead: neither is in the way of a hand reaching down.
-                var actor = OwnerOf(collider);
-                if (actor != null && (actor == player || actor.dead))
-                {
-                    continue;
-                }
-
-                return null;
+                if (hit.collider == null) { continue; }
+                var owner = OwnerOf(hit.collider);
+                if (owner == null || (owner != player && !owner.dead)) { return true; }
             }
 
-            return null;
+            return false;
         }
 
         private static Actor OwnerOf(Collider collider)
@@ -1304,6 +1279,11 @@ namespace MissionGunner
             {
                 return false;
             }
+            RaycastHit support;
+            if (!FindSupport(point + Vector3.up * 0.3f, 3f, null, out support) || InDeepWater(support.point))
+            {
+                return false;
+            }
 
             Prune();
             string name = definition != null ? definition.Name : NameOf(entry);
@@ -1312,40 +1292,10 @@ namespace MissionGunner
             try
             {
                 go = new GameObject("AHEADS item " + name);
-                go.SetActive(false);
-                go.layer = ItemLayer;
-
-                var body = go.AddComponent<Rigidbody>();
-                body.mass = 3f;
-                body.drag = 0.5f;
-                body.angularDrag = 0.8f;
-                body.interpolation = RigidbodyInterpolation.Interpolate;
-                body.collisionDetectionMode = CollisionDetectionMode.Continuous;
-
-                // A trigger on a layer nothing but the crosshair asks for: findable by this feature's
-                // ray, invisible to rounds, bots, the game's use ray and anyone walking over it.
-                var box = go.AddComponent<BoxCollider>();
-                box.isTrigger = true;
-                box.size = new Vector3(0.65f, 0.5f, 0.65f);
-
-                // Separate solid collider: once the weapon has landed, this one is removed. The
-                // crosshair trigger above stays available for pickup without blocking anything.
-                var solid = new GameObject("temporary physics");
-                solid.layer = ItemLayer;
-                solid.transform.SetParent(go.transform, false);
-                var collision = solid.AddComponent<BoxCollider>();
-                collision.size = new Vector3(0.5f, 0.12f, 0.2f);
-
                 var item = go.AddComponent<InventoryItem>();
-                item.Setup(entry, ammo, point, body, collision, box);
+                item.Setup(entry, ammo, support);
                 item.Definition = definition;
                 item.Quantity = quantity;
-
-                go.transform.position = point + Vector3.up * 0.35f;
-                go.transform.rotation = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
-                go.SetActive(true);
-                body.velocity = Vector3.up * 0.7f + Random.insideUnitSphere * 0.4f;
-                body.angularVelocity = Random.insideUnitSphere * 4f;
 
                 Items.Add(item);
             }
@@ -1699,31 +1649,32 @@ namespace MissionGunner
         private bool _building;
         private bool _built;
         private bool _consumed;
-        private Rigidbody _body;
-        private BoxCollider _solid;
-        private BoxCollider _pickup;
-        private Vector3 _spawnGround;
         private Vector3 _restPoint;
         private Vector3 _restNormal;
         private Vector3 _size;
-        private bool _physicsFinished;
-        private const float MinimumTumbleSeconds = 0.35f;
-        private const float PhysicsSeconds = 3f;
+        private Vector3 _pickupSize = new Vector3(0.65f, 0.5f, 0.65f);
         private const float GroundClearance = 0.012f;
 
-        internal void Setup(WeaponManager.WeaponEntry entry, Inventory.Ammo ammo, Vector3 ground,
-                            Rigidbody body, BoxCollider solid, BoxCollider pickup)
+        internal void Setup(WeaponManager.WeaponEntry entry, Inventory.Ammo ammo, RaycastHit support)
         {
             Entry = entry;
             Ammo = ammo ?? new Inventory.Ammo();
             _born = Time.time;
             _life = Inventory.ItemSeconds;
             _lifeCheckedAt = Time.time + 0.5f;
-            _spawnGround = ground;
-            _body = body;
-            _solid = solid;
-            _pickup = pickup;
-            _size = solid.size;
+            _restPoint = support.point;
+            _restNormal = support.normal;
+            _size = new Vector3(0.5f, 0.12f, 0.2f);
+            transform.rotation = Quaternion.FromToRotation(Vector3.up, _restNormal) *
+                Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
+            PlaceOnSupport(false);
+        }
+
+        internal bool IntersectsPickup(Ray ray, out float distance)
+        {
+            Quaternion inverse = Quaternion.Inverse(transform.rotation);
+            var local = new Ray(inverse * (ray.origin - transform.position), inverse * ray.direction);
+            return new Bounds(Vector3.zero, _pickupSize).IntersectRay(local, out distance);
         }
 
         internal bool Pickable()
@@ -1747,16 +1698,6 @@ namespace MissionGunner
             }
 
             float age = Time.time - _born;
-            if (!_physicsFinished && (age >= PhysicsSeconds ||
-                (age >= MinimumTumbleSeconds && _body.IsSleeping())))
-            {
-                if (!Settle())
-                {
-                    Consume();
-                    return;
-                }
-            }
-
             var player = LocalPlayer.actor;
             bool alive = player != null && !player.dead;
             float distance = alive ? (transform.position - player.Position()).sqrMagnitude : float.MaxValue;
@@ -1810,13 +1751,19 @@ namespace MissionGunner
                     FitModel(parcel);
                 }
                 _built = true;
+                _building = false;
                 yield break;
             }
+
+            // Instantiate under an inactive parent so gameplay and physics components never run.
+            var visualRoot = new GameObject("visual only");
+            visualRoot.SetActive(false);
+            visualRoot.transform.SetParent(transform, false);
             GameObject model = null;
 
             try
             {
-                model = Instantiate(Entry.prefab);
+                model = Instantiate(Entry.prefab, visualRoot.transform, false);
                 model.name = "model";
                 model.SetActive(false);
 
@@ -1840,22 +1787,12 @@ namespace MissionGunner
                         third.localScale = new Vector3(scale, scale, scale);
                     }
 
-                    Destroy(weapon);
                 }
-
-                // A weapon prefab can carry colliders for its own melee and hit detection. On the
-                // ground it must not be a solid object: the item's own trigger is what the crosshair
-                // finds, and nothing else should be able to bump into it.
-                var colliders = model.GetComponentsInChildren<Collider>(true);
-                for (int i = 0; i < colliders.Length; i++)
-                {
-                    colliders[i].enabled = false;
-                }
+                StripToVisuals(model);
 
                 // On the ground, a weapon does not float where a hand held it. It is laid flat below,
                 // once the model is there to be measured - which way "flat" is depends on how the
                 // prefab happens to be built, and guessing it wrong is what stood rifles on end.
-                model.transform.SetParent(transform, false);
                 model.transform.localPosition = Vector3.zero;
                 model.transform.localRotation = Quaternion.identity;
             }
@@ -1873,7 +1810,7 @@ namespace MissionGunner
 
             yield return null;
 
-            if (this == null)
+            if (this == null || _consumed)
             {
                 yield break;
             }
@@ -1887,7 +1824,12 @@ namespace MissionGunner
                     Destroy(model);
                 }
 
+                Destroy(visualRoot);
                 model = BoxModel(transform);
+            }
+            else
+            {
+                visualRoot.SetActive(true);
             }
 
             if (model == null)
@@ -1903,7 +1845,27 @@ namespace MissionGunner
             _building = false;
         }
 
-        /// <summary>Centers the third-person mesh on the same axes as the physics and pickup boxes.</summary>
+        private static void StripToVisuals(GameObject model)
+        {
+            foreach (var component in model.GetComponentsInChildren<Component>(true))
+            {
+                if (component == null || component is Transform || component is MeshFilter ||
+                    component is MeshRenderer || component is SkinnedMeshRenderer || component is LODGroup)
+                {
+                    continue;
+                }
+
+                var collider = component as Collider;
+                if (collider != null) { collider.enabled = false; }
+                var body = component as Rigidbody;
+                if (body != null) { body.detectCollisions = false; }
+                var behaviour = component as Behaviour;
+                if (behaviour != null) { behaviour.enabled = false; }
+                Destroy(component);
+            }
+        }
+
+        /// <summary>Centers the mesh on the same axes as the pickup bounds.</summary>
         private void FitModel(GameObject model)
         {
             var renderers = model.GetComponentsInChildren<Renderer>();
@@ -1912,8 +1874,7 @@ namespace MissionGunner
                 return;
             }
 
-            // Renderer bounds are world-aligned. Measure with the model squared up without
-            // touching the item's live rigidbody or depending on the angle it landed at.
+            // Renderer bounds are world-aligned. Square up the model before measuring it.
             Vector3 origin = model.transform.position;
             model.transform.rotation = Quaternion.identity;
             Quaternion flat = Quaternion.FromToRotation(Axis(Thinnest(ModelBounds(renderers).size)), Vector3.up);
@@ -1929,17 +1890,10 @@ namespace MissionGunner
 
             model.transform.localPosition = origin - bounds.center;
             _size = size;
-            _pickup.size = new Vector3(Mathf.Max(0.35f, size.x + 0.15f),
-                                       Mathf.Max(0.3f, size.y + 0.2f),
-                                       Mathf.Max(0.35f, size.z + 0.15f));
-            if (_physicsFinished)
-            {
-                PlaceOnSupport(true);
-            }
-            else
-            {
-                _solid.size = Vector3.Max(size, Vector3.one * 0.04f);
-            }
+            _pickupSize = new Vector3(Mathf.Max(0.35f, size.x + 0.15f),
+                                      Mathf.Max(0.3f, size.y + 0.2f),
+                                      Mathf.Max(0.35f, size.z + 0.15f));
+            PlaceOnSupport(true);
         }
 
         private static Bounds ModelBounds(Renderer[] renderers)
@@ -1951,47 +1905,6 @@ namespace MissionGunner
             }
 
             return bounds;
-        }
-
-        private bool Settle()
-        {
-            // Use the simulated pose even when the rendered rigidbody is interpolated. If the
-            // toss carried the item off an edge or onto a vehicle, retry at its original drop point.
-            RaycastHit support;
-            Vector3 above = Vector3.up * 0.3f;
-            if (!Inventory.FindSupport(_body.position + above, 3f, null, out support) &&
-                !Inventory.FindSupport(_spawnGround + above, 3f, null, out support))
-            {
-                return false;
-            }
-
-            if (Inventory.InDeepWater(support.point))
-            {
-                return false;
-            }
-
-            _restPoint = support.point;
-            _restNormal = support.normal;
-            Quaternion rotation = _body.rotation;
-            Vector3 side = rotation * Vector3.up;
-            if (Vector3.Dot(side, _restNormal) < 0f)
-            {
-                side = -side;
-            }
-
-            // Put the nearest broad face against the slope with the smallest possible turn.
-            rotation = Quaternion.FromToRotation(side, _restNormal) * rotation;
-            _solid.enabled = false;
-            _body.interpolation = RigidbodyInterpolation.None;
-            _body.collisionDetectionMode = CollisionDetectionMode.Discrete;
-            _body.isKinematic = true;
-            Destroy(_solid.gameObject);
-            Destroy(_body);
-            _physicsFinished = true;
-
-            transform.rotation = rotation;
-            PlaceOnSupport(_built);
-            return true;
         }
 
         private void PlaceOnSupport(bool fitSurface)
@@ -2056,10 +1969,10 @@ namespace MissionGunner
                 var box = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 box.name = "model";
 
-                // CreatePrimitive brings its own collider, which would be a solid object on the ground.
                 var collider = box.GetComponent<Collider>();
                 if (collider != null)
                 {
+                    collider.enabled = false;
                     Destroy(collider);
                 }
 

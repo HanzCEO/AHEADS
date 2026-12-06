@@ -1611,18 +1611,14 @@ shot out of a helicopter drops its kit on the ground under it. A drop is pulled 
 in front of it, rather than landing on the far side. Kit that would land in water deeper than a metre,
 or over nothing at all, is lost.
 
-**Rounds go through it.** An item's *pickup* volume is a trigger on Unity's `Ignore Raycast` layer,
-which the game's hit, ground and use masks all leave out. On the default layer, a pile of kit was a
-target the game's own projectile ray could stop on.
+**Dropped kit has no physics or pickup collider.** It sits on the nearest suitable ground as soon
+as it drops. Inventory checks the crosshair against the item's own rotated bounds and uses a separate
+ray to check for walls. Players, vehicles, and projectiles pass through the item from the moment it
+appears.
 
-**A drop tumbles briefly.** A rigidbody and a solid box handle the toss and impacts. Once the body
-sleeps or three seconds pass, the item checks the ground beneath it and turns its nearest broad face
-to follow the slope. The rigidbody and solid box are then removed, leaving the pickup trigger in place.
-
-Weapon prefabs can use different axes and pivots. When a model loads, its thinnest axis is aligned
-with the box's vertical axis and its mesh is centered on the box. That lets the same resting pose
-work whether the model loads during the drop or when the player approaches later. Short ground checks
-under both ends of the mesh account for small bumps around the resting point.
+When a weapon model loads, its visual mesh is aligned to the slope. Short ground checks under both
+ends of the mesh account for small bumps around the resting point. The model stays inactive while
+its gameplay and physics components are stripped.
 
 **Ammunition is the item's, not a fresh loadout.** A rifle picked up off a corpse is exactly as loaded
 as the man who dropped it, down to the half magazine. The game's own blueprint pickups write to the
