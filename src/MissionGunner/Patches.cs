@@ -471,7 +471,7 @@ namespace MissionGunner
         {
             private static void Postfix(StrategyUi __instance, Vector3 ___clickedWorldPoint)
             {
-                SquadMap.ShowSupportOrder(__instance, ___clickedWorldPoint);
+                SquadMap.ShowPositionOrders(__instance, ___clickedWorldPoint);
             }
         }
 
@@ -482,7 +482,6 @@ namespace MissionGunner
             {
                 yield return AccessTools.Method(typeof(FpsActorController), "SquadOrderGoto");
                 yield return AccessTools.Method(typeof(FpsActorController), "SquadOrderAttack");
-                yield return AccessTools.Method(typeof(FpsActorController), "SquadOrderDefend");
                 yield return AccessTools.Method(typeof(FpsActorController), "SquadOrderRegroup");
                 yield return AccessTools.Method(typeof(FpsActorController), "SquadOrderEnterVehicle");
                 yield return AccessTools.Method(typeof(FpsActorController), "SquadOrderCommandeerVehicle");
@@ -492,6 +491,17 @@ namespace MissionGunner
             private static void Prefix(MethodBase __originalMethod, object[] __args)
             {
                 Lltb.BeforePlayerOrder(__originalMethod.Name, __args);
+            }
+        }
+
+        [HarmonyPatch(typeof(FpsActorController), "SquadOrderDefend")]
+        private static class PlayerDefendOrderPatch
+        {
+            private static bool Prefix(SpawnPoint point)
+            {
+                if (Lltb.AssignDefense(point)) { return false; }
+                Lltb.BeforePlayerOrder("SquadOrderDefend", new object[] { point });
+                return true;
             }
         }
 

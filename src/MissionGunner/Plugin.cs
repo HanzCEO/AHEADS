@@ -359,16 +359,14 @@ namespace MissionGunner
 
             Lltb.CommandsEnabled = Mutators.Expose(Mutators.Feature.Brotherhood, "ordersCommandsEnabled", Config.Bind(
                 "Fire team orders", "Enabled", true,
-                "Master switch for the two drills the player can call. Cover me: the riflemen and the " +
-                "automatic rifleman take cover where they stand and cover the player's move, while the " +
-                "leader and the specialists go with the player. Break contact: the team bounds back " +
-                "out of the fight, one element covering while the other moves."), label: "Fire team orders enabled", header: "Fire Team Orders");
+                "Enables fire team drills, the squad command wheel, and infantry hold and defend orders."),
+                label: "Fire team orders enabled", header: "Fire Team Orders");
 
             Lltb.CommandMenuKey = Mutators.Expose(Mutators.Feature.Brotherhood, "ordersCommandMenuKey", Config.Bind("Fire team orders", "Command menu key",
                 new KeyboardShortcut(KeyCode.B), "Open or close the squad command wheel."));
             Lltb.CommandMenuLayout = Mutators.Expose(Mutators.Feature.Brotherhood, "ordersCommandMenuLayout", Config.Bind("Fire team orders", "Command menu layout",
-                "Cover,Support,Break,Regroup",
-                "Four comma-separated actions clockwise from the top. Options: Cover, Support, Break, Regroup."));
+                "Cover,Support,Break,Regroup,HoldHere,HoldThere",
+                "Six comma-separated actions clockwise from the top. Options: Cover, Support, Break, Regroup, HoldHere, HoldThere."));
 
             Lltb.CoverKey = Mutators.Expose(Mutators.Feature.Brotherhood, "ordersCoverKey", Config.Bind(
                 "Fire team orders", "Cover me", new KeyboardShortcut(KeyCode.H),

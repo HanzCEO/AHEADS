@@ -39,6 +39,8 @@ namespace MissionGunner
                 return false;
             }
 
+            if (Lltb.TryGetPositionOrder(squad, out position, out label)) { return true; }
+
             var order = squad.order;
             if (order == null ||
                 (order.target == null && order.targetSquad == null && !order.hasOverrideTargetPosition))

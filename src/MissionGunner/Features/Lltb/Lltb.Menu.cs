@@ -9,12 +9,14 @@ namespace MissionGunner
         internal static Mutators.Setting<KeyboardShortcut> CommandMenuKey;
         internal static Mutators.Setting<string> CommandMenuLayout;
 
-        private enum MenuAction { Cover, Support, Break, Regroup }
-        private static readonly MenuAction[] MenuActions =
-            { MenuAction.Cover, MenuAction.Support, MenuAction.Break, MenuAction.Regroup };
+        private enum MenuAction { Cover, Support, Break, Regroup, HoldHere, HoldThere }
+        private static readonly MenuAction[] DefaultMenuActions =
+            { MenuAction.Cover, MenuAction.Support, MenuAction.Break, MenuAction.Regroup, MenuAction.HoldHere, MenuAction.HoldThere };
+        private static readonly MenuAction[] MenuActions = (MenuAction[])DefaultMenuActions.Clone();
         private static readonly string[] MenuNames =
-            { "COVER ME", "SUPPORT POSITION", "BREAK CONTACT", "CONSOLIDATE" };
-        private static readonly Texture2D[] MenuTextures = new Texture2D[5];
+            { "COVER ME", "SUPPORT\nPOSITION", "BREAK\nCONTACT", "CONSOLIDATE", "HOLD HERE", "HOLD THERE" };
+        private static readonly Texture2D[] MenuTextures = new Texture2D[MenuActions.Length + 1];
+        private static readonly float MenuSectorAngle = 360f / MenuActions.Length;
         private static FpsActorController _menuController;
         private static bool _savedCursorOverride;
         private static bool _commandMenuOpen;
@@ -88,13 +90,12 @@ namespace MissionGunner
             if (layout == _menuLayout) { return; }
             _menuLayout = layout;
             string[] parts = (layout ?? "").Split(',');
-            MenuAction[] defaults = { MenuAction.Cover, MenuAction.Support, MenuAction.Break, MenuAction.Regroup };
             for (int i = 0; i < MenuActions.Length; i++)
             {
                 MenuAction action;
                 MenuActions[i] = i < parts.Length &&
                     Enum.TryParse<MenuAction>(parts[i].Trim(), true, out action) && Enum.IsDefined(typeof(MenuAction), action)
-                    ? action : defaults[i];
+                    ? action : DefaultMenuActions[i];
             }
         }
 
@@ -105,6 +106,13 @@ namespace MissionGunner
                 case MenuAction.Cover: CoverMe(); break;
                 case MenuAction.Support: AssignSupport(); break;
                 case MenuAction.Break: BreakContact(); break;
+                case MenuAction.HoldHere:
+                    AssignPosition(LocalPlayer.actor.Position(), null, true);
+                    break;
+                case MenuAction.HoldThere:
+                    Vector3 mark;
+                    if (CanOrderPosition() && AimMark(out mark)) { AssignPosition(mark, null, false); }
+                    break;
                 case MenuAction.Regroup:
                     if (_drill == Drill.Cover) { BeginPeel(); }
                     else if (_drill != Drill.None && _drill != Drill.Consolidate) { BeginConsolidation(); }
@@ -128,7 +136,7 @@ namespace MissionGunner
             if (offset.magnitude >= radius * 0.28f && offset.magnitude <= radius)
             {
                 float angle = Mathf.Atan2(offset.x, -offset.y) * Mathf.Rad2Deg;
-                _menuHover = Mathf.FloorToInt((angle + 405f) % 360f / 90f);
+                _menuHover = MenuSector(angle);
             }
 
             if (Event.current.type == EventType.MouseDown && Event.current.button == 0)
@@ -149,20 +157,25 @@ namespace MissionGunner
 
             for (int i = 0; i < MenuActions.Length; i++)
             {
-                float angle = i * Mathf.PI * 0.5f;
+                float angle = i * MenuSectorAngle * Mathf.Deg2Rad;
                 Vector2 at = center + new Vector2(Mathf.Sin(angle), -Mathf.Cos(angle)) * radius * 0.65f;
-                HudStyle.Text(new Rect(at.x - 75f * scale, at.y - 14f * scale, 150f * scale, 28f * scale),
+                HudStyle.Text(new Rect(at.x - 75f * scale, at.y - 19f * scale, 150f * scale, 38f * scale),
                     MenuNames[(int)MenuActions[i]], _menuStyle, Color.white, 1f);
             }
             HudStyle.Text(new Rect(center.x - 50f * scale, center.y - 12f * scale, 100f * scale, 24f * scale),
                 "SQUAD", _menuStyle, Color.white, 1f);
         }
 
+        private static int MenuSector(float angle)
+        {
+            return Mathf.FloorToInt(Mathf.Repeat(angle + MenuSectorAngle * 0.5f, 360f) / MenuSectorAngle);
+        }
+
         private static void EnsureMenuTextures()
         {
             if (MenuTextures[0] != null) { return; }
             const int size = 256;
-            for (int selected = -1; selected < 4; selected++)
+            for (int selected = -1; selected < MenuActions.Length; selected++)
             {
                 var pixels = new Color32[size * size];
                 for (int y = 0; y < size; y++)
@@ -173,9 +186,10 @@ namespace MissionGunner
                         float dy = y - size * 0.5f;
                         float distance = Mathf.Sqrt(dx * dx + dy * dy) / (size * 0.5f);
                         if (distance > 0.99f) { continue; }
-                        int sector = Mathf.FloorToInt((Mathf.Atan2(dx, dy) * Mathf.Rad2Deg + 405f) % 360f / 90f);
+                        float angle = Mathf.Atan2(dx, dy) * Mathf.Rad2Deg;
+                        int sector = MenuSector(angle);
                         bool border = distance > 0.975f || (distance > 0.28f &&
-                            Mathf.Abs(Mathf.DeltaAngle(sector * 90f, Mathf.Atan2(dx, dy) * Mathf.Rad2Deg)) > 43f);
+                            Mathf.Abs(Mathf.DeltaAngle(sector * MenuSectorAngle, angle)) > MenuSectorAngle * 0.5f - 2f);
                         Color32 color = distance < 0.28f ? new Color32(18, 24, 29, 235) :
                             border ? new Color32(180, 195, 200, 230) :
                             sector == selected ? new Color32(75, 125, 105, 235) : new Color32(22, 33, 39, 220);

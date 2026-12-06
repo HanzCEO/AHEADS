@@ -230,7 +230,7 @@ Log diagnostics = false
 Command menu key = B
 
 ## Four actions clockwise from the top. Available actions are Cover, Support, Break and Regroup.
-Command menu layout = Cover,Support,Break,Regroup
+Command menu layout = Cover,Support,Break,Regroup,HoldHere,HoldThere
 
 ## Master switch for the two drills the player can call. Cover me: the riflemen and the
 ## automatic rifleman take cover where they stand and cover the player's move, while the

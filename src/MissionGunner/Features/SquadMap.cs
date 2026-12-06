@@ -58,8 +58,9 @@ namespace MissionGunner
         private static System.Reflection.FieldInfo _waypoint = AccessTools.Field(typeof(AiActorController), "waypoint");
         private static readonly Dictionary<Squad, Vector3> Annotations = new Dictionary<Squad, Vector3>();
         private static Button _supportButton;
-        private static StrategyUi _supportMap;
-        private static Vector3 _supportPoint;
+        private static Button _holdButton;
+        private static StrategyUi _orderMap;
+        private static Vector3 _orderPoint;
 
         /// <summary>
         /// <c>MinimapUi.minimapOpenness</c>, 0 to 1: how far through its slide the map is. The
@@ -106,41 +107,61 @@ namespace MissionGunner
             get { return StrategyUi.instance != null && StrategyUi.IsOpen(); }
         }
 
-        internal static void ShowSupportOrder(StrategyUi ui, Vector3 point)
+        internal static void ShowPositionOrders(StrategyUi ui, Vector3 point)
         {
             var move = ui.dropdownButtons != null && ui.dropdownButtons.Length > 0 ? ui.dropdownButtons[0] : null;
-            bool available = Lltb.CanAssignMapSupport() && move != null;
-            if (_supportMap == ui && _supportButton != null) { _supportButton.gameObject.SetActive(available); }
-            if (!available) { return; }
-
-            if (_supportMap != ui || _supportButton == null)
+            if (move == null) { return; }
+            bool showSupport = Lltb.CanAssignMapSupport();
+            bool showHold = Lltb.CanOrderPosition();
+            if (_orderMap != ui || _holdButton == null || _supportButton == null)
             {
-                _supportMap = ui;
-                _supportButton = Object.Instantiate(move, move.transform.parent, false);
-                _supportButton.name = "MissionGunner.SupportPosition";
-                _supportButton.onClick = new Button.ButtonClickedEvent();
-                _supportButton.onClick.AddListener(delegate
-                {
-                    if (!Lltb.AssignMapSupport(_supportPoint)) { return; }
-                    SquadPointUi.PlayCommitOrderQuick();
-                    ui.ClearPoint();
-                });
-                var label = _supportButton.GetComponentInChildren<Text>(true);
-                if (label != null) { label.text = "Support Position"; }
+                if (!showSupport && !showHold) { return; }
+                _orderMap = ui;
+                _holdButton = AddMapOrder(move, ui, "Hold Position", Lltb.AssignMapPosition);
+                _supportButton = AddMapOrder(move, ui, "Support Position", Lltb.AssignMapSupport);
             }
+            _holdButton.gameObject.SetActive(showHold);
+            _supportButton.gameObject.SetActive(showSupport);
+            if (!showHold && !showSupport) { return; }
+
+            _orderPoint = point;
+            Vector3 holdPoint = point;
+            _holdButton.interactable = showHold && Lltb.SnapPositionOrder(ref holdPoint);
+            _supportButton.interactable = showSupport && Tactics.SnapToNavmesh(ref point);
 
             var moveRect = (RectTransform)move.transform;
-            var supportRect = (RectTransform)_supportButton.transform;
             if (moveRect.parent.GetComponent<LayoutGroup>() == null)
             {
-                supportRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Max(128f, moveRect.rect.width));
-                float offset = (moveRect.rect.width + supportRect.rect.width) * 0.5f + 4f;
-                float center = moveRect.TransformPoint(moveRect.rect.center).x;
-                supportRect.anchoredPosition = moveRect.anchoredPosition +
-                    Vector2.right * (center + offset * moveRect.lossyScale.x < Screen.width ? offset : -offset);
+                var holdRect = (RectTransform)_holdButton.transform;
+                var supportRect = (RectTransform)_supportButton.transform;
+                float width = Mathf.Max(128f, moveRect.rect.width);
+                holdRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+                supportRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+                float offset = (moveRect.rect.width + width) * 0.5f + 4f;
+                Vector3 center = moveRect.TransformPoint(moveRect.rect.center);
+                float rightEdge = center.x + (offset + width * 0.5f) * moveRect.lossyScale.x;
+                Vector2 position = moveRect.anchoredPosition + Vector2.right * (rightEdge < Screen.width ? offset : -offset);
+                float row = moveRect.rect.height + 4f;
+                bool fitsBelow = center.y > (row + moveRect.rect.height * 0.5f) * moveRect.lossyScale.y;
+                holdRect.anchoredPosition = position;
+                supportRect.anchoredPosition = position + Vector2.up * (showHold ? (fitsBelow ? -row : row) : 0f);
             }
-            _supportPoint = point;
-            _supportButton.interactable = Tactics.SnapToNavmesh(ref point);
+        }
+
+        private static Button AddMapOrder(Button template, StrategyUi map, string title, System.Func<Vector3, bool> assign)
+        {
+            var button = Object.Instantiate(template, template.transform.parent, false);
+            button.name = "MissionGunner." + title;
+            button.onClick = new Button.ButtonClickedEvent();
+            button.onClick.AddListener(delegate
+            {
+                if (!assign(_orderPoint)) { return; }
+                SquadPointUi.PlayCommitOrderQuick();
+                map.ClearPoint();
+            });
+            var label = button.GetComponentInChildren<Text>(true);
+            if (label != null) { label.text = title; }
+            return button;
         }
 
         internal static void Reset()
@@ -202,6 +223,11 @@ namespace MissionGunner
             Vector3 marker;
             if (Annotations.TryGetValue(squad, out marker)) { DrawMapNote(map, marker, "SQUAD", Gold, scale); }
             if (Lltb.TryGetSupportPosition(squad, out marker)) { DrawMapNote(map, marker, "SUPPORT POSITION", Gold, scale); }
+            string positionLabel;
+            if (!On && Lltb.TryGetPositionOrder(squad, out marker, out positionLabel))
+            {
+                DrawMapNote(map, marker, positionLabel, Gold, scale);
+            }
             if (!squad.HasPlayerLeader()) { return; }
             var squads = ActorManager.GetSquadsOnTeam(player.team);
             if (squads == null) { return; }

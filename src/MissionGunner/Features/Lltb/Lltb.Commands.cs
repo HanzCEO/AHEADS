@@ -54,7 +54,8 @@ namespace MissionGunner
             Peel,
             LeaderCover,
             Support,
-            Consolidate
+            Consolidate,
+            Position
         }
 
         /// <summary>The line a drill says as it ends, if any.</summary>
@@ -83,6 +84,12 @@ namespace MissionGunner
             internal CoverPoint FailedCover;
             internal float NextCoverCheck;
             internal bool Sheltered;
+            internal float CoverReach;
+            internal float NextMoveCheck;
+            internal int MoveAttempts;
+            internal float LastProgress;
+            internal Vector3 ProgressPosition;
+            internal bool FellShort;
         }
 
         private const float AimRange = 800f;
@@ -440,9 +447,21 @@ namespace MissionGunner
                 return;
             }
 
+            if (_drill == Drill.Position && (!CommandsEnabled.Value || !squad.HasPlayerLeader()))
+            {
+                EndDrill(DrillLine.None);
+                return;
+            }
+
             foreach (var command in Commands)
             {
                 if (!command.Moving) { CheckHeldCover(command); }
+            }
+
+            if (_drill == Drill.Position)
+            {
+                TickPositionOrders();
+                return;
             }
 
             if (_drill == Drill.Cover)
@@ -572,16 +591,7 @@ namespace MissionGunner
 
             if (method == "SquadOrderRegroup")
             {
-                foreach (var ai in squad.aiMembers)
-                {
-                    if (!Usable(ai)) { continue; }
-                    if (ai.isCompletingPlayerMoveOrder && !ai.isDefaultMovementOverridden)
-                    {
-                        StopCommandMovement(ai);
-                    }
-                    ai.isCompletingPlayerMoveOrder = false;
-                    ai.LeaveCover();
-                }
+                RegroupPlayerMembers(squad);
             }
 
             if (!CanOrderFromMap()) { return; }
@@ -605,6 +615,8 @@ namespace MissionGunner
         internal static void BeforePlayerMove(Squad squad)
         {
             if (!On || squad == null || squad != PlayerSquad() || !squad.HasPlayerLeader()) { return; }
+            ReleaseRally();
+            if (_drill != Drill.None) { EndDrill(DrillLine.None); }
             foreach (var ai in squad.aiMembers)
             {
                 if (ai == null || ai.actor == null || ai.actor.dead || ai.IsEnteringVehicle() ||
@@ -647,10 +659,28 @@ namespace MissionGunner
             var leader = squad != null ? squad.Leader() : null;
             if (leader == null || leader.actor == null || leader.actor.dead) { EndDrill(DrillLine.None); return; }
             ReleaseCommands();
+            if (squad.HasPlayerLeader())
+            {
+                squad.Regroup();
+                RegroupPlayerMembers(squad);
+                if (StrategyUi.instance != null) { StrategyUi.HideSquadOrderMarker(); }
+            }
             _drill = Drill.Consolidate;
             _drillUntil = Time.time + 45f;
             _drillStatus = "CONSOLIDATE ON LEADER";
             SayLeader("consolidate", "Consolidate! Return to formation on the leader!");
+        }
+
+        private static void RegroupPlayerMembers(Squad squad)
+        {
+            foreach (var ai in squad.aiMembers)
+            {
+                if (!Usable(ai) || ai.IsEnteringVehicle() || ai.IsFollowingScriptedPath() ||
+                    ai.isDefaultMovementOverridden) { continue; }
+                if (ai.isCompletingPlayerMoveOrder) { StopCommandMovement(ai); }
+                ai.isCompletingPlayerMoveOrder = false;
+                ai.LeaveCover();
+            }
         }
 
         private static void TickConsolidation()
@@ -1645,7 +1675,8 @@ namespace MissionGunner
         ///
         /// The hold keeps its original position as the limit for any later cover changes.
         /// </summary>
-        private static void HoldAtCover(AiActorController ai, Vector3 direction, float until)
+        private static void HoldAtCover(AiActorController ai, Vector3 direction, float until,
+                                        float reach = HoldCoverReach)
         {
             if (!Usable(ai))
             {
@@ -1659,6 +1690,7 @@ namespace MissionGunner
             command.FailedCover = null;
             command.NextCoverCheck = Time.time;
             command.Sheltered = false;
+            command.CoverReach = reach;
             command.Moving = false;
             command.Until = until;
             // Drop the old route even if there is nowhere to take cover.
@@ -1673,7 +1705,13 @@ namespace MissionGunner
             if (Time.time < command.NextCoverCheck || !CanAdjustHold(ai)) { return; }
             command.NextCoverCheck = Time.time + HoldCoverCheck;
 
-            Vector3 threat = Tactics.PrioritizeIncomingFire(ai, command.CoverThreat);
+            Vector3 threat = command.CoverThreat;
+            if (_drill == Drill.Position && ai.HasSpottedTarget() && ai.target != null && !ai.target.dead &&
+                CalloutContext.GroundCombatTarget(ai, ai.target))
+            {
+                threat = ai.target.CenterPosition();
+            }
+            threat = Tactics.PrioritizeIncomingFire(ai, threat);
             var current = Tactics.CurrentCover(ai);
             if (current != null && ai.IsMovingToCover() && !ai.HasPath())
             {
@@ -1685,7 +1723,7 @@ namespace MissionGunner
             command.Sheltered = Tactics.ProtectsFrom(current, threat);
             if (command.Sheltered || (!starting && current == null && !ai.IsTakingFire())) { return; }
 
-            var next = Tactics.PickCover(command.HoldOrigin, threat, HoldCoverReach, false,
+            var next = Tactics.PickCover(command.HoldOrigin, threat, command.CoverReach, false,
                 command.WatchLane, command.FailedCover);
             if (next == null)
             {
@@ -1788,6 +1826,7 @@ namespace MissionGunner
                 var ai = command.Ai;
 
                 if (ai != null && ai.actor != null && !ai.actor.dead && !ai.actor.IsSeated() &&
+                    ai.GetSquad() == _drillSquad &&
                     now < command.Until)
                 {
                     continue;
@@ -1811,7 +1850,10 @@ namespace MissionGunner
                 return;
             }
 
-            StopCommandMovement(ai);
+            if (ai.actor != null && !ai.actor.IsSeated() && !ai.IsFollowingScriptedPath() && !ai.IsEnteringVehicle())
+            {
+                StopCommandMovement(ai);
+            }
             ai.ReleaseDefaultMovementOverride();
 
             if (ai.HasCover())
@@ -1867,6 +1909,7 @@ namespace MissionGunner
 
         private static void EndDrill(DrillLine line)
         {
+            bool wasPosition = _drill == Drill.Position;
             bool wasBreak = _drill == Drill.Break;
             bool wasPeel = _drill == Drill.Peel;
             int serial = _drillSerial;
@@ -1919,7 +1962,7 @@ namespace MissionGunner
 
             if (CommandDiagnostic.Value)
             {
-                string what = wasBreak ? "break contact" : wasPeel ? "recall" : "cover me";
+                string what = wasPosition ? "position order" : wasBreak ? "break contact" : wasPeel ? "recall" : "cover me";
                 MissionGunnerPlugin.Log.LogInfo("lltb: " + what +
                                                 " finished; the squad is free to move again");
             }

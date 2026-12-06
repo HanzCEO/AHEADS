@@ -608,18 +608,22 @@ nothing.
 
 ### Fire team orders
 
-Press `B` to open the squad command wheel, move the mouse over an order and click. Press `B`
-again or Escape to cancel. The wheel offers cover, support position, break contact and consolidate.
-Aim at the support position before opening the wheel. In **Fire Team Orders** on the
-**AHEADS: The Brotherhood** mutator, change
-`Command menu key` to rebind it and `Command menu layout` to arrange the four actions clockwise
-from the top. Use the names `Cover`, `Support`, `Break` and `Regroup`, separated by commas.
-The existing direct keys remain available.
+Press `B` to open the squad command wheel and click an order. Press `B` again or Escape to close it.
+While leading on foot, use **Hold Here** to post the squad where it stands or aim at walkable ground
+and use **Hold There** to deploy it to that position. Aim first when assigning **Support Position**
+as well. **Consolidate** brings the squad back into formation, including after an order that had
+them stop following you.
 
-While leading the squad, open Ravenfield's commander map and right-click a position. Choose
-**Support Position** to send the automatic rifleman there. The map marks the assignment while
-it is active. The map's **Move**, **Attack** and **Defend** orders still direct the full squad.
-With Squad Voices enabled, the player character speaks orders they give as squad leader.
+On the commander map, right-click terrain and choose **Hold Position** to send the squad there or
+**Support Position** to send just the automatic rifleman. **Defend** deploys infantry around a
+friendly objective and keeps them there. The fire team HUD shows how many squadmates are still
+deploying and flags anyone who had to hold short. The squad holds until you give a new order
+or regroup. With Squad Voices enabled, the player character speaks the orders.
+
+In **Fire Team Orders** on **AHEADS: The Brotherhood**, change `Command menu key` to rebind the
+wheel. `Command menu layout` lists the six actions clockwise from the top. Use `Cover`, `Support`,
+`Break`, `Regroup`, `HoldHere` and `HoldThere`, separated by commas. Existing four-entry layouts
+keep their configured actions and gain the two hold orders.
 
 Two orders a fire team leader gives that the game's command wheel has no entry for. They are the
 player's to give, so they are a key rather than a commander decision:
