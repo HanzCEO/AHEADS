@@ -717,6 +717,11 @@ the bounding doctrine or the going-to-ground reaction from freezing an element h
 bound. It is a lease with an expiry, and the rally's stranded-bot safety net knows about it, so a
 drill that fails halfway cannot leave a squadmate frozen for the rest of the match.
 
+A cover order stops the squadmate's previous route. They look for shelter within 12 m of where
+they were told to hold and check it again if fire comes from another direction. If no nearby
+cover protects them, they crouch where they are. A new move, attack, defend, regroup or vehicle
+order supersedes the drill from either the field or the commander map.
+
 The two drills live in the config's `[Fire team orders]` section rather than on a mutator: they are
 key binds and a drill length, not a way of playing the match.
 
@@ -912,11 +917,10 @@ the answer to `CanReachSpawnPoint` says so. Points with no shore are still out o
 Vanilla picks the closest vacant cover point in one grid cell, and distance is the only measure:
 a bot under fire runs three metres to a fence post while a waist-high wall with a firing view sits
 ten metres further on. The mod's selector scores every point within reach instead - it must block
-the actual threat direction first, then coverage wins, then whether the firer can see the enemy
-from it, then distance - and only six candidates ever get the physics ray that a firing view
-costs. A bot already in cover re-evaluates when the threat moves, which vanilla never does: that
-is how a squad ends up hiding from an enemy that walked round its flank. When nothing within reach
-beats where the bot already is, the vanilla search runs as before.
+the actual threat direction at crouched head height. Incoming fire takes priority when it comes
+from a different direction than the bot's target. The selector scores the protected points for
+coverage and distance, then checks the six best for a firing view. A bot in temporary cover
+rechecks its position under fire, so an enemy moving around its flank can prompt a move.
 
 The automatic rifleman gets a different rule, because he is a different weapon. A support gun that
 takes the same closest-point cover as everyone else usually ends up in a hiding spot with no view,

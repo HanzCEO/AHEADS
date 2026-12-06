@@ -195,7 +195,7 @@ namespace MissionGunner
         /// </summary>
         internal static bool ForcesCrouch(AiActorController bot)
         {
-            return Suppression.BotSuppressed(bot) && !Exempt(bot);
+            return Lltb.CrouchOnHold(bot) || (Suppression.BotSuppressed(bot) && !Exempt(bot));
         }
 
         /// <summary>

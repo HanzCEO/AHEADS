@@ -291,11 +291,13 @@ namespace MissionGunner
 
                         if (CoverWhenEngaged.Value && MayTakeCover(squad, ai))
                         {
-                            // The mod's quality search first; the vanilla search runs whenever
-                            // the mod's rule found nothing for this bot.
-                            if (!BetterCover.Value || !EngageCover(squad, ai, intel))
+                            if (BetterCover.Value)
                             {
-                                TakeCoverWhenEngaged(squad, ai);
+                                EngageCover(ai, intel);
+                            }
+                            else
+                            {
+                                TakeCoverWhenEngaged(ai);
                             }
                         }
 
@@ -403,17 +405,10 @@ namespace MissionGunner
         /// fire comes from. The squad's own temporary-cover timer (16 s, then a 12 s cooldown) still
         /// decides when it gets up and moves on, so a squad cannot be pinned forever.
         ///
-        /// With <see cref="BetterCover"/> on, the mod's own selector (<see cref="EngageCover"/>) picks
-        /// the point; vanilla's closest-vacant search remains as the fallback when the mod's search
-        /// finds nothing the threat-relevant rule accepts.
+        /// When better cover is disabled, use the game's own directional search.
         /// </summary>
-        private static void TakeCoverWhenEngaged(Squad squad, AiActorController ai)
+        private static void TakeCoverWhenEngaged(AiActorController ai)
         {
-            if (!MayTakeCover(squad, ai))
-            {
-                return;
-            }
-
             if (_coverTowardsPosition == null)
             {
                 _coverTowardsPosition = AccessTools.Method(typeof(AiActorController), "FindTemporaryCoverTowardsPosition");
@@ -454,7 +449,8 @@ namespace MissionGunner
             var actor = ai.actor;
             if (actor.IsSeated() || actor.IsSwimming() || actor.IsOnLadder() || actor.parachuteDeployed ||
                 actor.fallenOver || ai.IsEnteringVehicle() || ai.isCompletingPlayerMoveOrder ||
-                ai.IsFollowingScriptedPath())
+                ai.IsFollowingScriptedPath() || ai.isDefaultMovementOverridden || ai.IsDeployingSmoke() ||
+                ai.IsRepairing() || BotDirector.Traversing(actor))
             {
                 return false;
             }

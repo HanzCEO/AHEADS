@@ -45,6 +45,9 @@ namespace MissionGunner
         private const float CoverReach = 25f;
         private const float SupportReach = 40f;   // a support weapon repositions further to get its view
         private const int CoverShortlist = 6;      // CanSee is a physics ray: only the best few are tested
+        private const int CoverBlockingMask = 32769 | (1 << 12);
+        private const float MaxCoverBlockDistance = 4f;
+        internal const float CrouchedHeadHeight = 1.15f;
 
         // Support positions: how often one bot may be re-positioned, and how far behind the
         // leader is too far to be thinking about firing positions at all (vanilla's own rule).
@@ -88,75 +91,66 @@ namespace MissionGunner
         // ------------------------------------------------------------------ cover
 
         /// <summary>
-        /// Called when the better-cover switch is on and the shared guards pass: cover against
-        /// the current threat, chosen for quality rather than distance. Returns false when the
-        /// mod's rule found nothing for this bot, so the caller can fall back to the vanilla
-        /// search - the mod's rule must never leave a bot standing in the open that vanilla's
-        /// own closest-vacant search would have saved.
+        /// Takes verified temporary cover against the current threat.
         /// </summary>
-        private static bool EngageCover(Squad squad, AiActorController ai, Intel intel)
+        private static void EngageCover(AiActorController ai, Intel intel)
         {
             var actor = ai.actor;
-            Vector3 threat = ThreatOf(squad, ai, intel);
+            Vector3 threat = ThreatOf(ai, intel);
             if (threat == actor.Position())
             {
-                return false; // no threat direction known at all
+                return;
             }
 
             // Already moving to a chosen point: let it arrive.
-            if (ai.IsMovingToCover())
-            {
-                return true;
-            }
-
             var current = CurrentCover(ai);
-            if (current != null && current.CoversPoint(threat))
+            if (ai.IsMovingToCover() || ProtectsFrom(current, threat))
             {
-                // This one still works. Fighting cover that can also see the threat is the best
-                // there is; hiding cover is kept only while nothing better is on offer - the
-                // squad's cover timer decides when it gets up anyway.
-                return true;
+                return;
             }
 
-            var point = PickCover(actor, threat, CoverReach, false);
-            if (point == null || point == current)
+            var point = PickCover(actor.Position(), threat, CoverReach, false);
+            if (point != null && ai.EnterCover(point))
             {
-                return false; // nothing better than where it already is
+                StartTemporaryCover(ai);
             }
-
-            if (!ai.EnterCover(point))
-            {
-                return false;
-            }
-
-            StartTemporaryCover(ai);
-            return true;
         }
 
         /// <summary>Where the danger is, from the bot's own target, the squad's intel, or the fire.</summary>
-        private static Vector3 ThreatOf(Squad squad, AiActorController ai, Intel intel)
+        private static Vector3 ThreatOf(AiActorController ai, Intel intel)
         {
+            Vector3 threat = ai.actor.Position();
             if (ai.HasSpottedTarget() && ai.target != null)
             {
-                return ai.target.CenterPosition();
+                threat = ai.target.CenterPosition();
             }
-
-            if (intel.Located && Time.time - intel.Seen <= ContactFresh * 2f)
+            else if (intel.Located && Time.time - intel.Seen <= ContactFresh * 2f)
             {
-                return intel.Contact;
+                threat = intel.Contact;
             }
 
-            if (ai.IsTakingFire())
+            return PrioritizeIncomingFire(ai, threat);
+        }
+
+        internal static Vector3 PrioritizeIncomingFire(AiActorController ai, Vector3 threat)
+        {
+            Vector3 feet = ai.actor.Position();
+            Vector3 direction = ai.takingFireDirection;
+            if (ai.IsTakingFire() && direction.ToGround().sqrMagnitude > 0.0001f &&
+                Vector3.Dot(direction.ToGround().normalized, (threat - feet).ToGround().normalized) < 0.9f)
             {
-                Vector3 direction = ai.takingFireDirection;
-                direction.y = 0f;
-                if (direction.sqrMagnitude > 0.0001f)
-                {
-                    return ai.actor.Position() + direction.normalized * UnlocatedRange;
-                }
+                return feet + Vector3.up * CrouchedHeadHeight + direction.normalized * UnlocatedRange;
             }
 
-            return ai.actor.Position();
+            return threat;
+        }
+
+        internal static bool ProtectsFrom(CoverPoint point, Vector3 threat)
+        {
+            if (point == null || point.isWalkableBlocked || !point.CoversPoint(threat)) { return false; }
+            Vector3 head = point.position + Vector3.up * CrouchedHeadHeight;
+            Vector3 towardThreat = Vector3.ClampMagnitude(threat - head, MaxCoverBlockDistance);
+            return Physics.Linecast(head, head + towardThreat, CoverBlockingMask, QueryTriggerInteraction.Ignore);
         }
 
         /// <summary>
@@ -165,7 +159,8 @@ namespace MissionGunner
         /// firing view (<c>CanSee</c>) wins, then distance. With <paramref name="mustSee"/> the
         /// view is required, not a bonus - that is a firing position, not a hiding one.
         /// </summary>
-        private static CoverPoint PickCover(Actor actor, Vector3 threat, float reach, bool mustSee)
+        internal static CoverPoint PickCover(Vector3 origin, Vector3 threat, float reach, bool mustSee,
+                                             bool preferFiring = true, CoverPoint excluded = null)
         {
             var manager = CoverManager.instance;
             var points = manager != null ? manager.coverPoints : null;
@@ -173,8 +168,6 @@ namespace MissionGunner
             {
                 return null;
             }
-
-            Vector3 feet = actor.Position();
 
             // The shortlist, kept in score order by insertion. CanSee is a physics ray per
             // point and a map has thousands of them; the cheap filters run on every point, the
@@ -191,18 +184,13 @@ namespace MissionGunner
             for (int i = 0; i < points.Length; i++)
             {
                 var point = points[i];
-                if (point == null || !point.CanBeUsed())
+                if (point == null || point == excluded || !point.CanBeUsed())
                 {
                     continue;
                 }
 
-                float distance = Vector3.Distance(point.position, feet);
-                if (distance > reach)
-                {
-                    continue;
-                }
-
-                if (!point.CoversDirection(threat - point.position))
+                float distanceSquared = (point.position - origin).sqrMagnitude;
+                if (distanceSquared > reach * reach)
                 {
                     continue;
                 }
@@ -210,8 +198,8 @@ namespace MissionGunner
                 // Coverage is a byte out of 255 (worth up to about 15) and distance is the
                 // tie-breaker (about a point per three metres): a wall that actually stops
                 // bullets beats a short jog, and only within the same quality does nearer win.
-                float score = point.coverage * 0.06f - distance * 0.33f;
-                if (score <= scores[CoverShortlist - 1])
+                float score = point.coverage * 0.06f - Mathf.Sqrt(distanceSquared) * 0.33f;
+                if (score <= scores[CoverShortlist - 1] || !ProtectsFrom(point, threat))
                 {
                     continue;
                 }
@@ -249,7 +237,7 @@ namespace MissionGunner
                     best = point;
                 }
 
-                if (point.CanSee(threat))
+                if (!preferFiring || point.CanSee(threat))
                 {
                     return point;
                 }
@@ -258,7 +246,7 @@ namespace MissionGunner
             return mustSee ? null : best;
         }
 
-        private static CoverPoint CurrentCover(AiActorController ai)
+        internal static CoverPoint CurrentCover(AiActorController ai)
         {
             if (!ai.HasCover())
             {
@@ -327,15 +315,14 @@ namespace MissionGunner
                 return;
             }
 
-            if (ai.IsMovingToCover() || ai.IsFollowingScriptedPath() || ai.isCompletingPlayerMoveOrder ||
-                ai.IsEnteringVehicle() || Lltb.Drilling(ai))
+            if (ai.IsMovingToCover() || BotDirector.Exempt(ai) || ai.IsTakingFire())
             {
                 return;
             }
 
             // Already set up where it can work: leave it alone.
             var current = CurrentCover(ai);
-            if (current != null && current.CoversPoint(intel.Contact) && current.CanSee(intel.Contact))
+            if (ProtectsFrom(current, intel.Contact) && current.CanSee(intel.Contact))
             {
                 return;
             }
@@ -349,7 +336,7 @@ namespace MissionGunner
                 return;
             }
 
-            var point = PickCover(actor, intel.Contact, SupportReach, true);
+            var point = PickCover(actor.Position(), intel.Contact, SupportReach, true);
             if (point == null || point == current)
             {
                 return;

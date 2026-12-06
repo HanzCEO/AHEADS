@@ -476,7 +476,7 @@ namespace MissionGunner
         }
 
         [HarmonyPatch]
-        private static class CommanderMapOrderPatch
+        private static class PlayerSquadOrderPatch
         {
             private static IEnumerable<MethodBase> TargetMethods()
             {
@@ -484,11 +484,23 @@ namespace MissionGunner
                 yield return AccessTools.Method(typeof(FpsActorController), "SquadOrderAttack");
                 yield return AccessTools.Method(typeof(FpsActorController), "SquadOrderDefend");
                 yield return AccessTools.Method(typeof(FpsActorController), "SquadOrderRegroup");
+                yield return AccessTools.Method(typeof(FpsActorController), "SquadOrderEnterVehicle");
+                yield return AccessTools.Method(typeof(FpsActorController), "SquadOrderCommandeerVehicle");
+                yield return AccessTools.Method(typeof(FpsActorController), "SquadOrderExitVehicle");
             }
 
             private static void Prefix(MethodBase __originalMethod, object[] __args)
             {
-                Lltb.BeforeCommanderMapOrder(__originalMethod.Name, __args);
+                Lltb.BeforePlayerOrder(__originalMethod.Name, __args);
+            }
+        }
+
+        [HarmonyPatch(typeof(Squad), "PlayerOrderMoveTo")]
+        private static class PlayerMovePathPatch
+        {
+            private static void Prefix(Squad __instance)
+            {
+                Lltb.BeforePlayerMove(__instance);
             }
         }
 

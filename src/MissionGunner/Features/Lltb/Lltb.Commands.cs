@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Pathfinding;
 using BepInEx.Configuration;
 using UnityEngine;
 
@@ -77,6 +78,11 @@ namespace MissionGunner
             internal bool Moving;
             internal bool WatchLane;
             internal Vector3 Lane;
+            internal Vector3 HoldOrigin;
+            internal Vector3 CoverThreat;
+            internal CoverPoint FailedCover;
+            internal float NextCoverCheck;
+            internal bool Sheltered;
         }
 
         private const float AimRange = 800f;
@@ -85,6 +91,8 @@ namespace MissionGunner
         private const float BoundLateral = 6f;        // each bound is offset to a side, so the route is not a straight line
         private const int MaxBounds = 6;              // hard limit: six bounds is a long way out of a fight
         private const float BoundArrived = 3f;
+        private const float HoldCoverReach = 12f;
+        private const float HoldCoverCheck = 2f;
         private const float MinPhase = 0.8f;          // no phase is shorter than this
         private const float SetSeconds = 1.6f;        // a covering element gets set
         private const float BoundSeconds = 6f;        // a bound that is not done by then is left
@@ -432,6 +440,11 @@ namespace MissionGunner
                 return;
             }
 
+            foreach (var command in Commands)
+            {
+                if (!command.Moving) { CheckHeldCover(command); }
+            }
+
             if (_drill == Drill.Cover)
             {
                 TickCover();
@@ -550,11 +563,28 @@ namespace MissionGunner
             return CanAssignMapSupport() && AssignSupport(PlayerSquad(), point, point - LocalPlayer.actor.Position());
         }
 
-        internal static void BeforeCommanderMapOrder(string method, object[] arguments)
+        internal static void BeforePlayerOrder(string method, object[] arguments)
         {
-            if (!CanOrderFromMap()) { return; }
+            var squad = PlayerSquad();
+            if (!On || squad == null || !squad.HasPlayerLeader()) { return; }
             ReleaseRally();
             if (_drill != Drill.None) { EndDrill(DrillLine.None); }
+
+            if (method == "SquadOrderRegroup")
+            {
+                foreach (var ai in squad.aiMembers)
+                {
+                    if (!Usable(ai)) { continue; }
+                    if (ai.isCompletingPlayerMoveOrder && !ai.isDefaultMovementOverridden)
+                    {
+                        StopCommandMovement(ai);
+                    }
+                    ai.isCompletingPlayerMoveOrder = false;
+                    ai.LeaveCover();
+                }
+            }
+
+            if (!CanOrderFromMap()) { return; }
             switch (method)
             {
                 case "SquadOrderGoto":
@@ -569,6 +599,19 @@ namespace MissionGunner
                 case "SquadOrderRegroup":
                     PlayerChat(RegroupCall.Pick(), true);
                     break;
+            }
+        }
+
+        internal static void BeforePlayerMove(Squad squad)
+        {
+            if (!On || squad == null || squad != PlayerSquad() || !squad.HasPlayerLeader()) { return; }
+            foreach (var ai in squad.aiMembers)
+            {
+                if (ai == null || ai.actor == null || ai.actor.dead || ai.IsEnteringVehicle() ||
+                    ai.IsFollowingScriptedPath() || ai.isDefaultMovementOverridden) { continue; }
+                // Vanilla marks this after Goto. Set it first so BotNav accepts the one-shot path.
+                StopCommandMovement(ai);
+                ai.MarkCompletingPlayerMoveOrder();
             }
         }
 
@@ -1558,7 +1601,9 @@ namespace MissionGunner
                 }
 
                 any = true;
-                if (ai.HasPath())
+                var command = FindCommand(ai);
+                if (command != null && command.Moving &&
+                    (ai.actor.Position() - command.Point).sqrMagnitude > BoundArrived * BoundArrived)
                 {
                     return false;
                 }
@@ -1598,13 +1643,7 @@ namespace MissionGunner
         /// <summary>
         /// Takes cover facing <paramref name="direction"/> and holds there.
         ///
-        /// The cover move has to be issued before the movement override: <c>FindCoverTowards</c>
-        /// ends in <c>Goto</c>, and with the override already set the game drops that request. Once
-        /// the path exists the bot walks it while the override is in place - the override stops new
-        /// path requests, not the movement it is already doing.
-        ///
-        /// A bot that cannot find cover is still held: standing where it is and shooting at the
-        /// enemy is what "stay and cover me" asks for.
+        /// The hold keeps its original position as the limit for any later cover changes.
         /// </summary>
         private static void HoldAtCover(AiActorController ai, Vector3 direction, float until)
         {
@@ -1613,16 +1652,65 @@ namespace MissionGunner
                 return;
             }
 
-            if (!ai.HasCover())
-            {
-                ai.FindCoverTowards(direction);
-            }
-
-            ai.OverrideDefaultMovement();
-
             var command = CommandFor(ai);
+            command.HoldOrigin = ai.actor.Position();
+            command.CoverThreat = command.HoldOrigin + Vector3.up * Tactics.CrouchedHeadHeight +
+                direction.ToGround().normalized * 100f;
+            command.FailedCover = null;
+            command.NextCoverCheck = Time.time;
+            command.Sheltered = false;
             command.Moving = false;
             command.Until = until;
+            // Drop the old route even if there is nowhere to take cover.
+            if (!ai.IsInCover()) { StopCommandMovement(ai); ai.LeaveCover(); }
+            CheckHeldCover(command, true);
+            ai.OverrideDefaultMovement();
+        }
+
+        private static void CheckHeldCover(FieldCommand command, bool starting = false)
+        {
+            var ai = command.Ai;
+            if (Time.time < command.NextCoverCheck || !CanAdjustHold(ai)) { return; }
+            command.NextCoverCheck = Time.time + HoldCoverCheck;
+
+            Vector3 threat = Tactics.PrioritizeIncomingFire(ai, command.CoverThreat);
+            var current = Tactics.CurrentCover(ai);
+            if (current != null && ai.IsMovingToCover() && !ai.HasPath())
+            {
+                command.FailedCover = current;
+                StopCommandMovement(ai);
+                ai.LeaveCover();
+                current = null;
+            }
+            command.Sheltered = Tactics.ProtectsFrom(current, threat);
+            if (command.Sheltered || (!starting && current == null && !ai.IsTakingFire())) { return; }
+
+            var next = Tactics.PickCover(command.HoldOrigin, threat, HoldCoverReach, false,
+                command.WatchLane, command.FailedCover);
+            if (next == null)
+            {
+                if (ai.IsMovingToCover()) { StopCommandMovement(ai); ai.LeaveCover(); }
+                return;
+            }
+
+            StopCommandMovement(ai);
+            ai.ReleaseDefaultMovementOverride();
+            try { command.Sheltered = ai.EnterCover(next); }
+            finally { ai.OverrideDefaultMovement(); }
+        }
+
+        private static bool CanAdjustHold(AiActorController ai)
+        {
+            return Usable(ai) && !ai.actor.fallenOver && !ai.actor.IsSwimming() && !ai.actor.IsOnLadder() &&
+                !ai.actor.parachuteDeployed && !BotDirector.Traversing(ai.actor) &&
+                !ai.IsFollowingScriptedPath() && !ai.IsEnteringVehicle();
+        }
+
+        internal static bool CrouchOnHold(AiActorController ai)
+        {
+            var command = FindCommand(ai);
+            return command != null && !command.Moving && Time.time < command.Until && CanAdjustHold(ai) &&
+                !ai.HasPath() && (!command.Sheltered || !ai.IsInCover());
         }
 
         /// <summary>Sends a squadmate to a point and keeps the squad's own movement off it.</summary>
@@ -1640,6 +1728,7 @@ namespace MissionGunner
             }
 
             ai.OverrideDefaultMovement();
+            StopCommandMovement(ai);
             ai.Goto(point, true);
 
             var command = CommandFor(ai);
@@ -1659,6 +1748,15 @@ namespace MissionGunner
             command = new FieldCommand { Ai = ai };
             Commands.Add(command);
             return command;
+        }
+
+        private static void StopCommandMovement(AiActorController ai)
+        {
+            // Cancel the pending calculation as well as the active route so a late callback
+            // cannot put a holding squadmate back on the old path.
+            var seeker = ai.GetComponent<Seeker>();
+            if (seeker != null) { seeker.CancelCurrentPathRequest(); }
+            ai.CancelPath(true);
         }
 
         private static FieldCommand FindCommand(AiActorController ai)
@@ -1713,6 +1811,7 @@ namespace MissionGunner
                 return;
             }
 
+            StopCommandMovement(ai);
             ai.ReleaseDefaultMovementOverride();
 
             if (ai.HasCover())
