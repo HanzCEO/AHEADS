@@ -781,27 +781,25 @@ own copy of Kokoro, about 300 MB more GPU memory), so a burst of reports comes o
 faster: 12 lines in 4.0 s instead of 5.4 s on an RTX 3050 laptop GPU. A third lane adds nothing; the
 GPU is then the limit. `MissionGunner.Voice.exe --bench 12` measures it.
 
-Each bot keeps one voice for the whole level, and no two members of the fire team share one. A
-squadmate's line is heard **from where that squadmate is**: it is played at his position in the
-world, full volume within 3 m and gone by the distance set in `Voice carries (m)` (120 by default).
-The man beside you is clear; the man across the field is not there any more. The voice keeps the
-radio's band-limiting, distortion and squelch - that is what the squad's voices sound like - but it
-comes out of the world and through the ear pro with everything else, instead of playing in your head
-at the same volume however far away he is. Squadmates talk over each other, as in a real firefight:
-up to 3 lines play at once (`Overlapping voices`), each as soon as it is ready.
+Each bot keeps one voice for the whole level, and no two members of the fire team share one.
+Squad members hear their own squad in 3D stereo. Voices follow the speakers, are at full volume
+within 3 m, and fade by the distance set in `Voice carries (m)` (120 by default). These voices go
+through ear protection with the rest of the world audio. Squadmates can talk over each other, up to
+the limit set in `Overlapping voices` (3 by default).
 
-Other squads' leaders are not standing next to the player, so the **platoon net** (feature 10) stays
-a transmission: it plays in the ear picked in the `Squad Voices` group of the `AHEADS: The
-Brotherhood` mutator's settings, past the ear pro so it stays clear over gunfire.
+The squad leader also hears squad transmissions in the left ear and platoon transmissions in the
+right by default. The radio copies carry over distance and use the ear protection radio settings.
+The `Squad Voices` group on the `AHEADS: The Brotherhood` mutator controls the ear for each net.
 
 | Setting | Default | Net |
 | --- | --- | --- |
 | `Voice carries (m)` | `120` | How far a spoken voice is heard: full volume at 3 m, silent here. |
-| `Platoon comms` | Right ear | Other squads' leaders: the platoon net of feature 10. |
+| `Squad comms` | Left ear | The squad radio for the squad leader. |
+| `Platoon comms` | Right ear | Other squads' leaders on the platoon net, audible to the squad leader. |
 
-The platoon ear can be `Left ear`, `Right ear` or `Both ears`. Nobody talks over
+Each radio ear can be set to `Left ear`, `Right ear` or `Both ears`. Nobody talks over
 themselves; a squadmate's next line waits until their last one ends. A line that has waited more
-than 8 seconds is dropped, and everything still waiting is dropped when the player dies.
+than 8 seconds is dropped. A new deployment clears the previous life's voice queue.
 
 ### What it says
 
@@ -1027,9 +1025,8 @@ is not on the net at all - those squads neither talk nor answer, and they never 
 Membership is sticky: a squad already in the platoon keeps its place while it is alive and within
 `Platoon range`, so squads walking past each other do not swap the net over every second.
 
-Their leaders talk on the platoon net, which is shown in the squad chat box and voiced in the
-`Platoon comms` ear (by default the right one; the fire team's own voices are not in an ear at all,
-because you hear them where they stand). Squads are called by
+Their leaders talk on the platoon net, which is shown in the squad chat box. When you lead your
+squad, the net is voiced in the `Platoon comms` ear (right by default). Squads are called by
 a callsign made of the NATO phonetic alphabet and their platoon number: "Alpha-One", "Bravo-One",
 "Charlie-Two". The letter is the squad's place within its platoon, the number is the platoon. Squads
 on a team are grouped four to a platoon in the order they are given a callsign, so the first four are

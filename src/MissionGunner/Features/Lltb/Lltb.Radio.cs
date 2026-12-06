@@ -583,7 +583,7 @@ namespace MissionGunner
                 }
 
                 // Another squad's leader on the radio, in their own team colour.
-                PushChat(other.actor, FlankIncoming.Format(helperName, pinnedName, side), CalmVoice);
+                PushChat(other.actor, FlankIncoming.Format(helperName, pinnedName, side), CalmVoice, platoon: true);
                 return;
             }
 
@@ -600,7 +600,7 @@ namespace MissionGunner
         {
             if (On)
             {
-                PushChat(speaker, message, stressed);
+                PushChat(speaker, message, stressed, platoon: true);
             }
         }
 
@@ -652,12 +652,12 @@ namespace MissionGunner
         /// in the speaker's team colour; the role stays in the diagnostics log. The line is also
         /// spoken in the speaker's voice, calm or stressed (<paramref name="stressed"/>).
         /// </summary>
-        private static void PushChat(Actor speaker, string message, bool stressed)
+        private static void PushChat(Actor speaker, string message, bool stressed, bool platoon = false)
         {
             string name = speaker != null && !string.IsNullOrEmpty(speaker.name) ? speaker.name : "Squadmate";
             int team = speaker != null ? speaker.team : -1;
             PushChat(name, HudStyle.TeamColor(team), message);
-            Speak(speaker, message, stressed);
+            Speak(speaker, message, stressed, platoon);
         }
 
         private static void PushChat(string speaker, Color speakerColor, string message)

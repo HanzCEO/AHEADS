@@ -11,12 +11,10 @@ namespace MissionGunner
     /// server (<see cref="VoiceClient"/>). Each bot keeps one voice for the whole level, and no two
     /// members of the fire team share one while there are voices to spare.
     ///
-    /// A squadmate's line is heard twice: his own voice from where he is, full volume close by and
-    /// gone by <see cref="CarryMetres"/>, through the ear pro with everything else - and the same
-    /// words on the squad radio, band-limited with squelch, in the squad net's ear (left by
-    /// default). Other squads' leaders are not standing next to the player, so platoon comms are
-    /// radio only, in the platoon net's ear (right by default). Both ears are picked on the Squad
-    /// Voices mutator. Squadmates talk over each other the way they would in a firefight: up
+    /// Squad members hear their teammates in 3D, from where each voice originates, with distance
+    /// falloff and ear protection. The squad leader also hears a copy on the squad net (left by
+    /// default) and the platoon net (right by default). The Squad Voices mutator sets those radio
+    /// ears. Squadmates talk over each other the way they would in a firefight: up
     /// to <see cref="VoiceOverlap"/> lines play at once. Nobody talks over themselves - a squadmate's
     /// next line waits until their last one is finished - and a line that waited too long to be
     /// spoken is dropped as stale. The server makes several lines at once too, so a burst of
@@ -53,6 +51,7 @@ namespace MissionGunner
         {
             internal Actor Speaker;
             internal float Requested;
+            internal bool Platoon;
         }
 
         private sealed class ReadyLine
@@ -61,18 +60,21 @@ namespace MissionGunner
             internal float Requested;
             internal int SampleRate;
             internal float[] Samples;
+            internal bool Platoon;
         }
 
         private static VoiceClient _voice;
         private static string _voiceDevice;
         private static string _wantedDevice;
         private static float _nextVoiceSync;
+        private static bool _lastLivingVoiceLeader;
         private sealed class PlayingLine
         {
             internal Actor Speaker;
             internal AudioSource Source;
             internal AudioSource Radio;
             internal bool Spatial;
+            internal bool Platoon;
             internal float Until;
         }
 
@@ -187,10 +189,11 @@ namespace MissionGunner
         }
 
         /// <summary>Asks the server to speak a chat line in the actor's voice.</summary>
-        private static void Speak(Actor speaker, string message, bool stressed)
+        private static void Speak(Actor speaker, string message, bool stressed, bool platoon = false)
         {
             if (_voice == null || !_voice.Connected || !VoiceOn || speaker == null ||
-                (!speaker.aiControlled && speaker != LocalPlayer.actor))
+                (!speaker.aiControlled && speaker != LocalPlayer.actor) ||
+                !CanHearVoice(speaker, platoon, PlayerHearsRadio()))
             {
                 return;
             }
@@ -202,7 +205,12 @@ namespace MissionGunner
             int id = _voice.Say(VoiceFor(speaker), stressed && VoiceStressed.Value ? 1f : 0f, spoken);
             if (id >= 0)
             {
-                VoicePending[id] = new PendingLine { Speaker = speaker, Requested = Time.realtimeSinceStartup };
+                VoicePending[id] = new PendingLine
+                {
+                    Speaker = speaker,
+                    Requested = Time.realtimeSinceStartup,
+                    Platoon = platoon
+                };
 
                 if (Diagnostic.Value && spoken != message)
                 {
@@ -252,11 +260,10 @@ namespace MissionGunner
             return voice;
         }
 
-        /// <summary>Drops every line not yet heard: the radio belongs to one life.</summary>
         /// <summary>
         /// How loud a squadmate's own voice in the world is, 0 to 1, on top of the configured volume.
-        /// NerveSystem fades this down with the rest of the world after the player dies. The radio -
-        /// squad and platoon nets alike - is not faded: it is heard for as long as the player is dead.
+        /// NerveSystem fades this down with the rest of the world after the player dies. A squad
+        /// leader keeps their radio audio until redeployment.
         /// </summary>
         internal static float RadioGain = 1f;
 
@@ -271,15 +278,8 @@ namespace MissionGunner
             VoiceReady.Clear();
             for (int i = 0; i < VoicePlaying.Count; i++)
             {
-                if (VoicePlaying[i].Source != null)
-                {
-                    UnityEngine.Object.Destroy(VoicePlaying[i].Source.gameObject);
-                }
-
-                if (VoicePlaying[i].Radio != null)
-                {
-                    UnityEngine.Object.Destroy(VoicePlaying[i].Radio.gameObject);
-                }
+                StopVoiceSource(VoicePlaying[i].Source);
+                StopVoiceSource(VoicePlaying[i].Radio);
             }
 
             VoicePlaying.Clear();
@@ -289,11 +289,13 @@ namespace MissionGunner
         {
             ClearVoice();
             VoiceOf.Clear();
+            _lastLivingVoiceLeader = false;
         }
 
         /// <summary>Every frame, from <see cref="HudRunner.Update"/>: collects and plays finished lines.</summary>
         internal static void UpdateVoice()
         {
+            bool hearsRadio = PlayerHearsRadio();
             if (_voice == null)
             {
                 return;
@@ -324,16 +326,29 @@ namespace MissionGunner
                     Speaker = pending.Speaker,
                     Requested = pending.Requested,
                     SampleRate = result.SampleRate,
-                    Samples = result.Samples
+                    Samples = result.Samples,
+                    Platoon = pending.Platoon
                 });
             }
 
             float now = Time.realtimeSinceStartup;
             for (int i = VoicePlaying.Count - 1; i >= 0; i--)
             {
-                if (now >= VoicePlaying[i].Until)
+                var playing = VoicePlaying[i];
+                if (!CanHearVoice(playing.Speaker, playing.Platoon, hearsRadio))
+                {
+                    StopVoiceSource(playing.Source);
+                    StopVoiceSource(playing.Radio);
+                    VoicePlaying.RemoveAt(i);
+                }
+                else if (now >= playing.Until)
                 {
                     VoicePlaying.RemoveAt(i);
+                }
+                else if (!hearsRadio && playing.Radio != null)
+                {
+                    StopVoiceSource(playing.Radio);
+                    playing.Radio = null;
                 }
             }
 
@@ -370,7 +385,7 @@ namespace MissionGunner
             {
                 var line = VoiceReady[i];
                 if (now - line.Requested > StaleSeconds || line.Samples.Length == 0 ||
-                    line.Speaker == null)
+                    !CanHearVoice(line.Speaker, line.Platoon, hearsRadio))
                 {
                     VoiceReady.RemoveAt(i--);
                     continue;
@@ -385,16 +400,42 @@ namespace MissionGunner
                 AudioSource source;
                 AudioSource radio;
                 bool spatial;
-                float seconds = Play(line, out source, out radio, out spatial);
+                float seconds = Play(line, hearsRadio, out source, out radio, out spatial);
                 VoicePlaying.Add(new PlayingLine
                 {
                     Speaker = line.Speaker,
                     Source = source,
                     Radio = radio,
                     Spatial = spatial,
+                    Platoon = line.Platoon,
                     Until = now + seconds + TransmissionGap
                 });
             }
+        }
+
+        private static void StopVoiceSource(AudioSource source)
+        {
+            if (source == null) { return; }
+            source.Stop();
+            UnityEngine.Object.Destroy(source.gameObject);
+        }
+
+        private static bool PlayerHearsRadio()
+        {
+            var player = LocalPlayer.actor;
+            if (player == null) { return false; }
+            if (!player.dead)
+            {
+                var squad = PlayerSquad();
+                var leader = squad != null ? squad.Leader() : null;
+                _lastLivingVoiceLeader = leader != null && leader.actor == player;
+            }
+            return _lastLivingVoiceLeader;
+        }
+
+        private static bool CanHearVoice(Actor speaker, bool platoon, bool hearsRadio)
+        {
+            return speaker != null && (platoon ? hearsRadio : speaker == LocalPlayer.actor || IsSquadNet(speaker));
         }
 
         private static bool IsTalking(Actor speaker)
@@ -432,13 +473,10 @@ namespace MissionGunner
         }
 
         /// <summary>
-        /// Plays one line. A man on the player's own fire team is heard twice, the way a squad
-        /// actually talks: his voice from where he stands, falling away with distance, and the same
-        /// words on the squad radio in the squad net's ear, which carries however far apart the two
-        /// of them are. A squad leader elsewhere on the platoon net is only a transmission. Returns
-        /// how long the line lasts.
+        /// Plays a teammate in the world, and adds the radio copy for the squad leader. Platoon
+        /// lines reach the leader through the radio. Returns the time until the last copy ends.
         /// </summary>
-        private static float Play(ReadyLine line, out AudioSource source, out AudioSource radio,
+        private static float Play(ReadyLine line, bool hearsRadio, out AudioSource source, out AudioSource radio,
                                   out bool spatial)
         {
             radio = null;
@@ -452,8 +490,7 @@ namespace MissionGunner
                 source.Play();
                 return secondsSpoken;
             }
-            float[] keyed = RadioFilter(line.Samples, line.SampleRate);
-            spatial = line.Speaker != null && IsSquadNet(line.Speaker);
+            spatial = !line.Platoon;
 
             float seconds;
             if (spatial)
@@ -463,40 +500,48 @@ namespace MissionGunner
                 source = MakeSource(line.Samples, line.SampleRate, out seconds);
                 source.volume = VoiceVolume.Value * RadioGain;
                 source.spatialBlend = 1f;
+                source.panStereo = 0f;
                 source.rolloffMode = AudioRolloffMode.Linear;
                 source.minDistance = NearMetres;
                 source.maxDistance = CarryMetres;
                 source.transform.position = line.Speaker.CenterPosition();
                 source.bypassListenerEffects = false;
 
-                // The squad radio. The key opens a moment before the voice, so it is started with
-                // the voice offset into its squelch: the two stay in step.
-                float radioSeconds;
-                radio = MakeSource(keyed, line.SampleRate, out radioSeconds);
-                radio.spatialBlend = 0f;
-                radio.panStereo = Mutators.CommsEar(Mutators.SquadCommsField, 0);
-                radio.bypassListenerEffects = EarPro.RadioBypasses;
-                radio.Play();
-                source.PlayDelayed(RadioLead);
-                seconds = radioSeconds;
+                if (hearsRadio)
+                {
+                    // Start the voice after the opening squelch so the two copies stay in sync.
+                    radio = MakeRadioSource(line, Mutators.SquadCommsField, 0, out seconds);
+                    source.PlayDelayed(RadioLead);
+                }
+                else
+                {
+                    source.Play();
+                }
             }
             else
             {
-                source = MakeSource(keyed, line.SampleRate, out seconds);
-                source.spatialBlend = 0f;
-                source.panStereo = Mutators.CommsEar(Mutators.PlatoonCommsField, 1);
-                source.bypassListenerEffects = EarPro.RadioBypasses;
-                source.Play();
+                source = MakeRadioSource(line, Mutators.PlatoonCommsField, 1, out seconds);
             }
 
             if (Diagnostic.Value)
             {
                 MissionGunnerPlugin.Log.LogInfo(
-                    "voice: " + line.Speaker.name + (spatial ? " aloud and on the squad radio, " : " over the radio, ") +
+                    "voice: " + line.Speaker.name + (radio != null ? " aloud and on the squad radio, " :
+                        spatial ? " aloud, " : " on the platoon radio, ") +
                     seconds.ToString("0.0") + " s");
             }
 
             return seconds;
+        }
+
+        private static AudioSource MakeRadioSource(ReadyLine line, string earField, int defaultEar, out float seconds)
+        {
+            var source = MakeSource(RadioFilter(line.Samples, line.SampleRate), line.SampleRate, out seconds);
+            source.spatialBlend = 0f;
+            source.panStereo = Mutators.CommsEar(earField, defaultEar);
+            source.bypassListenerEffects = EarPro.RadioBypasses;
+            source.Play();
+            return source;
         }
 
         /// <summary>The squelch before the voice on a keyed line, seconds (see <see cref="RadioFilter"/>).</summary>
