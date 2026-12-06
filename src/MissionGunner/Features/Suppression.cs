@@ -53,8 +53,8 @@ namespace MissionGunner
         internal static Mutators.Setting<float> BotDownSeconds;
         internal static Mutators.Setting<bool> Diagnostic;
 
-        private const float StartleSeconds = 0.23f;
-        private const float PressureSeconds = 1.2f;
+        private const float StartleSeconds = 0.32f;
+        private const float PressureSeconds = 1.75f;
         private const float FlashSeconds = 0.30f;
 
         // The game's own blast-blocking layer mask (ActorManager.EXPLOSION_BLOCKING_MASK).
@@ -227,10 +227,10 @@ namespace MissionGunner
             }
 
             shot.StartledPlayer = true;
-            float closeness = 1f - Mathf.Sqrt(distanceSquared) / radius;
-            float strength = closeness * closeness;
+            // Keep a noticeable pulse halfway out without adding a hard edge at the radius.
+            float strength = 1f - Mathf.Sqrt(distanceSquared) / radius;
             _startle = Mathf.Max(_startle, strength);
-            _pressure += (1f - _pressure) * (0.5f * strength);
+            _pressure += (1f - _pressure) * (0.62f * strength);
         }
 
         /// <summary>

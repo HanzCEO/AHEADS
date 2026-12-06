@@ -1118,10 +1118,10 @@ five seconds, then eight seconds fading back, with nothing on screen at all. Thi
 readable, for you and for the bots.
 
 **Near misses.** An enemy round passing close to your head can cause a brief pulse of edge
-fringing and a vignette. The closer the pass, the sharper the pulse. Repeated rounds build a
-vignette and mild desaturation that clear after the fire lets up. Each round contributes once, and
-solid cover between you and the round blocks the reaction. The saturation and fringing run in
-the game's post-processing stack.
+fringing and a vignette. The pulse falls off steadily with distance inside the near-miss radius.
+Repeated rounds build a vignette and desaturation that linger briefly after the fire lets up.
+Each round contributes once, and solid cover between you and the round blocks the reaction. The
+saturation and fringing run in the game's post-processing stack.
 
 **Concussion.** A blast concusses you, if it is close enough and big enough to:
 
@@ -1151,8 +1151,9 @@ the game's post-processing stack.
 Hearing is left to the game: a blast still deafens through `FpsActorController.Deafen` and the game's
 own deafened mix, unchanged by this feature. `AHEADS: Ear Pro` (feature 9) still shortens that.
 
-**Fire lanes.** Bots remember where hostile projectiles actually travelled. A very close round
-or several nearby rounds can make an exposed bot stop and crouch. Bots also check the next few
+**Fire lanes.** Bots remember where hostile projectiles actually travelled. At the default 8 m
+fire-zone radius, one fresh, exposed round within about 4.5 m can make a bot stop and crouch.
+Several rounds can build enough pressure farther out. Bots also check the next few
 metres of their movement and wait at a lane under fire, even when their destination is farther
 away. They keep their path and resume when the lane clears or the crossing delay expires. A
 bot can take a route away from a hot lane, and cover moves, player move orders, and scripted

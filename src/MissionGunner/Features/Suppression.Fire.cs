@@ -11,9 +11,10 @@ namespace MissionGunner
         private const int FireCoverMask = 32769 | (1 << 12);
         private const int TraceCapacity = 2048;
         private const float MergeSeconds = 0.09f;
-        private const float LaneMemory = 1.35f;
-        private const float LocalMemory = 0.36f;
-        private const float FireThreshold = 0.57f;
+        private const float LaneMemory = 1.55f;
+        private const float LocalMemory = 0.55f;
+        private const float DuckThreshold = 0.43f;
+        private const float CrossingThreshold = 0.48f;
         private const float ScanInterval = 0.15f;
 
         internal sealed class Shot
@@ -189,7 +190,7 @@ namespace MissionGunner
 
                 Vector3 eye = Concealment.EyePosition(actor);
                 float pressure = FirePressure(eye, eye, actor.team, radius, now, LocalMemory);
-                if (pressure < FireThreshold) { continue; }
+                if (pressure < DuckThreshold) { continue; }
 
                 var state = StateFor(bot);
                 if (now >= state.DownUntil && Diagnostic.Value && _loggedDown < 20)
@@ -198,7 +199,8 @@ namespace MissionGunner
                     MissionGunnerPlugin.Log.LogInfo(
                         "suppression: actor " + actor.actorIndex + " went to ground under fire");
                 }
-                state.DownUntil = Mathf.Max(state.DownUntil, now + down * pressure);
+                float recovery = down * Mathf.Lerp(0.45f, 1f, pressure);
+                state.DownUntil = Mathf.Max(state.DownUntil, now + recovery);
             }
         }
 
@@ -221,7 +223,7 @@ namespace MissionGunner
             {
                 state.CheckedEnd = to;
                 state.NextLaneCheck = now + ScanInterval;
-                state.LaneHot = FirePressure(from, to, bot.actor.team, radius, now, LaneMemory) >= FireThreshold;
+                state.LaneHot = FirePressure(from, to, bot.actor.team, radius, now, LaneMemory) >= CrossingThreshold;
                 if (state.LaneHot)
                 {
                     if (now - state.LaneLastHot > 2f * ScanInterval)
