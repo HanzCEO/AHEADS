@@ -14,9 +14,16 @@ namespace MissionGunner
             { MenuAction.Cover, MenuAction.Support, MenuAction.Break, MenuAction.Regroup, MenuAction.HoldHere, MenuAction.HoldThere };
         private static readonly MenuAction[] MenuActions = (MenuAction[])DefaultMenuActions.Clone();
         private static readonly string[] MenuNames =
-            { "COVER ME", "SUPPORT\nPOSITION", "BREAK\nCONTACT", "CONSOLIDATE", "HOLD HERE", "HOLD THERE" };
-        private static readonly Texture2D[] MenuTextures = new Texture2D[MenuActions.Length + 1];
+            { "Cover Me", "Support\nPosition", "Break\nContact", "Consolidate", "Hold Here", "Hold There" };
+        private static readonly string[] MenuHints =
+        {
+            "Riflemen cover\nyour advance", "Post the automatic\nrifleman", "Withdraw under\ncovering fire",
+            "Return to\nformation", "Hold current\npositions", "Hold the ground\nyou aimed at"
+        };
         private static readonly float MenuSectorAngle = 360f / MenuActions.Length;
+        private const float MenuInnerRadius = 0.43f;
+        private const float MenuOuterRadius = 0.97f;
+        private const float MenuWedgeGap = 2f;
         private static FpsActorController _menuController;
         private static bool _savedCursorOverride;
         private static bool _commandMenuOpen;
@@ -24,6 +31,8 @@ namespace MissionGunner
         private static int _menuPending = -1;
         private static string _menuLayout;
         private static GUIStyle _menuStyle;
+        private static GUIStyle _menuTitleStyle;
+        private static GUIStyle _menuHintStyle;
         private static float _menuStyleScale;
 
         private static void TickCommandMenu()
@@ -128,16 +137,10 @@ namespace MissionGunner
         private static void DrawCommandMenu(float scale)
         {
             if (!_commandMenuOpen || Event.current == null) { return; }
-            float diameter = Mathf.Min(360f * scale, Mathf.Min(Screen.width, Screen.height) * 0.8f);
+            float diameter = Mathf.Min(456f * scale, Mathf.Min(Screen.width, Screen.height) * 0.86f);
             Vector2 center = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
-            Vector2 offset = Event.current.mousePosition - center;
             float radius = diameter * 0.5f;
-            _menuHover = -1;
-            if (offset.magnitude >= radius * 0.28f && offset.magnitude <= radius)
-            {
-                float angle = Mathf.Atan2(offset.x, -offset.y) * Mathf.Rad2Deg;
-                _menuHover = MenuSector(angle);
-            }
+            _menuHover = MenuHit((Event.current.mousePosition - center) / radius);
 
             if (Event.current.type == EventType.MouseDown && Event.current.button == 0)
             {
@@ -146,62 +149,76 @@ namespace MissionGunner
             }
             if (Event.current.type != EventType.Repaint) { return; }
             EnsureMenuTextures();
-            GUI.DrawTexture(new Rect(center.x - radius, center.y - radius, diameter, diameter),
-                MenuTextures[_menuHover + 1]);
-            if (_menuStyle == null || !HudStyle.IsCurrent(_menuStyle) || _menuStyleScale != scale)
+            float menuScale = diameter / 456f;
+            if (!HudStyle.IsCurrent(_menuStyle) || _menuStyleScale != menuScale)
             {
-                _menuStyleScale = scale;
-                _menuStyle = HudStyle.Label(14f * scale, TextAnchor.MiddleCenter);
+                _menuStyleScale = menuScale;
+                _menuStyle = HudStyle.Label(15f * menuScale, TextAnchor.MiddleCenter);
                 _menuStyle.fontStyle = FontStyle.Bold;
+                _menuTitleStyle = HudStyle.Label(24f * menuScale, TextAnchor.MiddleCenter);
+                _menuTitleStyle.fontStyle = FontStyle.Bold;
+                _menuHintStyle = HudStyle.Label(13f * menuScale, TextAnchor.MiddleCenter);
             }
 
-            for (int i = 0; i < MenuActions.Length; i++)
+            Color previousColor = GUI.color;
+            Matrix4x4 previousMatrix = GUI.matrix;
+            try
             {
-                float angle = i * MenuSectorAngle * Mathf.Deg2Rad;
-                Vector2 at = center + new Vector2(Mathf.Sin(angle), -Mathf.Cos(angle)) * radius * 0.65f;
-                HudStyle.Text(new Rect(at.x - 75f * scale, at.y - 19f * scale, 150f * scale, 38f * scale),
-                    MenuNames[(int)MenuActions[i]], _menuStyle, Color.white, 1f);
-            }
-            HudStyle.Text(new Rect(center.x - 50f * scale, center.y - 12f * scale, 100f * scale, 24f * scale),
-                "SQUAD", _menuStyle, Color.white, 1f);
-        }
-
-        private static int MenuSector(float angle)
-        {
-            return Mathf.FloorToInt(Mathf.Repeat(angle + MenuSectorAngle * 0.5f, 360f) / MenuSectorAngle);
-        }
-
-        private static void EnsureMenuTextures()
-        {
-            if (MenuTextures[0] != null) { return; }
-            const int size = 256;
-            for (int selected = -1; selected < MenuActions.Length; selected++)
-            {
-                var pixels = new Color32[size * size];
-                for (int y = 0; y < size; y++)
+                GUI.color = new Color(0.018f, 0.025f, 0.032f, 0.42f);
+                GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+                GUI.color = Color.white;
+                Rect wheel = CenteredMenuRect(center, diameter, diameter);
+                GUI.DrawTexture(wheel, _menuWheel);
+                if (_menuHover >= 0)
                 {
-                    for (int x = 0; x < size; x++)
-                    {
-                        float dx = x - size * 0.5f;
-                        float dy = y - size * 0.5f;
-                        float distance = Mathf.Sqrt(dx * dx + dy * dy) / (size * 0.5f);
-                        if (distance > 0.99f) { continue; }
-                        float angle = Mathf.Atan2(dx, dy) * Mathf.Rad2Deg;
-                        int sector = MenuSector(angle);
-                        bool border = distance > 0.975f || (distance > 0.28f &&
-                            Mathf.Abs(Mathf.DeltaAngle(sector * MenuSectorAngle, angle)) > MenuSectorAngle * 0.5f - 2f);
-                        Color32 color = distance < 0.28f ? new Color32(18, 24, 29, 235) :
-                            border ? new Color32(180, 195, 200, 230) :
-                            sector == selected ? new Color32(75, 125, 105, 235) : new Color32(22, 33, 39, 220);
-                        pixels[y * size + x] = color;
-                    }
+                    GUIUtility.RotateAroundPivot(_menuHover * MenuSectorAngle, center);
+                    GUI.DrawTexture(wheel, _menuHighlight);
+                    GUI.matrix = previousMatrix;
                 }
-                var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
-                texture.hideFlags = HideFlags.HideAndDontSave;
-                texture.SetPixels32(pixels);
-                texture.Apply();
-                MenuTextures[selected + 1] = texture;
+
+                for (int i = 0; i < MenuActions.Length; i++)
+                {
+                    Vector2 direction = WheelDirection(i * MenuSectorAngle);
+                    Vector2 at = center + new Vector2(direction.x, -direction.y) * radius * 0.715f;
+                    int action = (int)MenuActions[i];
+                    GUI.color = i == _menuHover ? MenuAccent : new Color32(163, 182, 192, 255);
+                    GUI.DrawTexture(CenteredMenuRect(at + Vector2.up * (-17f * menuScale),
+                        37f * menuScale, 37f * menuScale), _menuIcons[action]);
+                    GUI.color = i == _menuHover ? Color.white : (Color)new Color32(223, 232, 236, 255);
+                    GUI.Label(CenteredMenuRect(at + Vector2.up * (17f * menuScale),
+                        128f * menuScale, 40f * menuScale), MenuNames[action], _menuStyle);
+                }
+
+                GUI.color = Color.white;
+                GUI.Label(CenteredMenuRect(center + Vector2.up * (-18f * menuScale),
+                    145f * menuScale, 34f * menuScale), "SQUAD", _menuTitleStyle);
+                GUI.color = new Color32(174, 194, 202, 255);
+                string hint = _menuHover >= 0 ? MenuHints[(int)MenuActions[_menuHover]] : "Select an order";
+                GUI.Label(CenteredMenuRect(center + Vector2.up * (17f * menuScale),
+                    145f * menuScale, 40f * menuScale), hint, _menuHintStyle);
             }
+            finally
+            {
+                GUI.matrix = previousMatrix;
+                GUI.color = previousColor;
+            }
+        }
+
+        private static Rect CenteredMenuRect(Vector2 center, float width, float height)
+        {
+            return new Rect(center.x - width * 0.5f, center.y - height * 0.5f, width, height);
+        }
+
+        private static int MenuHit(Vector2 offset)
+        {
+            if (offset.sqrMagnitude < MenuInnerRadius * MenuInnerRadius ||
+                offset.sqrMagnitude > MenuOuterRadius * MenuOuterRadius) { return -1; }
+
+            float angle = Mathf.Atan2(offset.x, -offset.y) * Mathf.Rad2Deg;
+            float sectorAngle = Mathf.Repeat(angle + MenuSectorAngle * 0.5f, 360f);
+            float withinSector = Mathf.Repeat(sectorAngle, MenuSectorAngle);
+            if (withinSector < MenuWedgeGap || withinSector > MenuSectorAngle - MenuWedgeGap) { return -1; }
+            return Mathf.FloorToInt(sectorAngle / MenuSectorAngle);
         }
     }
 }
