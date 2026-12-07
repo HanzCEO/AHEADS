@@ -5,7 +5,6 @@ namespace MissionGunner
 {
     internal static partial class Lltb
     {
-        private static readonly Color32 MenuAccent = HudStyle.EquipmentAccent;
         private static Texture2D[] _menuIcons;
         private static Texture2D _menuWheel;
         private static Texture2D _menuHighlight;
@@ -16,25 +15,22 @@ namespace MissionGunner
 
             const int wheelSize = 512;
             var wheel = new MenuTexture(wheelSize);
-            wheel.Disk(Vector2.zero, 0.985f, new Color32(111, 116, 106, 100));
-            wheel.Disk(Vector2.zero, 0.979f, new Color32(12, 18, 18, 80));
-
             for (int i = 0; i < MenuActions.Length; i++)
             {
                 float angle = i * MenuSectorAngle;
-                wheel.Wedge(angle, MenuHalfGap, MenuInnerRadius, MenuOuterRadius, new Color32(105, 112, 105, 160));
-                wheel.Wedge(angle, MenuHalfGap + 0.005f, MenuInnerRadius + 0.005f, MenuOuterRadius - 0.005f,
-                    new Color32(22, 29, 28, 170));
+                wheel.Wedge(angle, MenuHalfGap, MenuInnerRadius, MenuOuterRadius, TacticalOverlay.Glass);
+                wheel.Wedge(angle, MenuHalfGap + 0.007f, MenuOuterRadius - 0.006f, MenuOuterRadius,
+                    TacticalOverlay.Hairline);
             }
+            wheel.Disk(Vector2.zero, 0.399f, new Color32(17, 23, 26, 178));
+            wheel.RadialFade(0.70f);
 
-            wheel.Disk(Vector2.zero, 0.393f, new Color32(105, 112, 105, 170));
-            wheel.Disk(Vector2.zero, 0.387f, new Color32(21, 27, 26, 189));
-
-            // One highlight is enough. IMGUI rotates it to the selected sector when drawing.
+            // The native overlay rotates a single polygonal texture to the active wedge.
             var highlight = new MenuTexture(wheelSize);
-            highlight.Wedge(0f, MenuHalfGap, MenuInnerRadius, MenuOuterRadius, MenuAccent);
-            highlight.Wedge(0f, MenuHalfGap + 0.007f, MenuInnerRadius + 0.009f, MenuOuterRadius - 0.015f,
-                new Color32(115, 86, 43, 104));
+            highlight.Wedge(0f, MenuHalfGap, MenuInnerRadius, MenuOuterRadius, new Color32(157, 103, 64, 138));
+            highlight.Wedge(0f, MenuHalfGap + 0.006f, MenuOuterRadius - 0.011f, MenuOuterRadius,
+                TacticalOverlay.Accent);
+            highlight.RadialFade(0.30f);
 
             _menuIcons = new Texture2D[DefaultMenuActions.Length];
             for (int i = 0; i < _menuIcons.Length; i++) { _menuIcons[i] = BuildMenuIcon((MenuAction)i); }
@@ -139,7 +135,7 @@ namespace MissionGunner
 
             internal void Stroke(params Vector2[] points)
             {
-                const float halfWidth = 0.066f;
+                const float halfWidth = 0.052f;
                 for (int i = 1; i < points.Length; i++)
                 {
                     Vector2 from = points[i - 1];
@@ -150,6 +146,26 @@ namespace MissionGunner
                     Disk(from, halfWidth, Color.white);
                 }
                 Disk(points[points.Length - 1], halfWidth, Color.white);
+            }
+
+            internal void RadialFade(float innerAlpha)
+            {
+                for (int y = 0; y < _sampleSize; y++)
+                {
+                    float dy = (y + 0.5f) * 2f / _sampleSize - 1f;
+                    for (int x = 0; x < _sampleSize; x++)
+                    {
+                        int i = y * _sampleSize + x;
+                        var pixel = _samples[i];
+                        if (pixel.a == 0) { continue; }
+                        float dx = (x + 0.5f) * 2f / _sampleSize - 1f;
+                        float squaredRadius = dx * dx + dy * dy;
+                        if (squaredRadius < MenuInnerRadius * MenuInnerRadius) { continue; }
+                        float t = Mathf.InverseLerp(MenuInnerRadius, MenuOuterRadius, Mathf.Sqrt(squaredRadius));
+                        pixel.a = (byte)Mathf.RoundToInt(pixel.a * Mathf.Lerp(innerAlpha, 1f, t));
+                        _samples[i] = pixel;
+                    }
+                }
             }
 
             private void Fill(Vector2[] points, Color32 color)

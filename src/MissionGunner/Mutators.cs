@@ -193,8 +193,8 @@ namespace MissionGunner
             "Explosions are explosions: a white-hot flash, a fireball that rises and cools, a shockwave " +
                 "across the ground, sparks and debris, and smoke that hangs where the blast went off. A " +
                 "close one whites out the screen, shakes the camera and lights the ground.",
-            "Manage equipped gear, a grid backpack, and loot within reach. Open Inventory to stow, " +
-                "rotate, equip, use, or drop items. Quick pickup and dropped bot kit are also available.",
+            "Drag items between equipped slots, your backpack, and loot within reach. " +
+                "Hover icons for item details. Quick pickup and dropped bot kit are also available.",
             "Rounds go through cover instead of stopping at it: a fence or a window costs a rifle round " +
                 "almost nothing, plasterboard and planks cost it some of its energy, and a concrete " +
                 "wall still stops it. A rocket goes through a fence and detonates on the wall behind it."

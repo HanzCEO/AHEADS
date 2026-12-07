@@ -2,6 +2,7 @@ using System;
 using BepInEx;
 using BepInEx.Configuration;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace MissionGunner
 {
@@ -30,11 +31,9 @@ namespace MissionGunner
         private static bool _commandMenuOpen;
         private static int _menuHover = -1;
         private static int _menuPending = -1;
+        private static int _cancelCommandMenuFrame = -1;
         private static string _menuLayout;
-        private static GUIStyle _menuStyle;
-        private static GUIStyle _menuTitleStyle;
-        private static GUIStyle _menuHintStyle;
-        private static float _menuStyleScale;
+        private static CommandMenuView _commandView;
 
         private static void TickCommandMenu()
         {
@@ -56,14 +55,21 @@ namespace MissionGunner
             {
                 if (Input.GetKeyDown(KeyCode.Escape) || CommandMenuPressed())
                 {
+                    _cancelCommandMenuFrame = Time.frameCount;
                     CloseCommandMenu();
                     return;
                 }
+                _menuHover = _commandView.Update(Input.mousePosition);
+                if (Input.GetMouseButtonDown(0)) { _menuPending = _menuHover; }
                 if (_menuPending >= 0 && !Input.GetMouseButton(0))
                 {
-                    MenuAction action = MenuActions[_menuPending];
-                    CloseCommandMenu();
-                    RunMenuAction(action);
+                    if (_menuHover == _menuPending)
+                    {
+                        MenuAction action = MenuActions[_menuPending];
+                        CloseCommandMenu();
+                        RunMenuAction(action);
+                    }
+                    _menuPending = -1;
                 }
                 return;
             }
@@ -71,6 +77,8 @@ namespace MissionGunner
             if (!fps.IsCursorFree() && CommandMenuPressed())
             {
                 ParseMenuLayout();
+                if (_commandView == null || _commandView.Overlay.Root == null) { _commandView = new CommandMenuView(); }
+                _commandView.Open();
                 _menuController = fps;
                 _savedCursorOverride = fps.unlockCursorRavenscriptOverride;
                 fps.unlockCursorRavenscriptOverride = true;
@@ -79,6 +87,7 @@ namespace MissionGunner
                 _menuPending = -1;
                 Cursor.lockState = CursorLockMode.None;
                 Cursor.visible = true;
+                _menuHover = _commandView.Update(Input.mousePosition);
             }
         }
 
@@ -107,6 +116,16 @@ namespace MissionGunner
             _commandMenuOpen = false;
             _menuHover = -1;
             _menuPending = -1;
+            if (_commandView != null) { _commandView.Overlay.Hide(); }
+        }
+
+        internal static bool CancelCommandMenuFromPause()
+        {
+            if (_cancelCommandMenuFrame == Time.frameCount) { return true; }
+            if (!_commandMenuOpen) { return false; }
+            _cancelCommandMenuFrame = Time.frameCount;
+            CloseCommandMenu();
+            return true;
         }
 
         private static void ParseMenuLayout()
@@ -150,73 +169,121 @@ namespace MissionGunner
             }
         }
 
-        private static void DrawCommandMenu(float scale)
+        private sealed class CommandMenuView
         {
-            if (!_commandMenuOpen || Event.current == null) { return; }
-            float diameter = Mathf.Min(456f * scale, Mathf.Min(Screen.width, Screen.height) * 0.86f);
-            Vector2 center = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
-            float radius = diameter * 0.5f;
-            _menuHover = MenuHit((Event.current.mousePosition - center) / radius);
+            internal readonly TacticalOverlay Overlay = new TacticalOverlay("MissionGunner.CommandPalette", 30100, false);
+            private readonly RawImage _wheel;
+            private readonly RawImage _highlight;
+            private readonly RawImage[] _icons = new RawImage[MenuActions.Length];
+            private readonly Text[] _labels = new Text[MenuActions.Length];
+            private readonly Text _title;
+            private readonly Text _hint;
+            private readonly Image _rule;
+            private readonly Text _cancel;
+            private Rect _previousSafe;
+            private Vector2 _center;
+            private float _radius;
+            private int _highlighted = -1;
+            private float _highlightAlpha;
 
-            if (Event.current.type == EventType.MouseDown && Event.current.button == 0)
+            internal CommandMenuView()
             {
-                if (_menuHover >= 0) { _menuPending = _menuHover; }
-                Event.current.Use();
-            }
-            if (Event.current.type != EventType.Repaint) { return; }
-            EnsureMenuTextures();
-            float menuScale = diameter / 456f;
-            if (!HudStyle.IsCurrent(_menuStyle) || _menuStyleScale != menuScale)
-            {
-                _menuStyleScale = menuScale;
-                _menuStyle = HudStyle.Label(15f * menuScale, TextAnchor.MiddleCenter);
-                _menuStyle.fontStyle = FontStyle.Bold;
-                _menuTitleStyle = HudStyle.Label(24f * menuScale, TextAnchor.MiddleCenter);
-                _menuTitleStyle.fontStyle = FontStyle.Bold;
-                _menuHintStyle = HudStyle.Label(13f * menuScale, TextAnchor.MiddleCenter);
-            }
-
-            Color previousColor = GUI.color;
-            Matrix4x4 previousMatrix = GUI.matrix;
-            try
-            {
-                GUI.color = new Color(0.02f, 0.03f, 0.03f, 0.23f);
-                GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
-                GUI.color = Color.white;
-                Rect wheel = CenteredMenuRect(center, diameter, diameter);
-                GUI.DrawTexture(wheel, _menuWheel);
-                if (_menuHover >= 0)
+                EnsureMenuTextures();
+                var root = Overlay.Root;
+                var tint = TacticalOverlay.Gradient(root, "Scene tint", new Color32(9, 15, 18, 92));
+                TacticalOverlay.Stretch(tint.rectTransform);
+                _wheel = Picture("Wedges", _menuWheel);
+                _highlight = Picture("Active wedge", _menuHighlight);
+                _highlight.rectTransform.pivot = Vector2.one * 0.5f;
+                for (int i = 0; i < _icons.Length; i++)
                 {
-                    GUIUtility.RotateAroundPivot(_menuHover * MenuSectorAngle, center);
-                    GUI.DrawTexture(wheel, _menuHighlight);
-                    GUI.matrix = previousMatrix;
+                    _icons[i] = Picture("Command glyph", null);
+                    _labels[i] = TacticalOverlay.Label(root, "Order", 16, TacticalOverlay.Paper,
+                        TextAnchor.MiddleCenter, true);
                 }
+                _title = TacticalOverlay.SingleLine(root, "Title", 22, TacticalOverlay.Paper,
+                    TextAnchor.MiddleCenter, true);
+                _title.text = "Squad orders";
+                _rule = TacticalOverlay.Block(root, "Divider", TacticalOverlay.Hairline);
+                _hint = TacticalOverlay.Label(root, "Description", 14, TacticalOverlay.Muted, TextAnchor.MiddleCenter);
+                _cancel = TacticalOverlay.SingleLine(root, "Close shortcut", 14, TacticalOverlay.Muted, TextAnchor.MiddleCenter);
+                _cancel.text = "ESC  Close";
+            }
 
-                for (int i = 0; i < MenuActions.Length; i++)
+            private RawImage Picture(string name, Texture texture)
+            {
+                var image = TacticalOverlay.Node(Overlay.Root, name).gameObject.AddComponent<RawImage>();
+                image.texture = texture;
+                image.raycastTarget = false;
+                return image;
+            }
+
+            internal void Open()
+            {
+                Overlay.Open();
+                _highlighted = -1;
+                _highlightAlpha = 0f;
+                for (int i = 0; i < _icons.Length; i++)
+                {
+                    int action = (int)MenuActions[i];
+                    _icons[i].texture = _menuIcons[action];
+                    _labels[i].text = MenuNames[action];
+                }
+            }
+
+            internal int Update(Vector2 screen)
+            {
+                Overlay.Update(800f, 620f);
+                var safe = Overlay.Safe;
+                if (safe != _previousSafe)
+                {
+                    _previousSafe = safe;
+                    Layout(safe);
+                }
+                int hover = MenuHit((Overlay.Pointer(screen) - _center) / _radius);
+                if (hover >= 0 && hover != _highlighted)
+                {
+                    _highlighted = hover;
+                    _highlightAlpha = 0.45f;
+                    _highlight.rectTransform.localRotation = Quaternion.Euler(0f, 0f, -hover * MenuSectorAngle);
+                }
+                _highlightAlpha = Mathf.MoveTowards(_highlightAlpha, hover >= 0 ? 1f : 0f, 12f * Time.unscaledDeltaTime);
+                _highlight.color = new Color(1f, 1f, 1f, _highlightAlpha);
+                for (int i = 0; i < _icons.Length; i++)
+                {
+                    _icons[i].color = i == hover ? TacticalOverlay.Accent : TacticalOverlay.Muted;
+                    _labels[i].color = i == hover ? Color.white : TacticalOverlay.Paper;
+                }
+                _hint.text = hover >= 0 ? MenuHints[(int)MenuActions[hover]] : "Select an order";
+                return hover;
+            }
+
+            private void Layout(Rect safe)
+            {
+                _center = safe.center;
+                _radius = Mathf.Min(236f, safe.width * 0.43f, safe.height * 0.39f);
+                float unit = _radius / 236f;
+                float diameter = _radius * 2f;
+                TacticalOverlay.Place(_wheel.rectTransform, CenteredMenuRect(_center, diameter, diameter));
+                _highlight.rectTransform.anchoredPosition = new Vector2(_center.x, -_center.y);
+                _highlight.rectTransform.sizeDelta = new Vector2(diameter, diameter);
+                for (int i = 0; i < _icons.Length; i++)
                 {
                     Vector2 direction = WheelDirection(i * MenuSectorAngle);
-                    Vector2 at = center + new Vector2(direction.x, -direction.y) * radius * 0.715f;
-                    int action = (int)MenuActions[i];
-                    GUI.color = i == _menuHover ? MenuAccent : new Color32(185, 189, 178, 255);
-                    GUI.DrawTexture(CenteredMenuRect(at + Vector2.up * (-17f * menuScale),
-                        37f * menuScale, 37f * menuScale), _menuIcons[action]);
-                    GUI.color = i == _menuHover ? Color.white : (Color)new Color32(238, 238, 228, 255);
-                    GUI.Label(CenteredMenuRect(at + Vector2.up * (17f * menuScale),
-                        128f * menuScale, 40f * menuScale), MenuNames[action], _menuStyle);
+                    Vector2 at = _center + new Vector2(direction.x, -direction.y) * _radius * 0.72f;
+                    TacticalOverlay.Place(_icons[i].rectTransform, CenteredMenuRect(at - Vector2.up * (18f * unit),
+                        35f * unit, 35f * unit));
+                    TacticalOverlay.Place(_labels[i].rectTransform, CenteredMenuRect(at + Vector2.up * (17f * unit),
+                        129f * unit, 42f * unit));
                 }
-
-                GUI.color = Color.white;
-                GUI.Label(CenteredMenuRect(center + Vector2.up * (-18f * menuScale),
-                    145f * menuScale, 34f * menuScale), "SQUAD", _menuTitleStyle);
-                GUI.color = new Color32(185, 189, 178, 255);
-                string hint = _menuHover >= 0 ? MenuHints[(int)MenuActions[_menuHover]] : "Select an order";
-                GUI.Label(CenteredMenuRect(center + Vector2.up * (17f * menuScale),
-                    145f * menuScale, 40f * menuScale), hint, _menuHintStyle);
-            }
-            finally
-            {
-                GUI.matrix = previousMatrix;
-                GUI.color = previousColor;
+                TacticalOverlay.Place(_title.rectTransform, CenteredMenuRect(_center - Vector2.up * (22f * unit),
+                    158f * unit, 35f * unit));
+                TacticalOverlay.Place(_rule.rectTransform, CenteredMenuRect(_center - Vector2.up * (1f * unit),
+                    76f * unit, 1f));
+                TacticalOverlay.Place(_hint.rectTransform, CenteredMenuRect(_center + Vector2.up * (24f * unit),
+                    147f * unit, 44f * unit));
+                TacticalOverlay.Place(_cancel.rectTransform, CenteredMenuRect(_center + Vector2.up * (_radius + 27f * unit),
+                    132f * unit, 28f * unit));
             }
         }
 

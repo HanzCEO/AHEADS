@@ -1,322 +1,379 @@
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 namespace MissionGunner
 {
     internal static partial class Inventory
     {
-        private const int PanelWidth = 1056;
-        private const int PanelHeight = 550;
-        private const int Cell = 68;
-        private static readonly Color Ink = new Color32(14, 20, 21, 194);
-        private static readonly Color Header = new Color32(33, 41, 40, 235);
-        private static readonly Color Tile = new Color32(27, 34, 34, 211);
-        private static readonly Color Stroke = new Color32(102, 109, 103, 140);
-        private static readonly Color Amber = HudStyle.EquipmentAccent;
-        private static readonly Color Paper = new Color32(238, 238, 228, 255);
-        private static readonly Color Quiet = new Color32(181, 185, 170, 255);
+        private static BackpackView _backpackView;
 
-        private static InventoryStack _selectedStack;
-        private static InventoryItem _selectedGround;
-        private static int _selectedSlot = -1;
-        private static string _backpackNotice;
-        private static Vector2 _vicinityScroll;
-        private static GUIStyle _panelTitle;
-        private static GUIStyle _panelLabel;
-        private static GUIStyle _panelSmall;
-
-        private static void DrawBackpack(Actor player)
+        private static void OpenBackpackView()
         {
-            if (_selectedStack != null && !Backpack.Stacks.Contains(_selectedStack)) { _selectedStack = null; }
+            if (_backpackView == null || _backpackView.Overlay.Root == null) { _backpackView = new BackpackView(); }
+            _backpackView.Open();
+        }
+
+        private static void RefreshBackpackView(Actor player)
+        {
             if (Time.unscaledTime >= _nextVicinityScan)
             {
                 ScanVicinity(player);
                 _nextVicinityScan = Time.unscaledTime + 0.2f;
+                _backpackView.SyncVicinity();
             }
-            if (!HudStyle.IsCurrent(_panelLabel))
-            {
-                _panelTitle = HudStyle.Label(20f, TextAnchor.MiddleLeft);
-                _panelTitle.fontStyle = FontStyle.Bold;
-                _panelLabel = HudStyle.Label(15f, TextAnchor.MiddleLeft);
-                _panelLabel.clipping = TextClipping.Clip;
-                _panelSmall = HudStyle.Label(12f, TextAnchor.MiddleLeft);
-                _panelSmall.clipping = TextClipping.Clip;
-            }
-
-            var matrix = GUI.matrix;
-            var color = GUI.color;
-            try
-            {
-                FillRect(new Rect(0, 0, Screen.width, Screen.height), new Color32(11, 15, 15, 119));
-                float scale = Mathf.Min(1.35f, Mathf.Min(Screen.width / 1110f, Screen.height / 610f));
-                var offset = new Vector3((Screen.width - PanelWidth * scale) * 0.5f,
-                    (Screen.height - PanelHeight * scale) * 0.5f, 0f);
-                GUI.matrix = matrix * Matrix4x4.TRS(offset, Quaternion.identity, new Vector3(scale, scale, 1));
-
-                Text(new Rect(0, 0, 330, 32), "Inventory", _panelTitle, Paper);
-                if (ActionButton(new Rect(955, 0, 101, 32), "Close  /  " + KeyLabels[BackpackKeyIndex]))
-                {
-                    CloseBackpack();
-                    return;
-                }
-
-                DrawVicinity();
-                DrawGrid();
-                DrawEquipped(player);
-                DrawSelection(player);
-            }
-            finally
-            {
-                GUI.color = color;
-                GUI.matrix = matrix;
-            }
+            _backpackView.Tick(player);
         }
 
-        private static void Panel(Rect rect, string title, string detail = null)
+        private static void HideBackpackView()
         {
-            FillRect(rect, Ink);
-            FillRect(new Rect(rect.x, rect.y, rect.width, 34), Header);
-            FillRect(new Rect(rect.x, rect.y + 33, rect.width, 1), Stroke);
-            Text(new Rect(rect.x + 12, rect.y, rect.width - 22, 33), title, _panelLabel, Paper);
-            if (detail != null) { Text(new Rect(rect.xMax - 72, rect.y, 65, 33), detail, _panelSmall, Quiet); }
+            if (_backpackView != null) { _backpackView.Hide(); }
         }
 
-        private static void DrawVicinity()
+        private static void DestroyBackpackView()
         {
-            Panel(new Rect(0, 44, 266, 460), "Vicinity", Vicinity.Count.ToString() + " nearby");
-            if (Vicinity.Count == 0)
-            {
-                Text(new Rect(12, 86, 239, 32), "No reachable loot nearby", _panelLabel, Quiet);
-                return;
-            }
-
-            _vicinityScroll = GUI.BeginScrollView(new Rect(9, 84, 249, 411), _vicinityScroll,
-                new Rect(0, 0, 229, Vicinity.Count * 57));
-            try
-            {
-                for (int i = 0; i < Vicinity.Count; i++)
-                {
-                    var item = Vicinity[i];
-                    if (item == null || !item.Pickable()) { continue; }
-                    float y = i * 57;
-                    var rect = new Rect(0, y, 227, 53);
-                    TileBorder(rect, item == _selectedGround);
-                    ItemIcon(new Rect(6, y + 4, 60, 45), IconOf(item.Definition, item.Entry), item.Definition);
-                    Text(new Rect(72, y + 3, 149, 23), ItemName(item.Definition, item.Entry), _panelLabel, Paper);
-                    Text(new Rect(72, y + 27, 149, 18), ItemDetail(item.Definition, item.Entry, item.Ammo, item.Quantity),
-                        _panelSmall, Quiet);
-                    if (GUI.Button(rect, GUIContent.none, GUIStyle.none)) { Select(null, item, -1); }
-                }
-            }
-            finally { GUI.EndScrollView(); }
+            if (_backpackView == null) { return; }
+            _backpackView.Overlay.Destroy();
+            _backpackView = null;
         }
 
-        private static void DrawGrid()
+        internal static void CloseInventoryFromUi()
         {
-            const int left = 289;
-            const int top = 86;
-            int occupied = 0;
-            foreach (var stack in Backpack.Stacks) { occupied += stack.Columns * stack.Rows; }
-            Panel(new Rect(280, 44, 426, 460), "Backpack", occupied + " / 36");
-            for (int y = 0; y < InventoryGrid.Rows; y++)
+            _cancelBackpackFrame = Time.frameCount;
+            CloseBackpack();
+        }
+
+        private sealed partial class BackpackView
+        {
+            private static readonly string[] EquipmentLabels = { "Primary", "Sidearm", "Gear 1", "Gear 2", "Gear 3" };
+            private const string Controls = "Drag to move     /     R  Rotate     /     Double-click  Quick transfer     /     Right-click  Use";
+
+            internal readonly TacticalOverlay Overlay = new TacticalOverlay("MissionGunner.Inventory", 30100, true);
+            private readonly Panel _vicinity;
+            private readonly Panel _backpack;
+            private readonly Panel _equipped;
+            private readonly Text _heading;
+            private readonly Text _close;
+            private readonly Image _closeHit;
+            private readonly Text _status;
+            private readonly Image _footerRule;
+            private readonly Text _empty;
+            private readonly RectTransform _grid;
+            private readonly Image[] _cells = new Image[InventoryGrid.Columns * InventoryGrid.Rows];
+            private readonly TileView[] _slots = new TileView[EquipmentLabels.Length];
+            private readonly Dictionary<InventoryStack, TileView> _stored = new Dictionary<InventoryStack, TileView>();
+            private readonly Dictionary<InventoryItem, TileView> _nearby = new Dictionary<InventoryItem, TileView>();
+            private readonly List<TileView> _packedLoot = new List<TileView>();
+            private readonly List<int> _lootRows = new List<int>();
+            private readonly ScrollRect _scroll;
+            private readonly RectTransform _viewport;
+            private readonly RectTransform _lootContent;
+            private readonly Scrollbar _scrollbar;
+            private InventoryLayout _layout;
+            private Actor _player;
+            private bool _dirty = true;
+            private bool _resetScroll;
+            private bool _largeGear;
+            private int _occupied = -1;
+            internal bool Dragging { get { return _drag != null; } }
+
+            internal BackpackView()
             {
-                for (int x = 0; x < InventoryGrid.Columns; x++)
+                var root = Overlay.Root;
+                var scrim = TacticalOverlay.Gradient(root, "Scene tint", new Color32(9, 15, 18, 190));
+                TacticalOverlay.Stretch(scrim.rectTransform);
+                scrim.raycastTarget = true;
+                _heading = TacticalOverlay.SingleLine(root, "Title", 43, TacticalOverlay.Paper,
+                    TextAnchor.MiddleLeft, true);
+                _heading.text = "Inventory";
+                _closeHit = TacticalOverlay.Block(root, "Close", TacticalOverlay.Well, true);
+                var button = _closeHit.gameObject.AddComponent<Button>();
+                button.targetGraphic = _closeHit;
+                var colors = button.colors;
+                colors.highlightedColor = new Color(1.5f, 1.4f, 1.2f, 1f);
+                colors.colorMultiplier = 1f;
+                button.colors = colors;
+                button.onClick.AddListener(CloseInventoryFromUi);
+                _close = TacticalOverlay.SingleLine(_closeHit.rectTransform, "Shortcut", 15, TacticalOverlay.Paper,
+                    TextAnchor.MiddleCenter);
+                TacticalOverlay.Stretch(_close.rectTransform);
+
+                _vicinity = new Panel(root, "Vicinity");
+                _backpack = new Panel(root, "Backpack");
+                _equipped = new Panel(root, "Equipped");
+                _grid = TacticalOverlay.Node(_backpack.Root, "Backpack grid");
+                for (int i = 0; i < _cells.Length; i++)
                 {
-                    var rect = new Rect(left + x * Cell, top + y * Cell, Cell - 3, Cell - 3);
-                    FillRect(rect, Stroke);
-                    FillRect(new Rect(rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2), new Color32(14, 20, 20, 211));
+                    _cells[i] = TacticalOverlay.Block(_grid, "Cell", TacticalOverlay.Well);
                 }
-            }
-
-            // Draw real footprints first so occupied tiles get input before the empty cells beneath them.
-            foreach (var stack in Backpack.Stacks)
-            {
-                var rect = new Rect(left + stack.X * Cell, top + stack.Y * Cell,
-                    stack.Columns * Cell - 3, stack.Rows * Cell - 3);
-                TileBorder(rect, _selectedStack == stack);
-                ItemIcon(new Rect(rect.x + 5, rect.y + 4, rect.width - 10, rect.height - 22),
-                    IconOf(stack.Item, stack.Weapon), stack.Item);
-                string label = stack.Quantity > 1 ? stack.Quantity + " × " + stack.Item.Name : ItemName(stack.Item, stack.Weapon);
-                Text(new Rect(rect.x + 5, rect.yMax - 19, rect.width - 9, 17), label, _panelSmall, Paper);
-                if (GUI.Button(rect, GUIContent.none, GUIStyle.none)) { Select(stack, null, -1); }
-            }
-
-            if (_selectedStack == null) { return; }
-            // Click an empty cell to reposition the selected item. Moves keep their old footprint on failure.
-            for (int y = 0; y < InventoryGrid.Rows; y++)
-            {
-                for (int x = 0; x < InventoryGrid.Columns; x++)
+                for (int i = 0; i < _slots.Length; i++)
                 {
-                    if (GUI.Button(new Rect(left + x * Cell, top + y * Cell, Cell - 3, Cell - 3), GUIContent.none, GUIStyle.none))
+                    _slots[i] = new TileView(this, _equipped.Root, EquipmentLabels[i], true);
+                    _slots[i].Slot = i;
+                }
+
+                var scrollArea = TacticalOverlay.Block(_vicinity.Root, "Loot scroll", Color.clear, true);
+                _scroll = scrollArea.gameObject.AddComponent<ScrollRect>();
+                _viewport = TacticalOverlay.Node(scrollArea.rectTransform, "Viewport");
+                TacticalOverlay.Stretch(_viewport);
+                _viewport.gameObject.AddComponent<RectMask2D>();
+                _lootContent = TacticalOverlay.Node(_viewport, "Nearby items");
+                _scroll.viewport = _viewport;
+                _scroll.content = _lootContent;
+                _scroll.horizontal = false;
+                _scroll.movementType = ScrollRect.MovementType.Clamped;
+                _scroll.inertia = false;
+
+                var track = TacticalOverlay.Block(_vicinity.Root, "Scroll track", TacticalOverlay.Well, true);
+                var sliding = TacticalOverlay.Node(track.rectTransform, "Handle travel");
+                TacticalOverlay.Stretch(sliding);
+                var thumb = TacticalOverlay.Block(sliding, "Scroll handle", TacticalOverlay.Hairline, true);
+                _scrollbar = track.gameObject.AddComponent<Scrollbar>();
+                _scrollbar.direction = Scrollbar.Direction.BottomToTop;
+                _scrollbar.handleRect = thumb.rectTransform;
+                _scrollbar.targetGraphic = thumb;
+                _scroll.verticalScrollbar = _scrollbar;
+
+                _empty = TacticalOverlay.SingleLine(_vicinity.Root, "Empty vicinity", 15, TacticalOverlay.Muted,
+                    TextAnchor.MiddleLeft);
+                _empty.text = "No reachable loot";
+                _footerRule = TacticalOverlay.Block(root, "Footer divider", TacticalOverlay.Hairline);
+                _status = TacticalOverlay.SingleLine(root, "Controls", 15, TacticalOverlay.Muted, TextAnchor.MiddleLeft);
+                CreateDragAndTooltip(root);
+            }
+
+            internal void Open()
+            {
+                var localEvents = Overlay.Root.GetComponent<EventSystem>();
+                if (EventSystem.current == null && localEvents == null)
+                {
+                    localEvents = Overlay.Root.gameObject.AddComponent<EventSystem>();
+                    localEvents.sendNavigationEvents = false;
+                    Overlay.Root.gameObject.AddComponent<StandaloneInputModule>();
+                }
+                if (localEvents != null) { localEvents.enabled = EventSystem.current == null || EventSystem.current == localEvents; }
+                Overlay.Open();
+                _close.text = KeyLabels[BackpackKeyIndex] + "   Close";
+                _resetScroll = true;
+                _dirty = true;
+                _noticeUntil = 0f;
+                CancelDrag();
+                ClearHover();
+            }
+
+            internal void Hide()
+            {
+                CancelDrag();
+                ClearHover();
+                Overlay.Hide();
+            }
+
+            internal void Tick(Actor player)
+            {
+                _player = player;
+                bool large = IsLarge(WeaponAt(player, 3));
+                bool geometryChanged = Overlay.Update(800f, 760f);
+                if (_dirty || geometryChanged || _largeGear != large)
+                {
+                    _dirty = false;
+                    _largeGear = large;
+                    _layout = new InventoryLayout(Overlay.Safe);
+                    ApplyLayout();
+                }
+                SyncBackpack();
+                SyncEquipment();
+                TickInteraction();
+            }
+
+            private void ApplyLayout()
+            {
+                _vicinity.Place(_layout.Vicinity);
+                _backpack.Place(_layout.Backpack);
+                _equipped.Place(_layout.Equipped);
+                TacticalOverlay.Place(_heading.rectTransform, _layout.Title);
+                TacticalOverlay.Place(_closeHit.rectTransform, _layout.Close);
+                TacticalOverlay.Place(_footerRule.rectTransform, _layout.FooterRule);
+                TacticalOverlay.Place(_status.rectTransform, _layout.Footer);
+                TacticalOverlay.Place(_grid, _layout.LocalGrid);
+                for (int i = 0; i < _cells.Length; i++)
+                {
+                    TacticalOverlay.Place(_cells[i].rectTransform, _layout.CellRect(i % InventoryGrid.Columns,
+                        i / InventoryGrid.Columns, 1, 1));
+                }
+                TacticalOverlay.Place((RectTransform)_scroll.transform, _layout.LocalViewport);
+                TacticalOverlay.Place((RectTransform)_scrollbar.transform, _layout.LocalScrollbar);
+                TacticalOverlay.Place(_empty.rectTransform, new Rect(14f, 54f, _layout.Vicinity.width - 28f, 26f));
+                _scroll.scrollSensitivity = _layout.Cell * 0.72f;
+                LayoutVicinity();
+            }
+
+            private void SyncBackpack()
+            {
+                int occupied = 0;
+                foreach (var stack in Backpack.Stacks)
+                {
+                    TileView tile;
+                    if (!_stored.TryGetValue(stack, out tile))
                     {
-                        _backpackNotice = Backpack.TryPlace(_selectedStack, x, y, _selectedStack.Rotated) ? null : "That item does not fit there.";
+                        tile = new TileView(this, _grid, "Stored item");
+                        _stored.Add(stack, tile);
+                    }
+                    tile.SetStack(stack);
+                    tile.SetBounds(_layout.CellRect(stack.X, stack.Y, stack.Columns, stack.Rows), _layout.Cell);
+                    for (int y = 0; y < stack.Rows; y++)
+                    {
+                        for (int x = 0; x < stack.Columns; x++)
+                        {
+                            if (stack.Occupies(x, y, stack.Rotated)) { occupied++; }
+                        }
+                    }
+                }
+                PruneStoredTiles();
+                if (occupied != _occupied)
+                {
+                    _occupied = occupied;
+                    _backpack.Detail.text = occupied + " / " + _cells.Length;
+                }
+            }
+
+            private readonly List<InventoryStack> _removedStacks = new List<InventoryStack>();
+            private void PruneStoredTiles()
+            {
+                _removedStacks.Clear();
+                foreach (var pair in _stored)
+                {
+                    if (!Backpack.Stacks.Contains(pair.Key)) { _removedStacks.Add(pair.Key); }
+                }
+                foreach (var key in _removedStacks)
+                {
+                    _stored[key].Remove();
+                    _stored.Remove(key);
+                }
+            }
+
+            private void SyncEquipment()
+            {
+                for (int i = 0; i < _slots.Length; i++)
+                {
+                    var tile = _slots[i];
+                    tile.SetWeapon(WeaponAt(_player, i));
+                    tile.SetBounds(_layout.EquipmentSlot(i, _largeGear), _layout.Cell);
+                    tile.Root.gameObject.SetActive(i != 4 || !_largeGear);
+                }
+            }
+
+            private readonly List<InventoryItem> _removedLoot = new List<InventoryItem>();
+            internal void SyncVicinity()
+            {
+                _packedLoot.Clear();
+                _lootRows.Clear();
+                foreach (var item in Vicinity)
+                {
+                    TileView tile;
+                    if (!_nearby.TryGetValue(item, out tile))
+                    {
+                        tile = new TileView(this, _lootContent, "Nearby item");
+                        _nearby.Add(item, tile);
+                    }
+                    tile.SetGround(item);
+                    PackLoot(tile.Footprint);
+                    _packedLoot.Add(tile);
+                }
+                _removedLoot.Clear();
+                foreach (var pair in _nearby)
+                {
+                    if (!Vicinity.Contains(pair.Key)) { _removedLoot.Add(pair.Key); }
+                }
+                foreach (var key in _removedLoot)
+                {
+                    _nearby[key].Remove();
+                    _nearby.Remove(key);
+                }
+                _vicinity.Detail.text = _packedLoot.Count.ToString();
+                _empty.gameObject.SetActive(_packedLoot.Count == 0);
+                _dirty = true;
+            }
+
+            private void PackLoot(InventoryStack stack)
+            {
+                int rows = _lootRows.Count;
+                for (int y = 0; y <= rows; y++)
+                {
+                    for (int x = 0; x <= InventoryGrid.Columns - stack.Columns; x++)
+                    {
+                        if (!LootFits(stack, x, y)) { continue; }
+                        while (_lootRows.Count < y + stack.Rows) { _lootRows.Add(0); }
+                        for (int row = 0; row < stack.Rows; row++)
+                        {
+                            for (int col = 0; col < stack.Columns; col++)
+                            {
+                                if (stack.Occupies(col, row, false)) { _lootRows[y + row] |= 1 << (x + col); }
+                            }
+                        }
+                        stack.X = x;
+                        stack.Y = y;
+                        return;
                     }
                 }
             }
-        }
 
-        private static readonly string[] EquipmentLabels = { "Primary", "Secondary", "Gear 1", "Gear 2", "Gear 3" };
-
-        private static void DrawEquipped(Actor player)
-        {
-            Panel(new Rect(720, 44, 336, 460), "Equipped");
-            for (int slot = 0; slot < EquipmentLabels.Length; slot++)
+            private bool LootFits(InventoryStack stack, int x, int y)
             {
-                var weapon = WeaponAt(player, slot);
-                var entry = weapon != null ? weapon.weaponEntry : null;
-                float y = 86 + slot * 82;
-                var rect = new Rect(729, y, 318, 76);
-                TileBorder(rect, _selectedSlot == slot);
-                ItemIcon(new Rect(736, y + 8, 135, 57), IconOf(null, entry), null);
-                Text(new Rect(879, y + 7, 155, 21), EquipmentLabels[slot], _panelSmall, Quiet);
-                Text(new Rect(879, y + 26, 155, 22), entry != null ? NameOf(entry) : "Empty", _panelLabel, Paper);
-                if (weapon != null)
+                for (int row = 0; row < stack.Rows && y + row < _lootRows.Count; row++)
                 {
-                    Text(new Rect(879, y + 49, 155, 18), AmmoLabel(weapon.ammo, weapon.spareAmmo), _panelSmall, Quiet);
-                    if (GUI.Button(rect, GUIContent.none, GUIStyle.none)) { Select(null, null, slot); }
-                }
-            }
-        }
-
-        private static void DrawSelection(Actor player)
-        {
-            FillRect(new Rect(0, 513, PanelWidth, 37), Header);
-            string label = "Select an item to see its actions.";
-            if (_selectedGround != null && _selectedGround.Pickable())
-            {
-                var ground = _selectedGround;
-                label = ItemName(ground.Definition, ground.Entry);
-                if (ActionButton(new Rect(939, 516, 111, 31), "Take"))
-                {
-                    if (!InVicinity(player, ground)) { _backpackNotice = "Item is out of reach."; }
-                    else if (StoreGroundItem(ground)) { Select(null, null, -1); }
-                    _nextVicinityScan = 0f;
-                }
-            }
-            else if (_selectedStack != null)
-            {
-                var stack = _selectedStack;
-                label = ItemName(stack.Item, stack.Weapon) + "   /   Select an empty cell to move";
-                if (stack.Width != stack.Height && ActionButton(new Rect(701, 516, 111, 31), "Rotate"))
-                {
-                    _backpackNotice = Backpack.TryPlace(stack, stack.X, stack.Y, !stack.Rotated) ? null : "No room to rotate.";
-                }
-                bool usable = stack.Weapon != null || stack.Item.OnUse != null;
-                if (usable && ActionButton(new Rect(820, 516, 111, 31), stack.Weapon != null ? "Equip" : "Use"))
-                {
-                    _backpackNotice = UseBackpackItem(player, stack) ? null : "Cannot use this item now.";
-                    if (!Backpack.Stacks.Contains(stack)) { _selectedStack = null; }
-                }
-                if (Backpack.Stacks.Contains(stack) && ActionButton(new Rect(939, 516, 111, 31), "Drop"))
-                {
-                    Vector3 at = player.Position();
-                    var point = ShortOfWalls(at, at + player.transform.forward.ToGround().normalized * DropDistance);
-                    Vector3 ground;
-                    if (Ground(point, at.y, player, out ground) && Spawn(stack.Weapon, ground, stack.Ammo, stack.Item, stack.Quantity))
+                    for (int col = 0; col < stack.Columns; col++)
                     {
-                        Backpack.Stacks.Remove(stack);
-                        Select(null, null, -1);
-                        _nextVicinityScan = 0f;
+                        if (stack.Occupies(col, row, false) && (_lootRows[y + row] & (1 << (x + col))) != 0)
+                        {
+                            return false;
+                        }
                     }
-                    else { _backpackNotice = "No ground to drop onto."; }
                 }
+                return true;
             }
-            else if (_selectedSlot >= 0)
+
+            private void LayoutVicinity()
             {
-                var weapon = WeaponAt(player, _selectedSlot);
-                label = weapon != null ? NameOf(weapon.weaponEntry) : "Slot is empty.";
-                if (weapon != null && ActionButton(new Rect(939, 516, 111, 31), "Stow"))
+                var viewport = _layout.LocalViewport;
+                float height = Mathf.Max(viewport.height, _lootRows.Count * _layout.Cell);
+                float offset = _resetScroll ? 0f : Mathf.Clamp(_lootContent.anchoredPosition.y, 0f, height - viewport.height);
+                _resetScroll = false;
+                TacticalOverlay.Place(_lootContent, new Rect(0f, -offset, viewport.width, height));
+                _scrollbar.gameObject.SetActive(height > viewport.height + 0.1f);
+                foreach (var tile in _packedLoot)
                 {
-                    if (StowEquipped(player, _selectedSlot)) { Select(null, null, -1); }
-                    else { _backpackNotice = "No room in the backpack."; }
+                    var stack = tile.Footprint;
+                    tile.SetBounds(_layout.CellRect(stack.X, stack.Y, stack.Columns, stack.Rows), _layout.Cell);
                 }
             }
-            Text(new Rect(11, 514, 680, 35), _backpackNotice ?? label, _panelLabel, _backpackNotice != null ? Amber : Paper);
-        }
 
-        private static void Select(InventoryStack stack, InventoryItem item, int slot)
-        {
-            _selectedStack = stack;
-            _selectedGround = item;
-            _selectedSlot = slot;
-            _backpackNotice = null;
-        }
-
-        private static Weapon WeaponAt(Actor player, int slot)
-        {
-            return player.weapons != null && slot >= 0 && slot < player.weapons.Length ? player.weapons[slot] : null;
-        }
-
-        private static string ItemName(InventoryItemDefinition item, WeaponManager.WeaponEntry entry)
-        {
-            return item != null ? item.Name : NameOf(entry);
-        }
-
-        private static string ItemDetail(InventoryItemDefinition item, WeaponManager.WeaponEntry entry, Ammo ammo, int quantity)
-        {
-            if (item != null) { return item.Category + "  /  " + quantity; }
-            return ammo != null && ammo.Loaded.Length > 0 && ammo.Spare.Length > 0 ?
-                AmmoLabel(ammo.Loaded[0], ammo.Spare[0]) : entry.slot.ToString();
-        }
-
-        private static string AmmoLabel(int loaded, int spare)
-        {
-            return loaded >= 0 && spare >= 0 ? loaded + " / " + spare : "";
-        }
-
-        private static Sprite IconOf(InventoryItemDefinition item, WeaponManager.WeaponEntry entry)
-        {
-            return item != null ? item.Icon : entry != null ? entry.uiSprite : null;
-        }
-
-        private static void ItemIcon(Rect area, Sprite sprite, InventoryItemDefinition item)
-        {
-            if (sprite != null)
+            private sealed class Panel
             {
-                // Packed sprites can reject textureRect. Leave their item label available.
-                if (sprite.packed && sprite.packingMode == SpritePackingMode.Tight) { return; }
-                Rect src = sprite.textureRect;
-                var tex = sprite.texture;
-                float scale = Mathf.Min(area.width / src.width, area.height / src.height);
-                var rect = new Rect(area.center.x - src.width * scale * 0.5f,
-                    area.center.y - src.height * scale * 0.5f, src.width * scale, src.height * scale);
-                GUI.color = Paper;
-                GUI.DrawTextureWithTexCoords(rect, tex, new Rect(src.x / tex.width, src.y / tex.height,
-                    src.width / tex.width, src.height / tex.height));
+                internal readonly RectTransform Root;
+                internal readonly Text Detail;
+                private readonly Text _title;
+                private readonly Image _rule;
+
+                internal Panel(RectTransform parent, string title)
+                {
+                    Root = TacticalOverlay.Node(parent, title);
+                    var surface = TacticalOverlay.Gradient(Root, "Glass", TacticalOverlay.Glass);
+                    TacticalOverlay.Stretch(surface.rectTransform);
+                    _title = TacticalOverlay.SingleLine(Root, "Heading", 19, TacticalOverlay.Paper, TextAnchor.MiddleLeft, true);
+                    _title.text = title;
+                    Detail = TacticalOverlay.SingleLine(Root, "Count", 14, TacticalOverlay.Muted, TextAnchor.MiddleRight);
+                    _rule = TacticalOverlay.Block(Root, "Header divider", TacticalOverlay.Hairline);
+                }
+
+                internal void Place(Rect rect)
+                {
+                    TacticalOverlay.Place(Root, rect);
+                    TacticalOverlay.Place(_title.rectTransform, new Rect(13f, 2f, rect.width - 105f, 36f));
+                    TacticalOverlay.Place(Detail.rectTransform, new Rect(rect.width - 90f, 2f, 76f, 36f));
+                    TacticalOverlay.Place(_rule.rectTransform, new Rect(12f, 38f, rect.width - 24f, 1f));
+                }
             }
-            else if (item != null)
-            {
-                var at = area.center;
-                FillRect(new Rect(at.x - 13, at.y - 10, 26, 20), Stroke);
-                FillRect(new Rect(at.x - 12, at.y - 9, 24, 18), Ink);
-                FillRect(new Rect(at.x - 5, at.y - 1, 10, 2), Amber);
-                if (item == FieldDressing) { FillRect(new Rect(at.x - 1, at.y - 5, 2, 10), Amber); }
-            }
-        }
-
-        private static bool ActionButton(Rect rect, string label)
-        {
-            bool hover = rect.Contains(Event.current.mousePosition);
-            TileBorder(rect, hover);
-            Text(new Rect(rect.x + 10, rect.y, rect.width - 16, rect.height), label, _panelLabel, hover ? Amber : Paper);
-            return GUI.Button(rect, GUIContent.none, GUIStyle.none);
-        }
-
-        private static void TileBorder(Rect rect, bool selected)
-        {
-            FillRect(rect, selected ? Amber : Stroke);
-            FillRect(new Rect(rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2), Tile);
-        }
-
-        private static void FillRect(Rect rect, Color color)
-        {
-            GUI.color = color;
-            GUI.DrawTexture(rect, Texture2D.whiteTexture);
-        }
-
-        private static void Text(Rect rect, string value, GUIStyle style, Color color)
-        {
-            GUI.color = color;
-            GUI.Label(rect, value, style);
         }
     }
 }

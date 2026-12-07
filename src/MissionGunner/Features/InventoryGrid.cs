@@ -12,10 +12,27 @@ namespace MissionGunner
         internal int Y;
         internal bool Rotated;
 
-        internal int Width { get { return Item != null ? Item.Width : Weapon.slot == WeaponManager.WeaponSlot.Primary ? 4 : 2; } }
-        internal int Height { get { return Item != null ? Item.Height : Weapon.slot == WeaponManager.WeaponSlot.LargeGear ? 2 : 1; } }
+        internal int Width { get { return Item != null ? Item.Width : WeaponWidth(Weapon); } }
+        internal int Height { get { return Item != null ? Item.Height : WeaponHeight(Weapon); } }
         internal int Columns { get { return Rotated ? Height : Width; } }
         internal int Rows { get { return Rotated ? Width : Height; } }
+
+        internal static int WeaponWidth(WeaponManager.WeaponEntry weapon)
+        {
+            if (weapon == null || weapon.slot == WeaponManager.WeaponSlot.Gear) { return 1; }
+            return weapon.slot == WeaponManager.WeaponSlot.Primary ? 4 : 2;
+        }
+
+        internal static int WeaponHeight(WeaponManager.WeaponEntry weapon)
+        {
+            return weapon != null && (weapon.slot == WeaponManager.WeaponSlot.Primary ||
+                weapon.slot == WeaponManager.WeaponSlot.LargeGear) ? 2 : 1;
+        }
+
+        internal bool Occupies(int x, int y, bool rotated)
+        {
+            return Item == null || (rotated ? Item.OccupiesCell(y, Height - 1 - x) : Item.OccupiesCell(x, y));
+        }
     }
 
     internal sealed class InventoryGrid
@@ -67,24 +84,56 @@ namespace MissionGunner
                         if (TryPlace(stack, x, y, orientation == 1)) { return true; }
                     }
                 }
-                if (stack.Width == stack.Height) { break; }
+                if (stack.Width == stack.Height && (stack.Item == null || !stack.Item.IsIrregular)) { break; }
             }
             return false;
         }
 
         internal bool TryPlace(InventoryStack stack, int x, int y, bool rotated)
         {
+            if (!CanPlace(stack, x, y, rotated)) { return false; }
+            stack.X = x;
+            stack.Y = y;
+            stack.Rotated = rotated;
+            return true;
+        }
+
+        internal bool TryAddAt(InventoryStack stack, int x, int y, bool rotated)
+        {
+            if (Stacks.Contains(stack) || !TryPlace(stack, x, y, rotated)) { return false; }
+            Stacks.Add(stack);
+            return true;
+        }
+
+        internal InventoryStack At(int x, int y)
+        {
+            foreach (var stack in Stacks)
+            {
+                if (x >= stack.X && y >= stack.Y && x < stack.X + stack.Columns && y < stack.Y + stack.Rows &&
+                    stack.Occupies(x - stack.X, y - stack.Y, stack.Rotated)) { return stack; }
+            }
+            return null;
+        }
+
+        internal bool CanPlace(InventoryStack stack, int x, int y, bool rotated)
+        {
             int width = rotated ? stack.Height : stack.Width;
             int height = rotated ? stack.Width : stack.Height;
             if (x < 0 || y < 0 || x + width > Columns || y + height > Rows) { return false; }
             foreach (var other in Stacks)
             {
-                if (other != stack && x < other.X + other.Columns && x + width > other.X &&
-                    y < other.Y + other.Rows && y + height > other.Y) { return false; }
+                if (other == stack) { continue; }
+                int right = System.Math.Min(x + width, other.X + other.Columns);
+                int bottom = System.Math.Min(y + height, other.Y + other.Rows);
+                for (int row = System.Math.Max(y, other.Y); row < bottom; row++)
+                {
+                    for (int col = System.Math.Max(x, other.X); col < right; col++)
+                    {
+                        if (stack.Occupies(col - x, row - y, rotated) &&
+                            other.Occupies(col - other.X, row - other.Y, other.Rotated)) { return false; }
+                    }
+                }
             }
-            stack.X = x;
-            stack.Y = y;
-            stack.Rotated = rotated;
             return true;
         }
     }

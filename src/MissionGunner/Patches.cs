@@ -683,11 +683,12 @@ namespace MissionGunner
         }
 
         [HarmonyPatch(typeof(FpsActorController), "TogglePauseMenuInput")]
-        private static class InventoryPausePatch
+        private static class TacticalMenuPausePatch
         {
             private static bool Prefix(ref bool __result)
             {
-                if (!Input.GetKeyDown(KeyCode.Escape) || !Inventory.CancelBackpackFromPause()) { return true; }
+                if (!Input.GetKeyDown(KeyCode.Escape) ||
+                    (!Inventory.CancelBackpackFromPause() && !Lltb.CancelCommandMenuFromPause())) { return true; }
                 __result = false;
                 return false;
             }

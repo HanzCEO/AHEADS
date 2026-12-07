@@ -493,7 +493,8 @@ namespace MissionGunner
             if (EquipLoot(player, entry, item.Ammo, item.transform.position)) { item.Consume(); }
         }
 
-        private static bool EquipLoot(Actor player, WeaponManager.WeaponEntry entry, Ammo ammo, Vector3 at)
+        private static bool EquipLoot(Actor player, WeaponManager.WeaponEntry entry, Ammo ammo, Vector3 at,
+                                      int targetSlot = -1)
         {
             if (entry == null || entry.prefab == null || player.weapons == null || player.weapons.Length < 2)
             {
@@ -501,6 +502,11 @@ namespace MissionGunner
             }
             bool toggleable = IsToggleable(entry);
             var placement = Place(player, entry, toggleable);
+            if (targetSlot >= 0)
+            {
+                if (!FitsEquipmentSlot(player, entry, targetSlot)) { return false; }
+                placement.Slot = targetSlot;
+            }
             int slot = Mathf.Clamp(placement.Slot, 0, player.weapons.Length - 1);
 
             // What was in that slot goes down with the ammunition it has left. Read before the swap:
@@ -1362,6 +1368,7 @@ namespace MissionGunner
         internal static void Reset()
         {
             CloseBackpack();
+            DestroyBackpackView();
             Backpack.Stacks.Clear();
             Clear();
             _aimItem = null;
@@ -1412,7 +1419,6 @@ namespace MissionGunner
             }
             if (_backpackController != null)
             {
-                DrawBackpack(player);
                 return;
             }
 

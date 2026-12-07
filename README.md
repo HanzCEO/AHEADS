@@ -610,8 +610,9 @@ nothing.
 
 ### Fire team orders
 
-Press `B` to open the squad command wheel and click an order. The key works while you hold movement
-or stance keys. Press `B` again or Escape to close it.
+Press `B` to open the translucent squad command wheel. Hover a wedge for its description and
+click to issue the order. The key works while you hold movement or stance keys. Press `B` again
+or Escape to close it.
 While leading on foot, use **Hold Here** to post the squad where it stands or aim at walkable ground
 and use **Hold There** to deploy it to that position. Aim first when assigning **Support Position**
 as well. **Consolidate** brings the squad back into formation, including after an order that had
@@ -1548,13 +1549,15 @@ Under `[Explosion FX]` in the config:
 
 ## Feature 16 - inventory
 
-Enable **AHEADS: Inventory** and press `I` on foot. **Vicinity** shows ground loot within reach.
-Select an item there and choose **Take** to put it in the **Backpack**. Select a weapon under
-**Equipped** and choose **Stow** to put it in the backpack with its ammunition. In the backpack,
-click an empty square to move a selected item or choose **Rotate** to turn it in place. **Equip**,
-**Use**, and **Drop** appear according to the item selected. The 6 × 6 grid accepts items only when
-their full footprint or stack fits. Some dead bots drop a field dressing, which restores up to 25
-health when used. The backpack drops on a normal death and resets between matches.
+Enable **AHEADS: Inventory** and press `T` on foot. Hover an icon to see its name, ammunition or
+stack count. Drag between **Vicinity**, **Backpack**, and **Equipped** to take, stow, equip, or drop
+an item. The preview shows whether the footprint or slot fits before release. Compatible stacks
+combine when dropped on each other. Hold the item and press `R` to rotate its footprint.
+
+Double-click ground loot to take it, carried weapons to equip them, or equipped items to stow
+them. Right-click a consumable in the backpack to use one unit. Some dead bots drop a field
+dressing that restores up to 25 health. The backpack drops on a normal death and resets between
+matches.
 
 Quick interaction still uses `F` by default:
 
@@ -1650,7 +1653,7 @@ On the `AHEADS: Inventory` mutator's settings button:
 | --- | --- | --- |
 | `Enabled` | on | The feature's box on the mutator. |
 | `Drop / pick up key` | `F` | The one key. `G`, `H`, `J`, `K`, `B`, `V`, `N`, `M`, `T`, `Y`, `U`, `I`, `O`, `P`, `L`, `X`, `C`, `R`, `Z`, `Q`, `E` are the alternatives. |
-| `Open inventory key` | `I` | Opens or closes the inventory panel. |
+| `Open inventory key` | `T` | Opens or closes the inventory panel. Saved key choices still apply. |
 | `Items last (s)` | `90` | How long dropped kit stays on the ground before it is cleaned up. 10 to 300. |
 
 Under `[Inventory system]` in the config:
@@ -1664,6 +1667,9 @@ Under `[Inventory system]` in the config:
 Reference `MissionGunner.dll` and declare `[BepInDependency("local.missiongunner")]` on your BepInEx
 plugin. Register each definition once in `Awake` using a namespaced ID. An optional `Sprite` supplies
 the inventory icon. Item footprints range from 1 × 1 to 6 × 6 cells, and `maxStack` caps each stack.
+Pass rows such as `new[] { "##", "#." }` in place of the width and height to define an irregular
+footprint. A period leaves that cell available for another item. Supply a sprite with transparent
+artwork in any empty cells.
 
 ```csharp
 using MissionGunner;

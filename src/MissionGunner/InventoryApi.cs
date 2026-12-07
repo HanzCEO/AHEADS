@@ -15,6 +15,7 @@ namespace MissionGunner
         public int MaxStack { get; private set; }
         public Sprite Icon { get; private set; }
         internal Func<Actor, bool> OnUse { get; private set; }
+        private readonly string[] _footprint;
 
         /// <param name="onUse">Runs on the game thread. Return true to consume one unit.</param>
         public InventoryItemDefinition(string id, string name, string category, int width, int height,
@@ -37,6 +38,48 @@ namespace MissionGunner
             MaxStack = maxStack;
             Icon = icon;
             OnUse = onUse;
+        }
+
+        /// <summary>Defines an irregular footprint with rows of '#' (occupied) and '.' (empty).</summary>
+        public InventoryItemDefinition(string id, string name, string category, string[] footprint,
+            int maxStack = 1, Sprite icon = null, Func<Actor, bool> onUse = null)
+            : this(id, name, category, FootprintWidth(footprint), footprint.Length, maxStack, icon, onUse)
+        {
+            var rows = (string[])footprint.Clone();
+            bool left = false;
+            bool right = false;
+            foreach (string row in rows)
+            {
+                if (row == null || row.Length != Width || row.Trim('#', '.').Length != 0 ||
+                    row.IndexOf('#') < 0)
+                {
+                    throw new ArgumentException("Use equal-length footprint rows with at least one occupied cell per row.", "footprint");
+                }
+                left |= row[0] == '#';
+                right |= row[Width - 1] == '#';
+            }
+            if (!left || !right)
+            {
+                throw new ArgumentException("Trim empty columns from the sides of the footprint.", "footprint");
+            }
+            _footprint = rows;
+        }
+
+        public bool OccupiesCell(int x, int y)
+        {
+            return x >= 0 && x < Width && y >= 0 && y < Height &&
+                (_footprint == null || _footprint[y][x] == '#');
+        }
+
+        internal bool IsIrregular { get { return _footprint != null; } }
+
+        private static int FootprintWidth(string[] footprint)
+        {
+            if (footprint == null || footprint.Length == 0 || string.IsNullOrEmpty(footprint[0]))
+            {
+                throw new ArgumentException("Provide at least one footprint row.", "footprint");
+            }
+            return footprint[0].Length;
         }
     }
 

@@ -7,7 +7,7 @@ namespace MissionGunner
     internal static partial class Inventory
     {
         internal const string BackpackKeyId = "backpackKey";
-        internal const int DefaultBackpackKey = 12; // I in the existing key dropdown.
+        internal const int DefaultBackpackKey = 9; // T in the existing key dropdown.
         private static readonly InventoryGrid Backpack = new InventoryGrid();
         private static FpsActorController _backpackController;
         private static bool _savedBackpackCursor;
@@ -50,22 +50,25 @@ namespace MissionGunner
             bool pressed = Input.GetKeyDown(KeyValues[BackpackKeyIndex]);
             if (_backpackController != null)
             {
+                if (KeyValues[BackpackKeyIndex] == KeyCode.R && _backpackView.Dragging) { pressed = false; }
                 if (Input.GetKeyDown(KeyCode.Escape) || pressed)
                 {
                     _cancelBackpackFrame = Time.frameCount;
                     CloseBackpack();
                 }
+                else { RefreshBackpackView(player); }
                 return;
             }
 
             if (!pressed || controller.IsCursorFree()) { return; }
+            OpenBackpackView();
             _backpackController = controller;
             _savedBackpackCursor = controller.unlockCursorRavenscriptOverride;
             controller.unlockCursorRavenscriptOverride = true;
-            _vicinityScroll = Vector2.zero;
             _nextVicinityScan = 0f;
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
+            RefreshBackpackView(player);
         }
 
         internal static bool CancelBackpackFromPause()
@@ -84,10 +87,7 @@ namespace MissionGunner
                 _backpackController.unlockCursorRavenscriptOverride = _savedBackpackCursor;
             }
             _backpackController = null;
-            _selectedStack = null;
-            _selectedGround = null;
-            _selectedSlot = -1;
-            _backpackNotice = null;
+            HideBackpackView();
         }
 
         internal static bool StoreCustom(InventoryItemDefinition item, int quantity)
@@ -132,13 +132,9 @@ namespace MissionGunner
         private static bool StoreGroundItem(InventoryItem item)
         {
             if (item == null || !item.Pickable()) { return false; }
-            var stack = new InventoryStack
-            {
-                Item = item.Definition, Quantity = item.Quantity, Weapon = item.Entry, Ammo = item.Ammo
-            };
+            var stack = GroundStack(item);
             if (!Backpack.TryAdd(stack))
             {
-                _backpackNotice = "No room in the backpack.";
                 return false;
             }
             item.Consume();
@@ -150,13 +146,74 @@ namespace MissionGunner
             var weapon = WeaponAt(player, slot);
             if (weapon == null || weapon.weaponEntry == null || !Backpack.TryAdd(new InventoryStack
                 { Weapon = weapon.weaponEntry, Ammo = Ammo.Read(weapon) })) { return false; }
+            RemoveEquipped(player, slot, weapon);
+            return true;
+        }
+
+        private static void RemoveEquipped(Actor player, int slot, Weapon weapon)
+        {
             bool active = player.activeWeapon == weapon;
             if (active) { player.HolsterActiveWeapon(); }
             player.DropWeapon(slot);
             player.weapons[slot] = null;
             SyncKitFlags(player);
             if (active) { DrawNext(player); }
+        }
+
+        private static Weapon WeaponAt(Actor player, int slot)
+        {
+            return player.weapons != null && slot >= 0 && slot < player.weapons.Length ? player.weapons[slot] : null;
+        }
+
+        private static InventoryStack GroundStack(InventoryItem item)
+        {
+            return new InventoryStack
+            {
+                Item = item.Definition, Quantity = item.Quantity, Weapon = item.Entry, Ammo = item.Ammo
+            };
+        }
+
+        private static bool FitsEquipmentSlot(Actor player, WeaponManager.WeaponEntry entry, int slot)
+        {
+            if (entry == null || player.weapons == null || slot < 0 || slot >= player.weapons.Length) { return false; }
+            switch (entry.slot)
+            {
+                case WeaponManager.WeaponSlot.Primary: return slot == 0;
+                case WeaponManager.WeaponSlot.Secondary: return slot == 1;
+                case WeaponManager.WeaponSlot.LargeGear: return slot == 3;
+                default: return slot >= 2 && slot <= 4 && (slot != 4 || !IsLarge(WeaponAt(player, 3)));
+            }
+        }
+
+        private static bool CanMoveEquipped(Actor player, Weapon weapon, int fromSlot, int toSlot)
+        {
+            if (weapon == null || fromSlot == toSlot || WeaponAt(player, fromSlot) != weapon ||
+                !FitsEquipmentSlot(player, weapon.weaponEntry, toSlot)) { return false; }
+            var other = WeaponAt(player, toSlot);
+            return other == null || FitsEquipmentSlot(player, other.weaponEntry, fromSlot);
+        }
+
+        private static bool MoveEquipped(Actor player, Weapon weapon, int fromSlot, int toSlot)
+        {
+            if (!CanMoveEquipped(player, weapon, fromSlot, toSlot)) { return false; }
+            var other = WeaponAt(player, toSlot);
+            player.weapons[toSlot] = weapon;
+            player.weapons[fromSlot] = other;
+            weapon.slot = toSlot;
+            if (other != null) { other.slot = fromSlot; }
+            if (player.activeWeapon == weapon) { player.activeWeaponSlot = toSlot; }
+            else if (other != null && player.activeWeapon == other) { player.activeWeaponSlot = fromSlot; }
+            SyncKitFlags(player);
             return true;
+        }
+
+        private static bool DropFromInventory(Actor player, InventoryStack stack)
+        {
+            Vector3 at = player.Position();
+            var point = ShortOfWalls(at, at + player.transform.forward.ToGround().normalized * DropDistance);
+            Vector3 ground;
+            return Ground(point, at.y, player, out ground) &&
+                   Spawn(stack.Weapon, ground, stack.Ammo, stack.Item, stack.Quantity);
         }
 
         private static bool UseBackpackItem(Actor player, InventoryStack stack)

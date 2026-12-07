@@ -323,6 +323,7 @@ namespace MissionGunner
         private static void ResetCommands()
         {
             CloseCommandMenu();
+            if (_commandView != null) { _commandView.Overlay.Destroy(); _commandView = null; }
             ReleaseCommands();
             Holders.Clear();
             First.Clear();
