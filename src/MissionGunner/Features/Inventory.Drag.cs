@@ -36,6 +36,7 @@ namespace MissionGunner
             private TileView _ghost;
             private RectTransform _previews;
             private readonly List<Image> _previewCells = new List<Image>();
+            private TileView _pointed;
             private TileView _hover;
             private float _hoverSince;
             private RectTransform _tooltip;
@@ -94,7 +95,9 @@ namespace MissionGunner
 
             private void Enter(TileView view)
             {
-                if (_drag != null || !TileIsLive(view)) { return; }
+                if (!TileIsLive(view)) { return; }
+                _pointed = view;
+                if (_drag != null) { return; }
                 ClearHover();
                 _hover = view;
                 _hoverSince = Time.unscaledTime;
@@ -103,6 +106,7 @@ namespace MissionGunner
 
             private void Exit(TileView view)
             {
+                if (_pointed == view) { _pointed = null; }
                 if (_hover == view) { ClearHover(); }
             }
 
@@ -311,6 +315,7 @@ namespace MissionGunner
                     _nextVicinityScan = 0f;
                 }
                 CancelDrag();
+                if (_pointed != null) { Enter(_pointed); }
             }
 
             private bool ApplyDrop(DropTarget target)

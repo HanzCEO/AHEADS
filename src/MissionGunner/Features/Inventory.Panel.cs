@@ -158,12 +158,15 @@ namespace MissionGunner
                 _resetScroll = true;
                 _dirty = true;
                 _noticeUntil = 0f;
+                _pointed = null;
                 CancelDrag();
                 ClearHover();
             }
 
             internal void Hide()
             {
+                _pointed = null;
+                _player = null;
                 CancelDrag();
                 ClearHover();
                 Overlay.Hide();
