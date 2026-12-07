@@ -252,7 +252,7 @@ namespace MissionGunner
                 for (int i = 0; i < _icons.Length; i++)
                 {
                     _icons[i].color = i == hover ? TacticalOverlay.Accent : TacticalOverlay.Muted;
-                    _labels[i].color = i == hover ? Color.white : TacticalOverlay.Paper;
+                    _labels[i].color = i == hover ? Color.white : (Color)TacticalOverlay.Paper;
                 }
                 _hint.text = hover >= 0 ? MenuHints[(int)MenuActions[hover]] : "Select an order";
                 return hover;
