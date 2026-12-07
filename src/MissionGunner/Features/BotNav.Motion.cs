@@ -131,7 +131,10 @@ namespace MissionGunner
             {
                 exact = !SteeringIsSupported(position, heading, delta.y / remaining, speed, remaining);
             }
-            speed = Mathf.Min(speed, Mathf.Max(ArrivalSpeed, requested * TurnPace(alignment)));
+            if (alignment < 0.96f)
+            {
+                speed = Mathf.Min(speed, Mathf.Max(ArrivalSpeed, requested * TurnPace(alignment)));
+            }
             Vector3 result = (exact ? desired : heading) * speed;
             state.Motion = new Motion
             {
