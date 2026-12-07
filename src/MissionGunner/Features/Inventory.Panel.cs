@@ -28,14 +28,16 @@ namespace MissionGunner
 
         private static void HideBackpackView()
         {
-            if (_backpackView != null) { _backpackView.Hide(); }
+            if (_backpackView == null) { return; }
+            if (_backpackView.Overlay.Root == null) { _backpackView = null; }
+            else { _backpackView.Hide(); }
         }
 
         private static void DestroyBackpackView()
         {
-            if (_backpackView == null) { return; }
-            _backpackView.Overlay.Destroy();
+            var view = _backpackView;
             _backpackView = null;
+            if (view != null) { view.Overlay.Destroy(); }
         }
 
         internal static void CloseInventoryFromUi()

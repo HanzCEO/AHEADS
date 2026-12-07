@@ -1062,11 +1062,13 @@ namespace MissionGunner
                 return;
             }
 
-            int vertices = Mathf.NextPowerOfTwo(quads * 4);
+            // Grow by whole quads so the vertex and index buffers always cover the same count.
+            int capacity = Mathf.NextPowerOfTwo(quads);
+            int vertices = capacity * 4;
             _vertices = new Vector3[vertices];
             _colours = new Color[vertices];
             _uvs = new Vector2[vertices];
-            _triangles = new int[Mathf.NextPowerOfTwo(quads * 6)];
+            _triangles = new int[capacity * 6];
         }
 
         // ------------------------------------------------------------------ the screen flash

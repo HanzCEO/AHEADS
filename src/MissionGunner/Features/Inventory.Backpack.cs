@@ -40,7 +40,8 @@ namespace MissionGunner
         {
             var player = LocalPlayer.actor;
             var controller = LocalPlayer.controller;
-            if (!CanAct(player) || (_backpackController != null && controller != _backpackController) ||
+            if (!CanAct(player) || (_backpackController != null && (controller != _backpackController ||
+                _backpackView == null || _backpackView.Overlay.Root == null)) ||
                 (LoadoutUi.instance != null && LoadoutUi.IsOpen()) || SquadMap.CommanderMapOpen)
             {
                 CloseBackpack();
@@ -82,12 +83,17 @@ namespace MissionGunner
 
         private static void CloseBackpack()
         {
+            ReleaseBackpackCursor();
+            HideBackpackView();
+        }
+
+        private static void ReleaseBackpackCursor()
+        {
             if (_backpackController != null)
             {
                 _backpackController.unlockCursorRavenscriptOverride = _savedBackpackCursor;
             }
             _backpackController = null;
-            HideBackpackView();
         }
 
         internal static bool StoreCustom(InventoryItemDefinition item, int quantity)

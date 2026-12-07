@@ -114,7 +114,7 @@ namespace MissionGunner
             {
                 if (_hover != null && _hover.Root != null) { _hover.SetTone(TacticalOverlay.Tile); }
                 _hover = null;
-                _tooltip.gameObject.SetActive(false);
+                if (_tooltip != null) { _tooltip.gameObject.SetActive(false); }
             }
 
             private bool TileIsLive(TileView tile)
@@ -161,8 +161,11 @@ namespace MissionGunner
             {
                 if (_drag != null && _drag.Tile.Root != null) { _drag.Tile.SetTone(TacticalOverlay.Tile); }
                 _drag = null;
-                _ghost.Root.gameObject.SetActive(false);
-                foreach (var cell in _previewCells) { cell.gameObject.SetActive(false); }
+                if (_ghost.Root != null) { _ghost.Root.gameObject.SetActive(false); }
+                foreach (var cell in _previewCells)
+                {
+                    if (cell != null) { cell.gameObject.SetActive(false); }
+                }
             }
 
             private void MoveDrag(Vector2 screen)

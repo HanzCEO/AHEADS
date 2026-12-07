@@ -1367,9 +1367,12 @@ namespace MissionGunner
         /// <summary>Every item on the ground goes away: a new level, or the feature switched off.</summary>
         internal static void Reset()
         {
-            CloseBackpack();
+            // Unity may already have destroyed the scene's canvas and drag graphics.
+            ReleaseBackpackCursor();
             DestroyBackpackView();
             Backpack.Stacks.Clear();
+            Vicinity.Clear();
+            _nextVicinityScan = 0f;
             Clear();
             _aimItem = null;
             _aimFrame = -1;

@@ -639,6 +639,19 @@ namespace MissionGunner
 
         private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
+            try
+            {
+                ResetSceneState();
+            }
+            catch (Exception e)
+            {
+                // A failing mod reset must allow Ravenfield's scene-loaded handler to run.
+                Log.LogError("scene reset failed for " + scene.name + ": " + e);
+            }
+        }
+
+        private static void ResetSceneState()
+        {
             // Bot sight memory must not survive into a new level.
             Concealment.ResetSight();
             GrassCover.Reset();
