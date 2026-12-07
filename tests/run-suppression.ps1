@@ -14,7 +14,8 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 Copy-Item -LiteralPath $Unity -Destination $OutDir
 & $Csc /nologo /warn:4 /target:exe "/out:$Out" "/r:$Unity" "/r:$(Join-Path $Managed 'netstandard.dll')" `
     (Join-Path $Root 'src\MissionGunner\SuppressionGeometry.cs') `
+    (Join-Path $Root 'src\MissionGunner\SuppressionResponse.cs') `
     (Join-Path $Root 'tests\SuppressionGeometry.Tests.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed' }
 & $Out
-if ($LASTEXITCODE -ne 0) { throw 'Suppression geometry tests failed' }
+if ($LASTEXITCODE -ne 0) { throw 'Suppression tests failed' }

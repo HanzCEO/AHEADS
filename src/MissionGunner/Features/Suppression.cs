@@ -24,7 +24,7 @@ namespace MissionGunner
         internal const string ConcussionId = "concussion";
         internal const string ConcussionSecondsId = "concussionSeconds";
 
-        internal const float DefaultVignette = 0.55f;
+        internal const float DefaultVignette = 0.76f;
         internal const float DefaultConcussion = 0.7f;
         internal const float DefaultConcussionSeconds = 4f;
 
@@ -53,8 +53,6 @@ namespace MissionGunner
         internal static Mutators.Setting<float> BotDownSeconds;
         internal static Mutators.Setting<bool> Diagnostic;
 
-        private const float StartleSeconds = 0.32f;
-        private const float PressureSeconds = 1.75f;
         private const float FlashSeconds = 0.30f;
 
         // The game's own blast-blocking layer mask (ActorManager.EXPLOSION_BLOCKING_MASK).
@@ -75,8 +73,8 @@ namespace MissionGunner
         // Below this a blast is not worth a flash at all.
         private const float MinConcussion = 0.15f;
 
-        private static float _startle;
-        private static float _pressure;
+        private static SuppressionResponse _incomingFire;
+        private static Vector3 _startleDirection;
         private static float _concussion;
         private static float _flash;
 
@@ -124,8 +122,8 @@ namespace MissionGunner
 
         private static void ClearPlayerEffects()
         {
-            _startle = 0f;
-            _pressure = 0f;
+            _incomingFire = default(SuppressionResponse);
+            _startleDirection = Vector3.zero;
             _concussion = 0f;
             _flash = 0f;
             _concussionPeak = 0f;
@@ -163,15 +161,15 @@ namespace MissionGunner
             var player = LocalPlayer.actor;
             if (player == null || player.dead)
             {
-                if (_startle > 0f || _pressure > 0f || _concussion > 0f || _imprint != null || _capturing)
+                if (_incomingFire.Startle > 0f || _incomingFire.Pressure > 0f ||
+                    _concussion > 0f || _imprint != null || _capturing)
                 {
                     ClearPlayerEffects();
                 }
                 return;
             }
 
-            _startle = Mathf.Max(0f, _startle - dt / StartleSeconds);
-            _pressure = Mathf.Max(0f, _pressure - dt / PressureSeconds);
+            _incomingFire.Advance(now, dt);
             _flash = Mathf.Max(0f, _flash - dt / FlashSeconds);
 
             UpdateConcussion(now);
@@ -227,10 +225,11 @@ namespace MissionGunner
             }
 
             shot.StartledPlayer = true;
-            // Keep a noticeable pulse halfway out without adding a hard edge at the radius.
-            float strength = 1f - Mathf.Sqrt(distanceSquared) / radius;
-            _startle = Mathf.Max(_startle, strength);
-            _pressure += (1f - _pressure) * (0.62f * strength);
+            float strength = SuppressionResponse.Proximity(Mathf.Sqrt(distanceSquared), radius);
+            if (_incomingFire.RegisterMiss(strength, Time.time))
+            {
+                _startleDirection = (closest - eye).normalized;
+            }
         }
 
         /// <summary>
@@ -542,15 +541,18 @@ namespace MissionGunner
         internal static void Draw()
         {
             // The frame that was captured for the burn-in must not have the overlay in it.
-            if (!On || Time.frameCount == _suppressFrame)
+            if (!On || Time.frameCount == _suppressFrame || Event.current.type != EventType.Repaint)
             {
                 return;
             }
 
             float imprint = ImprintAlpha();
-            float dark = Darkness();
+            float vignetteStrength = VignetteStrength;
+            float dark = Mathf.Clamp01(0.92f * _incomingFire.Pressure * vignetteStrength +
+                _concussion * (0.35f + 0.65f * vignetteStrength));
+            float pulse = 0.68f * _incomingFire.Startle * vignetteStrength;
             float flash = _flash * 0.55f;
-            if (imprint <= 0.002f && dark <= 0.002f && flash <= 0.002f)
+            if (imprint <= 0.002f && dark <= 0.002f && pulse <= 0.002f && flash <= 0.002f)
             {
                 return;
             }
@@ -576,6 +578,16 @@ namespace MissionGunner
             {
                 GUI.color = new Color(1f, 1f, 1f, dark);
                 GUI.DrawTexture(screen, VignetteTexture());
+            }
+
+            if (pulse > 0.002f)
+            {
+                var camera = PlayerView.Current();
+                Vector3 side = camera != null ? camera.transform.InverseTransformDirection(_startleDirection) : Vector3.zero;
+                float shift = 0.13f * _incomingFire.Startle;
+                GUI.color = new Color(1f, 1f, 1f, pulse);
+                GUI.DrawTextureWithTexCoords(screen, VignetteTexture(),
+                    new Rect(side.x * shift, side.y * shift, 1f, 1f));
             }
 
             if (flash > 0.002f)
@@ -669,13 +681,6 @@ namespace MissionGunner
         {
             float t = T(i) * 2f;
             return Mathf.Exp(-t * t * 2.2f);
-        }
-
-        private static float Darkness()
-        {
-            float strength = VignetteStrength;
-            float fire = Mathf.Clamp01(0.28f * _startle + 0.85f * _pressure);
-            return Mathf.Clamp01(fire * strength + _concussion * (0.35f + 0.65f * strength));
         }
 
         /// <summary>

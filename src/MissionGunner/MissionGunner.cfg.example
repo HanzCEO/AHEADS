@@ -436,9 +436,9 @@ Enabled = true
 ## Distance within which an exposed enemy round can startle the player. 0 disables bullet
 ## suppression effects for the player.
 # Setting type: Single
-# Default value: 5
+# Default value: 7.5
 # Acceptable value range: From 0 to 20
-Near-miss radius (metres) = 5
+Near-miss radius (metres) = 7.5
 
 ## Ceiling on how far a blast can flash the screen. Each explosion's own damage radius decides its
 ## reach - a grenade is not treated as being the size of a shell - and this only caps it. Nothing
@@ -452,9 +452,9 @@ Concussion radius (metres) = 20
 ## Maximum distance from recent enemy fire that bots consider for ducking or crossing a lane.
 ## 0 disables both bot reactions.
 # Setting type: Single
-# Default value: 8
+# Default value: 10
 # Acceptable value range: From 0 to 40
-Bot fire-zone radius (metres) = 8
+Bot fire-zone radius (metres) = 10
 
 ## Maximum time a bot waits to cross a lane under sustained fire. 0 disables crossing holds.
 # Setting type: Single

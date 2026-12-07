@@ -472,7 +472,7 @@ namespace MissionGunner
                 "mutator.");
 
             Suppression.NearMissRadius = Mutators.Expose(Mutators.Feature.Suppression, "suppressionNearMissRadius", Config.Bind(
-                "Suppression", "Near-miss radius (metres)", 5f,
+                "Suppression", "Near-miss radius (metres)", 7.5f,
                 new ConfigDescription(
                     "Distance within which an exposed enemy round can startle the player. " +
                     "0 disables bullet suppression effects for the player.",
@@ -488,7 +488,7 @@ namespace MissionGunner
                     new AcceptableValueRange<float>(1f, 100f))));
 
             Suppression.BotRadius = Mutators.Expose(Mutators.Feature.Suppression, "suppressionBotRadius", Config.Bind(
-                "Suppression", "Bot fire-zone radius (metres)", 8f,
+                "Suppression", "Bot fire-zone radius (metres)", 10f,
                 new ConfigDescription(
                     "Maximum distance from recent enemy fire that bots consider for ducking " +
                     "or crossing a lane. 0 disables both bot reactions.",

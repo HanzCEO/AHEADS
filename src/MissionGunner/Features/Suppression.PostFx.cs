@@ -60,7 +60,7 @@ namespace MissionGunner
 
         // Saturation is a shift from the level's grading, in the stack's own units.
         private const float MaxDesaturation = 88f;
-        private const float FireDesaturation = 27f;
+        private const float FireDesaturation = 49f;
 
         // The volume's private profile field. PostProcessVolume.profile returns a *clone* of
         // sharedProfile when the game has not assigned one yet, and creating that clone would change
@@ -87,9 +87,9 @@ namespace MissionGunner
         private static void UpdatePostFx()
         {
             float aberration = AberrationStrength *
-                Mathf.Clamp01(0.32f * _startle * _startle + 0.1f * _pressure + _concussion);
+                Mathf.Clamp01(0.66f * _incomingFire.Startle + 0.22f * _incomingFire.Pressure + _concussion);
             float desaturation = SaturationStrength *
-                (FireDesaturation * _pressure + MaxDesaturation * _concussion);
+                (FireDesaturation * _incomingFire.Pressure + MaxDesaturation * _concussion);
             if (aberration <= 0.001f && desaturation <= 0.05f)
             {
                 ReleasePostFx();

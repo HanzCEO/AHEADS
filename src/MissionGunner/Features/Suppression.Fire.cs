@@ -12,9 +12,10 @@ namespace MissionGunner
         private const int TraceCapacity = 2048;
         private const float MergeSeconds = 0.09f;
         private const float LaneMemory = 1.55f;
-        private const float LocalMemory = 0.55f;
-        private const float DuckThreshold = 0.43f;
-        private const float CrossingThreshold = 0.48f;
+        private const float LocalMemory = 0.65f;
+        private const float DuckThreshold = 0.40f;
+        private const float CrossingThreshold = 0.50f;
+        private const float RepeatedFireWeight = 0.68f;
         private const float ScanInterval = 0.15f;
 
         internal sealed class Shot
@@ -276,7 +277,7 @@ namespace MissionGunner
                 if (distance >= radius || Mathf.Abs(at.y - shotPoint.y) > 2.2f) { continue; }
 
                 float freshness = Mathf.Clamp01(2f * (1f - age / memory));
-                float weight = (1f - distance / radius) * freshness;
+                float weight = SuppressionResponse.Proximity(distance, radius) * freshness;
                 if (weight <= second || (trace.ShotId == strongestShot && weight <= strongest)) { continue; }
                 bool endImpact = trace.Stopped && (shotPoint - trace.To).sqrMagnitude < 0.0025f;
                 if (!Exposed(shotPoint, at, trace.To - trace.From, endImpact)) { continue; }
@@ -297,12 +298,12 @@ namespace MissionGunner
                     second = weight;
                 }
 
-                if (strongest + 0.55f * second >= 1f)
+                if (strongest + RepeatedFireWeight * second >= 1f)
                 {
                     return 1f;
                 }
             }
-            return Mathf.Clamp01(strongest + 0.55f * second);
+            return Mathf.Clamp01(strongest + RepeatedFireWeight * second);
         }
 
         private static bool Outside(Vector3 a, Vector3 b, Vector3 min, Vector3 max)

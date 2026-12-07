@@ -1135,11 +1135,12 @@ flyby sound and is otherwise invisible, and a nearby blast only deafens you: eve
 five seconds, then eight seconds fading back, with nothing on screen at all. This feature makes both
 readable, for you and for the bots.
 
-**Near misses.** An enemy round passing close to your head can cause a brief pulse of edge
-fringing and a vignette. The pulse falls off steadily with distance inside the near-miss radius.
-Repeated rounds build a vignette and desaturation that linger briefly after the fire lets up.
-Each round contributes once, and solid cover between you and the round blocks the reaction. The
-saturation and fringing run in the game's post-processing stack.
+**Near misses.** An exposed enemy round passing close to your head produces a pulse of edge
+fringing and a vignette that leans toward the side where the round passed. Each round contributes
+once, with a weaker effect near the edge of the detection radius. Bursts build darker edges and
+drain more colour. The pulse clears first, and the sustained effect fades over the next few seconds.
+Solid cover between you and the round blocks the reaction. Saturation and fringing run in the
+game's post-processing stack.
 
 **Concussion.** A blast concusses you, if it is close enough and big enough to:
 
@@ -1169,9 +1170,9 @@ saturation and fringing run in the game's post-processing stack.
 Hearing is left to the game: a blast still deafens through `FpsActorController.Deafen` and the game's
 own deafened mix, unchanged by this feature. `AHEADS: Ear Pro` (feature 9) still shortens that.
 
-**Fire lanes.** Bots remember where hostile projectiles actually travelled. At the default 8 m
-fire-zone radius, one fresh, exposed round within about 4.5 m can make a bot stop and crouch.
-Several rounds can build enough pressure farther out. Bots also check the next few
+**Fire lanes.** Bots remember where hostile projectiles actually travelled. At the default 10 m
+fire-zone radius, one fresh, exposed round within about 7 m can make a bot stop and crouch.
+Repeated fire builds enough pressure farther out. Bots also check the next few
 metres of their movement and wait at a lane under fire, even when their destination is farther
 away. They keep their path and resume when the lane clears or the crossing delay expires. A
 bot can take a route away from a hot lane, and cover moves, player move orders, and scripted
@@ -1215,7 +1216,7 @@ On the `AHEADS: Suppression` mutator's settings button, saved with the match set
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `Near-miss vignette` | `0.55` | How dark the screen edges go at full suppression. 0 turns the vignette off. |
+| `Near-miss vignette` | `0.76` | How dark the screen edges go at full suppression. 0 turns off the near-miss vignette. |
 | `Chromatic aberration` | `0.85` | How far the colour channels come apart at full suppression. 0 turns it off. |
 | `Saturation shift` | `0.85` | How much colour incoming fire and blasts drain. 0 turns both off. |
 | `Concussion strength` | `0.7` | How hard a blast right on top of you hits. 0 turns the concussion off. |
@@ -1226,9 +1227,9 @@ Under `[Suppression]`:
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `Enabled` | `true` | Master switch. |
-| `Near-miss radius (metres)` | `5` | Maximum distance for an exposed round to trigger player suppression. |
+| `Near-miss radius (metres)` | `7.5` | Maximum distance for an exposed round to trigger player suppression. |
 | `Concussion radius (metres)` | `20` | Ceiling on a blast's reach. Each explosion's own size decides the rest. |
-| `Bot fire-zone radius (metres)` | `8` | Maximum distance bots consider for ducking and crossing holds. 0 disables both. |
+| `Bot fire-zone radius (metres)` | `10` | Maximum distance bots consider for ducking and crossing holds. 0 disables both. |
 | `Bot reluctance (seconds)` | `2.5` | Maximum delay at a crossing under fire. 0 disables crossing holds. |
 | `Bot time down (seconds)` | `1.6` | Time down under heavy fire. 0 disables ducking. |
 | `Log diagnostics` | `false` | Logs concussions and every advance a bot holds off. |

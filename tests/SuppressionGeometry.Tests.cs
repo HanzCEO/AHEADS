@@ -34,7 +34,37 @@ internal static class SuppressionGeometryTests
         distance = SuppressionGeometry.DistanceToLane(shotTo, shotTo, shotFrom, shotTo, out at, out shotPoint);
         Check(distance == 0f && shotPoint == shotTo, "an impact near a stationary bot counts");
 
-        Console.WriteLine("Suppression geometry tests passed.");
+        CheckResponse();
+        Console.WriteLine("Suppression geometry and response tests passed.");
+    }
+
+    private static void CheckResponse()
+    {
+        const float radius = 7.5f;
+        float mid = SuppressionResponse.Proximity(radius / 2f, radius);
+        Check(mid > 0.5f && mid < 0.7f, "a mid-range miss has a stronger response than linear falloff");
+        Check(SuppressionResponse.Proximity(radius, radius) == 0f &&
+              SuppressionResponse.Proximity(0f, 0f) == 0f &&
+              SuppressionResponse.Proximity(radius - 0.01f, radius) < 0.01f,
+              "disabled and edge-of-range misses cannot create a strong pulse");
+
+        var fire = new SuppressionResponse();
+        Check(fire.RegisterMiss(mid, 0f) && fire.Startle == mid && fire.Pressure > 0.4f,
+              "a single miss triggers a visible pulse and starts building pressure immediately");
+        float firstPressure = fire.Pressure;
+        Check(!fire.RegisterMiss(mid * 0.4f, 0.01f) && fire.Startle == mid && fire.Pressure > firstPressure,
+              "a weaker round adds pressure without changing the active pulse direction");
+        float burstPressure = fire.Pressure;
+        fire.Advance(0.09f, 0.08f);
+        Check(fire.Startle < mid && fire.Pressure == burstPressure,
+              "a weaker round does not erase the recovery delay from a stronger miss");
+
+        for (int i = 0; i < 15; i++) { fire.RegisterMiss(mid, 0.1f + i * 0.03f); }
+        Check(fire.Pressure > 0.99f && fire.Pressure <= 1f, "a sustained burst builds bounded pressure");
+        fire.Advance(0.75f, 0.25f);
+        Check(fire.Startle < 0.2f && fire.Pressure > 0.85f, "the pulse clears before the sustained effect");
+        for (int i = 1; i <= 300; i++) { fire.Advance(0.75f + i / 60f, 1f / 60f); }
+        Check(fire.Startle == 0f && fire.Pressure == 0f, "the response fully releases after fire stops");
     }
 
     private static void Check(bool condition, string description)
