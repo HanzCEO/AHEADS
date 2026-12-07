@@ -129,11 +129,14 @@ namespace MissionGunner
                 var sliding = TacticalOverlay.Node(track.rectTransform, "Handle travel");
                 TacticalOverlay.Stretch(sliding);
                 var thumb = TacticalOverlay.Block(sliding, "Scroll handle", TacticalOverlay.Hairline, true);
+                // Scrollbar drives the anchors. Clear the default rect offsets so the thumb fits the track.
+                TacticalOverlay.Stretch(thumb.rectTransform);
                 _scrollbar = track.gameObject.AddComponent<Scrollbar>();
                 _scrollbar.direction = Scrollbar.Direction.BottomToTop;
                 _scrollbar.handleRect = thumb.rectTransform;
                 _scrollbar.targetGraphic = thumb;
                 _scroll.verticalScrollbar = _scrollbar;
+                _scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
 
                 _empty = TacticalOverlay.SingleLine(_vicinity.Root, "Empty vicinity", 15, TacticalOverlay.Muted,
                     TextAnchor.MiddleLeft);
@@ -343,7 +346,6 @@ namespace MissionGunner
                 float offset = _resetScroll ? 0f : Mathf.Clamp(_lootContent.anchoredPosition.y, 0f, height - viewport.height);
                 _resetScroll = false;
                 TacticalOverlay.Place(_lootContent, new Rect(0f, -offset, viewport.width, height));
-                _scrollbar.gameObject.SetActive(height > viewport.height + 0.1f);
                 foreach (var tile in _packedLoot)
                 {
                     var stack = tile.Footprint;
