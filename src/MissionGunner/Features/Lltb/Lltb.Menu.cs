@@ -34,18 +34,16 @@ namespace MissionGunner
         private static int _cancelCommandMenuFrame = -1;
         private static string _menuLayout;
         private static CommandMenuView _commandView;
+        internal static bool CommandPaletteOpen { get { return _commandMenuOpen; } }
 
         private static void TickCommandMenu()
         {
             var fps = LocalPlayer.controller;
-            var actor = LocalPlayer.actor;
+            HudScreen screen = HudLayers.Foreground;
             bool valid = On && CommandsEnabled != null && CommandsEnabled.Value &&
-                GameManager.instance != null && !GameManager.IsPaused() && !GameManager.gameplayIsFrozen &&
-                fps != null && fps.inputEnabled && actor != null && !actor.dead && !PlayerView.Spectating() &&
-                !SquadMap.CommanderMapOpen &&
-                (LoadoutUi.instance == null || !LoadoutUi.IsOpen());
+                fps != null && fps.inputEnabled && (screen == HudScreen.Gameplay || screen == HudScreen.CommandPalette);
 
-            if (!valid || (_commandMenuOpen && fps != _menuController))
+            if (!valid || (_commandMenuOpen && (fps != _menuController || _commandView == null || _commandView.Overlay.Root == null)))
             {
                 CloseCommandMenu();
                 return;
@@ -74,7 +72,7 @@ namespace MissionGunner
                 return;
             }
 
-            if (!fps.IsCursorFree() && CommandMenuPressed())
+            if (!Inventory.BackpackClosedThisFrame && !fps.IsCursorFree() && CommandMenuPressed())
             {
                 ParseMenuLayout();
                 if (_commandView == null || _commandView.Overlay.Root == null) { _commandView = new CommandMenuView(); }
@@ -106,7 +104,7 @@ namespace MissionGunner
             return true;
         }
 
-        private static void CloseCommandMenu()
+        internal static void CloseCommandMenu()
         {
             if (_menuController != null && _commandMenuOpen)
             {
@@ -171,7 +169,8 @@ namespace MissionGunner
 
         private sealed class CommandMenuView
         {
-            internal readonly TacticalOverlay Overlay = new TacticalOverlay("MissionGunner.CommandPalette", 30100, false);
+            internal readonly TacticalOverlay Overlay = new TacticalOverlay("MissionGunner.CommandPalette",
+                HudLayers.CommandPaletteOrder, false);
             private readonly RawImage _wheel;
             private readonly RawImage _highlight;
             private readonly RawImage[] _icons = new RawImage[MenuActions.Length];

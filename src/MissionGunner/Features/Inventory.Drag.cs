@@ -304,7 +304,8 @@ namespace MissionGunner
                 var target = ResolveDrop(Overlay.Pointer(position));
                 if (target.Area != Destination.None)
                 {
-                    if (!Application.isFocused || !CanAct(_player) || !DragIsLive() ||
+                    if (!Application.isFocused || HudLayers.Foreground != HudScreen.Inventory ||
+                        !CanAct(_player) || !DragIsLive() ||
                         (_drag.Ground != null && !InVicinity(_player, _drag.Ground)))
                     {
                         Notice("That item is no longer within reach.");
@@ -361,7 +362,8 @@ namespace MissionGunner
 
             private void Click(TileView tile, PointerEventData data)
             {
-                if (_drag != null || !CanAct(_player) || !TileIsLive(tile)) { return; }
+                if (_drag != null || HudLayers.Foreground != HudScreen.Inventory ||
+                    !CanAct(_player) || !TileIsLive(tile)) { return; }
                 if (data.button == PointerEventData.InputButton.Right)
                 {
                     if (tile.Stored != null && tile.Stored.Item != null && tile.Stored.Item.OnUse != null &&

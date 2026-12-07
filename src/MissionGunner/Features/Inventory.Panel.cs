@@ -51,7 +51,7 @@ namespace MissionGunner
             private static readonly string[] EquipmentLabels = { "Primary", "Sidearm", "Gear 1", "Gear 2", "Gear 3" };
             private const string Controls = "Drag to move     /     R  Rotate     /     Double-click  Quick transfer     /     Right-click  Use";
 
-            internal readonly TacticalOverlay Overlay = new TacticalOverlay("MissionGunner.Inventory", 30100, true);
+            internal readonly TacticalOverlay Overlay = new TacticalOverlay("MissionGunner.Inventory", HudLayers.InventoryOrder, true);
             private readonly Panel _vicinity;
             private readonly Panel _backpack;
             private readonly Panel _equipped;

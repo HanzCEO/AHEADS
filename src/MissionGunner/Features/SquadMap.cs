@@ -28,10 +28,8 @@ namespace MissionGunner
     /// drawn as a gold diamond with the order in words under it (<see cref="SquadObjective"/>),
     /// which the compass also points at.
     ///
-    /// This is IMGUI, so it draws over the game's map canvas - which is the point: the labels
-    /// have to sit on the map picture. It is drawn only while the map is actually open, and
-    /// only for squads on the player's own team. The visor can also mark recent enemy sightings
-    /// using the same projection.
+    /// IMGUI places the labels above the map picture. HudLayers gives the commander order popup
+    /// and native menus priority, and the visor uses the same projection for recent contacts.
     /// </summary>
     internal static class SquadMap
     {
@@ -54,7 +52,9 @@ namespace MissionGunner
         private static GUIStyle _ownStyle;
         private static GUIStyle _objectiveStyle;
         private static float _styleScale = -1f;
-        private static System.Reflection.FieldInfo _openness;
+        private static readonly System.Reflection.FieldInfo MapOpenness = AccessTools.Field(typeof(MinimapUi), "minimapOpenness");
+        private static MinimapUi _mapCanvasOwner;
+        private static Canvas _mapCanvas;
         private static System.Reflection.FieldInfo _waypoint = AccessTools.Field(typeof(AiActorController), "waypoint");
         private static readonly Dictionary<Squad, Vector3> Annotations = new Dictionary<Squad, Vector3>();
         private static Button _supportButton;
@@ -67,28 +67,33 @@ namespace MissionGunner
         /// labels are placed from the map camera's fixed projection, so during the slide they
         /// would sit over the wrong part of the screen; they wait for the map to be fully open.
         /// </summary>
-        private static bool MapFullyOpen
+        private static bool MapAtLeast(float openness)
+        {
+            return MapOpenness != null && (float)MapOpenness.GetValue(MinimapUi.instance) >= openness;
+        }
+
+        private static bool HasMapImage
         {
             get
             {
-                if (_openness == null)
-                {
-                    _openness = AccessTools.Field(typeof(MinimapUi), "minimapOpenness");
-                }
+                var image = MinimapUi.instance != null ? MinimapUi.instance.minimap : null;
+                return image != null && image.isActiveAndEnabled;
+            }
+        }
 
-                if (_openness == null)
+        internal static bool ExpandedMapVisible
+        {
+            get
+            {
+                if (!HasMapImage) { return false; }
+                if (SteelInput.GetButton(SteelInput.KeyBinds.Map)) { return true; }
+                var map = MinimapUi.instance;
+                if (_mapCanvasOwner != map)
                 {
-                    return true; // older build without the field: assume the map is up
+                    _mapCanvasOwner = map;
+                    _mapCanvas = map.GetComponent<Canvas>();
                 }
-
-                try
-                {
-                    return (float)_openness.GetValue(MinimapUi.instance) >= OpenEnough;
-                }
-                catch (System.Exception)
-                {
-                    return true;
-                }
+                return _mapCanvas != null && _mapCanvas.isActiveAndEnabled;
             }
         }
 
@@ -96,9 +101,8 @@ namespace MissionGunner
         {
             get
             {
-                var image = MinimapUi.instance != null ? MinimapUi.instance.minimap : null;
-                return image != null && image.isActiveAndEnabled &&
-                    (CommanderMapOpen || (SteelInput.GetButton(SteelInput.KeyBinds.Map) && MapFullyOpen));
+                return HasMapImage && (CommanderMapOpen || (SteelInput.GetButton(SteelInput.KeyBinds.Map) &&
+                    (MapOpenness == null || MapAtLeast(OpenEnough))));
             }
         }
 
@@ -167,6 +171,8 @@ namespace MissionGunner
         internal static void Reset()
         {
             Annotations.Clear();
+            _mapCanvasOwner = null;
+            _mapCanvas = null;
             _style = null;
             _ownStyle = null;
             _objectiveStyle = null;
@@ -175,8 +181,7 @@ namespace MissionGunner
 
         internal static void DrawGuidance()
         {
-            if ((!On && !Lltb.On) || !MapOpen || MinimapCamera.instance == null || PlayerView.Spectating() ||
-                GameManager.IsPaused() || (LoadoutUi.instance != null && LoadoutUi.IsOpen())) { return; }
+            if ((!On && !Lltb.On) || !MapOpen || MinimapCamera.instance == null) { return; }
             var player = LocalPlayer.actor;
             var squad = LocalPlayer.squad;
             if (player == null || player.dead || squad == null) { return; }
@@ -200,6 +205,7 @@ namespace MissionGunner
             if (_style == null || !HudStyle.IsCurrent(_style))
             {
                 _style = HudStyle.Label(15f * scale, TextAnchor.MiddleCenter);
+                _style.clipping = TextClipping.Clip;
             }
             if (squad.HasPlayerLeader() && !CommanderMapOpen)
             {
@@ -286,9 +292,12 @@ namespace MissionGunner
         {
             Vector2 point;
             if (!MapPoint(map, world, out point)) { return; }
+            Rect bounds = Rect.MinMaxRect(Mathf.Max(0f, map.xMin) + 4f * scale, Mathf.Max(0f, map.yMin) + 4f * scale,
+                Mathf.Min(Screen.width, map.xMax) - 4f * scale, Mathf.Min(Screen.height, map.yMax) - 4f * scale);
+            if (!bounds.Contains(point)) { return; }
             HudStyle.Bar(new Rect(point.x - 3f * scale, point.y - 3f * scale, 6f * scale, 6f * scale), color, 1f);
-            HudStyle.Text(new Rect(point.x + 5f * scale, point.y - 9f * scale, 150f * scale, 18f * scale),
-                label, _style, color, 1f);
+            var note = Fit(new Rect(point.x + 5f * scale, point.y - 9f * scale, 150f * scale, 18f * scale), bounds);
+            HudStyle.Text(note, label, _style, color, 1f);
         }
 
         /// <summary>
@@ -330,9 +339,7 @@ namespace MissionGunner
 
         internal static void DrawContacts()
         {
-            if (Event.current.type != EventType.Repaint || !Visor.On || PlayerView.Spectating() ||
-                MinimapCamera.instance == null || !MapOpen ||
-                (LoadoutUi.instance != null && LoadoutUi.IsOpen()) || GameManager.IsPaused())
+            if (Event.current.type != EventType.Repaint || !Visor.On || MinimapCamera.instance == null || !MapOpen)
             {
                 return;
             }
@@ -365,10 +372,10 @@ namespace MissionGunner
             }
         }
 
-        /// <summary>Called from <see cref="HudRunner"/>'s OnGUI, after the visor and the compass.</summary>
+        /// <summary>Draws squad and objective labels above routes and contacts.</summary>
         internal static void Draw()
         {
-            if (Event.current.type != EventType.Repaint || !On || PlayerView.Spectating() ||
+            if (Event.current.type != EventType.Repaint || !On ||
                 MinimapUi.instance == null || MinimapCamera.instance == null)
             {
                 return;
@@ -383,7 +390,7 @@ namespace MissionGunner
 
             var player = LocalPlayer.actor;
             var fps = LocalPlayer.controller;
-            if (player == null || player.dead || fps == null || GameManager.IsPaused())
+            if (player == null || player.dead || fps == null)
             {
                 return;
             }
@@ -394,6 +401,7 @@ namespace MissionGunner
             {
                 _styleScale = scale;
                 _style = HudStyle.Label(15f * scale, TextAnchor.MiddleCenter);
+                _style.clipping = TextClipping.Clip;
                 _ownStyle = HudStyle.Label(16f * scale, TextAnchor.MiddleCenter);
                 _ownStyle.fontStyle = FontStyle.Bold;
                 _objectiveStyle = HudStyle.Label(15f * scale, TextAnchor.MiddleCenter);

@@ -186,7 +186,7 @@ namespace MissionGunner
                 if (GameUse.PressedThisFrame()) { GameUse.Claim(player); }
                 return;
             }
-            if (!CanAct(player))
+            if (!CanAct(player) || HudLayers.Foreground != HudScreen.Gameplay)
             {
                 return;
             }

@@ -406,7 +406,7 @@ namespace MissionGunner
                 return;
             }
 
-            if (CommandsEnabled.Value && !_commandMenuOpen && !SquadMap.CommanderMapOpen)
+            if (CommandsEnabled.Value && HudLayers.Foreground == HudScreen.Gameplay)
             {
                 // BepInEx's KeyboardShortcut.IsDown is GetKeyDown (this frame), not "held", so one
                 // press runs the drill once.

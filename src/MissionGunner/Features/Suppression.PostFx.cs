@@ -81,11 +81,16 @@ namespace MissionGunner
         private static bool _loggedNoGrading;
 
         /// <summary>
-        /// Drives the two effects from the suppression levels. Called every frame from
-        /// <see cref="Tick"/>, after the concussion has been aged.
+        /// Applies the aged suppression levels once the foreground screen is known.
         /// </summary>
-        private static void UpdatePostFx()
+        internal static void UpdatePostFx()
         {
+            if (!On || !HudLayers.ShowsGameplayHud(HudLayers.Foreground))
+            {
+                ReleasePostFx();
+                return;
+            }
+
             float aberration = AberrationStrength *
                 Mathf.Clamp01(0.66f * _incomingFire.Startle + 0.22f * _incomingFire.Pressure + _concussion);
             float desaturation = SaturationStrength *

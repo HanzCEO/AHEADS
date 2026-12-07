@@ -5,7 +5,7 @@ namespace MissionGunner
 {
     internal static partial class Lltb
     {
-        /// <summary>Draws the squad status, the spawn hold notice and the chat box.</summary>
+        /// <summary>Draws the squad status and radio transcript during play.</summary>
         internal static void Draw()
         {
             if (!On || GameManager.instance == null)
@@ -20,7 +20,7 @@ namespace MissionGunner
 
             if (_deployPending)
             {
-                DrawDeployStatus(scale);
+                DrawDeployStatus(scale, Compass.On);
             }
             else if (LocalPlayer.controller != null && LocalPlayer.actor != null &&
                      !LocalPlayer.actor.dead)
@@ -31,16 +31,17 @@ namespace MissionGunner
             DrawChat(scale, lines);
         }
 
-        private static void DrawDeployStatus(float scale)
+        internal static void DrawDeploymentNotice()
         {
-            // The loadout screen has its own layout; the spawn-hold notice belongs behind it.
-            if (LoadoutUi.instance != null && LoadoutUi.IsOpen())
-            {
-                return;
-            }
+            if (!On || !_deployPending) { return; }
+            float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
+            EnsureStyles(scale);
+            DrawDeployStatus(scale, false);
+        }
 
-            // Centred under the compass, like the game's own overlay text ("BLUE CAPTURED ...").
-            float y = (Compass.On ? 76f : 16f) * scale;
+        private static void DrawDeployStatus(float scale, bool compassVisible)
+        {
+            float y = (compassVisible ? 76f : 16f) * scale;
             var rect = new Rect(0f, y, Screen.width, 30f * scale);
 
             string text = _deployHave >= _deployNeed
@@ -89,12 +90,6 @@ namespace MissionGunner
         private static int ChatLineCount()
         {
             if (!_active || Lines.Count == 0)
-            {
-                return 0;
-            }
-
-            // The loadout screen has its own layout; do not draw the radio over it.
-            if (LoadoutUi.instance != null && LoadoutUi.IsOpen())
             {
                 return 0;
             }

@@ -14,6 +14,9 @@ namespace MissionGunner
         private static int _cancelBackpackFrame = -1;
         private static bool _usingBackpackItem;
 
+        internal static bool BackpackOpen { get { return _backpackController != null; } }
+        internal static bool BackpackClosedThisFrame { get { return _cancelBackpackFrame == Time.frameCount; } }
+
         private static readonly InventoryItemDefinition FieldDressing = new InventoryItemDefinition(
             "local.missiongunner.field-dressing", "Field dressing", "Medical", 1, 1, 3, onUse: player =>
             {
@@ -40,9 +43,10 @@ namespace MissionGunner
         {
             var player = LocalPlayer.actor;
             var controller = LocalPlayer.controller;
+            HudScreen screen = HudLayers.Foreground;
             if (!CanAct(player) || (_backpackController != null && (controller != _backpackController ||
                 _backpackView == null || _backpackView.Overlay.Root == null)) ||
-                (LoadoutUi.instance != null && LoadoutUi.IsOpen()) || SquadMap.CommanderMapOpen)
+                (screen != HudScreen.Gameplay && screen != HudScreen.Inventory && screen != HudScreen.CommandPalette))
             {
                 CloseBackpack();
                 return;
@@ -61,7 +65,9 @@ namespace MissionGunner
                 return;
             }
 
-            if (!pressed || controller.IsCursorFree()) { return; }
+            if (!pressed) { return; }
+            if (screen == HudScreen.CommandPalette) { Lltb.CloseCommandMenu(); }
+            if (controller.IsCursorFree()) { return; }
             OpenBackpackView();
             _backpackController = controller;
             _savedBackpackCursor = controller.unlockCursorRavenscriptOverride;
@@ -81,7 +87,7 @@ namespace MissionGunner
             return true;
         }
 
-        private static void CloseBackpack()
+        internal static void CloseBackpack()
         {
             ReleaseBackpackCursor();
             HideBackpackView();

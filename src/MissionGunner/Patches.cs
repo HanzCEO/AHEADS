@@ -687,10 +687,22 @@ namespace MissionGunner
         {
             private static bool Prefix(ref bool __result)
             {
-                if (!Input.GetKeyDown(KeyCode.Escape) ||
+                if (!Input.GetKeyDown(KeyCode.Escape) || HudLayers.NativeScreen != HudScreen.Gameplay ||
                     (!Inventory.CancelBackpackFromPause() && !Lltb.CancelCommandMenuFromPause())) { return true; }
                 __result = false;
                 return false;
+            }
+        }
+
+        [HarmonyPatch(typeof(IngameUI), "ShowUI")]
+        private static class GameplayHudVisibilityPatch
+        {
+            private static void Postfix(ref bool __result)
+            {
+                if (__result && Inventory.BackpackOpen && HudLayers.Foreground == HudScreen.Inventory)
+                {
+                    __result = false;
+                }
             }
         }
 

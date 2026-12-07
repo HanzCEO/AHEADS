@@ -55,6 +55,7 @@ namespace MissionGunner
         {
             SquadPerception.Tick,
             Tactics.Tick,
+            Inventory.Tick,
             Lltb.Tick,
             Platoon.Tick,
             EarPro.Tick,
@@ -62,22 +63,27 @@ namespace MissionGunner
             Visor.Tick,
             NerveSystem.Tick,
             Fx.Tick,
-            Inventory.Tick,
             Lltb.SyncVoice,
             Lltb.UpdateVoice
         };
 
-        private static readonly Action[] Draws =
+        // IMGUI renders above screen-space canvases, regardless of canvas sorting order.
+        // Submit only the foreground screen's overlays, from back to front.
+        private static readonly Action[] GameplayDraws =
         {
+            Suppression.Draw,
+            Fx.Draw,
             Visor.Draw,
             Compass.Draw,
             Lltb.Draw,
-            Suppression.Draw,
-            Fx.Draw,
-            Inventory.Draw,
-            SquadMap.Draw,
+            Inventory.Draw
+        };
+
+        private static readonly Action[] MapDraws =
+        {
+            SquadMap.DrawGuidance,
             SquadMap.DrawContacts,
-            SquadMap.DrawGuidance
+            SquadMap.Draw
         };
 
         private static readonly Dictionary<string, bool> Logged = new Dictionary<string, bool>();
@@ -95,10 +101,24 @@ namespace MissionGunner
 
         private void OnGUI()
         {
-            for (int i = 0; i < Draws.Length; i++)
+            HudScreen screen = HudLayers.Foreground;
+            if (screen == HudScreen.ExpandedMap || screen == HudScreen.CommanderMap)
             {
-                Guard(Draws[i]);
+                Draw(MapDraws);
             }
+            else if (Event.current.type == EventType.Repaint)
+            {
+                if (HudLayers.ShowsGameplayHud(screen)) { Draw(GameplayDraws); }
+                else if (screen == HudScreen.AwaitingDeployment && GameManager.instance.playerUIEnabled)
+                {
+                    Guard(Lltb.DrawDeploymentNotice);
+                }
+            }
+        }
+
+        private static void Draw(Action[] overlays)
+        {
+            for (int i = 0; i < overlays.Length; i++) { Guard(overlays[i]); }
         }
 
         /// <summary>
@@ -107,8 +127,17 @@ namespace MissionGunner
         /// </summary>
         private void LateUpdate()
         {
+            // Native menus may have opened since the HUD updated. Give up input before painting.
+            HudScreen screen = HudLayers.Foreground;
+            if (screen != HudScreen.Inventory && Inventory.BackpackOpen) { Guard(Inventory.CloseBackpack); }
+            if (screen != HudScreen.CommandPalette && Lltb.CommandPaletteOpen) { Guard(Lltb.CloseCommandMenu); }
+
+            Guard(Suppression.UpdatePostFx);
             Guard(Fx.LateUpdate);
-            Guard(NerveSystem.LateUpdate);
+            if (screen == HudScreen.Gameplay || screen == HudScreen.AwaitingDeployment || screen == HudScreen.Loadout)
+            {
+                Guard(NerveSystem.LateUpdate);
+            }
         }
 
         /// <summary>

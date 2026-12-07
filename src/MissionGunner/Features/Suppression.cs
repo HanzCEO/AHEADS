@@ -173,7 +173,6 @@ namespace MissionGunner
             _flash = Mathf.Max(0f, _flash - dt / FlashSeconds);
 
             UpdateConcussion(now);
-            UpdatePostFx();
 
             // The still has faded out: release it, so the next blast takes a fresh one.
             if (_imprint != null && now >= _imprintStarted + _imprintSeconds)
@@ -362,7 +361,8 @@ namespace MissionGunner
             {
                 _imprintStarted = now;
             }
-            else if (!_capturing && HudRunner.RunCoroutine(CaptureImprint(_imprintGeneration)))
+            else if (!_capturing && HudLayers.ShowsGameplayHud(HudLayers.Foreground) &&
+                     HudRunner.RunCoroutine(CaptureImprint(_imprintGeneration)))
             {
                 _capturing = true;
 
@@ -390,7 +390,12 @@ namespace MissionGunner
         {
             yield return new WaitForEndOfFrame();
 
-            if (generation != _imprintGeneration || !On) { yield break; }
+            if (generation != _imprintGeneration) { yield break; }
+            if (!On || !HudLayers.ShowsGameplayHud(HudLayers.Foreground))
+            {
+                _capturing = false;
+                yield break;
+            }
 
             Texture2D shot = null;
             try

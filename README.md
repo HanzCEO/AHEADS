@@ -65,6 +65,15 @@ The game only knows mutators from content mods, so the plugin adds these to its 
 `labels` as header rows, which is the grouping, and skips them when it saves the setup; a saved
 mutator is matched by **name**, so renaming one drops it from setups saved before the rename.
 
+## HUD and menu priority
+
+Ravenfield's pause, settings, scoreboard, objectives, and loadout screens take focus first.
+The commander map and expanded map show map labels, routes, and contacts. The commander's order
+popup takes focus over those annotations. Inventory takes priority over the command palette and
+hides the native gameplay HUD while open. The compass, visor, radio text, squad status, and
+pickup prompt appear during regular gameplay. Suppression and blast overlays draw behind those
+mod HUD elements. The deployment notice appears while waiting to spawn outside loadout.
+
 ## Bot vehicle team-kill protection
 
 The mod always blocks damage and knockdown when a bot-driven vehicle hits an allied bot. It also
