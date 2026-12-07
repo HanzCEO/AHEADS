@@ -26,10 +26,10 @@ namespace MissionGunner
     ///
     /// This class does not replace the AI. It adds a small governor in front of those four
     /// behaviours: a per-bot path-request cooldown with a deadzone and failure backoff, a clamp on
-    /// the chase lead, a pause between strafes, and a turn-rate limit on infantry movement. It also
+    /// the chase lead, a pause between strafes, and smoother infantry movement. It also
     /// counts the problems it sees so a bad map or order can be identified from the log.
     /// </summary>
-    internal static class BotNav
+    internal static partial class BotNav
     {
         internal static void StopMovement(AiActorController bot)
         {
@@ -58,9 +58,6 @@ namespace MissionGunner
 
         private const float Never = -9999f;
 
-        /// <summary>A heading change bigger than this is a corner, not a wobble, and is not blended.</summary>
-        private const float SharpTurn = 50f;
-
         // A bot that has a path, wants to move, and has not moved for this long is stuck on
         // something. Its path is dropped so the AI asks for a fresh one.
         private const float StuckSeconds = 2f;
@@ -78,10 +75,9 @@ namespace MissionGunner
             internal float RequestWindowStart = Never;
             internal bool LoggedStorm;
 
-            internal Vector3 SmoothedDirection;
-            internal Vector3 DesiredDirection;
-            internal int SmoothedFrame = -1;
-            internal float LastVelocityTime = Never;
+            internal Motion Motion = new Motion { Frame = -1 };
+            internal int LastStandRequestFrame = -2;
+            internal float StandRequestedAt;
 
             internal float NextStrafeTime;
             internal bool StrafePending;
@@ -483,102 +479,18 @@ namespace MissionGunner
                                    StrafeCooldown.Value * UnityEngine.Random.Range(0.85f, 1.2f);
         }
 
-        internal static void ResetMovement(AiActorController bot)
-        {
-            State state;
-            if (States.TryGetValue(Key(bot), out state))
-            {
-                state.SmoothedFrame = -1;
-                state.LastVelocityTime = Never;
-                state.StuckSince = 0f;
-            }
-        }
-
-        /// <summary>
-        /// Limits how fast an infantry bot's movement direction can change. The actor body already
-        /// turns slowly, so without this the legs slide sideways whenever a waypoint flips.
-        /// </summary>
-        internal static Vector3 SmoothVelocity(AiActorController bot, Vector3 velocity)
-        {
-            if (!On || TurnRate.Value <= 0f || velocity.sqrMagnitude < 0.0001f)
-            {
-                ResetMovement(bot);
-                return velocity;
-            }
-
-            var state = GetState(bot);
-            float speed = velocity.magnitude;
-            Vector3 desired = velocity / speed;
-
-            // Apply the turn budget once per frame. The game can advance a waypoint during a
-            // velocity query, so a new heading in the same frame must use the latest direction.
-            if (state.SmoothedFrame == Time.frameCount)
-            {
-                if ((state.DesiredDirection - desired).sqrMagnitude > 0.0001f)
-                {
-                    state.DesiredDirection = desired;
-                    state.SmoothedDirection = desired;
-                }
-
-                return state.SmoothedDirection * speed;
-            }
-
-            float now = Time.time;
-            bool resumed = now - state.LastVelocityTime > 0.35f;
-            if (resumed)
-            {
-                state.StuckSince = 0f;
-            }
-
-            // Preserve the updated game's precise waypoint arrival and slope traversal.
-            float remaining = (bot.currentWaypoint - bot.actor.Position()).ToGround().magnitude;
-            if (resumed || (bot.HasPath() && remaining < Mathf.Max(0.35f, speed * Time.deltaTime * 2f)))
-            {
-                state.SmoothedDirection = desired;
-            }
-            else
-            {
-                float dt = Mathf.Min(Time.deltaTime, 0.1f);
-                float maxRadians = TurnRate.Value * Mathf.Deg2Rad * dt;
-                Vector3 turned = Vector3.RotateTowards(state.SmoothedDirection, desired, maxRadians, 0f);
-
-                // Smoothing rounds a corner, and rounding a corner walks into it: the leg the bot is
-                // about to walk is clear, the diagonal between the two is not. A heading change too
-                // big to be a wobble is a corner, so it is taken exactly, not blended through.
-                if (Vector3.Angle(turned, desired) > SharpTurn)
-                {
-                    turned = desired;
-                }
-
-                state.SmoothedDirection = turned;
-            }
-
-            state.LastVelocityTime = now;
-            state.SmoothedFrame = Time.frameCount;
-            state.DesiredDirection = desired;
-
-            if (Diagnostic.Value)
-            {
-                TrackDiagnostics(bot, state, desired, now);
-            }
-
-            RecoverIfStuck(bot, state, now);
-
-            return state.SmoothedDirection * speed;
-        }
-
         /// <summary>
         /// A bot that wants to walk and has not moved for a couple of seconds is on something - a
         /// wall it walked into, a ledge, a corner its route cut. Rather than leaving it there for the
         /// rest of the match, its path is dropped so the AI asks for a new one; the cancellation also
         /// lets that request through the cooldown immediately.
         /// </summary>
-        private static void RecoverIfStuck(AiActorController bot, State state, float now)
+        private static bool RecoverIfStuck(AiActorController bot, State state, float now)
         {
             if (!bot.HasPath() || bot.IsGroupedUp())
             {
                 state.StuckSince = 0f;
-                return;
+                return false;
             }
 
             Vector3 position = bot.actor.Position();
@@ -587,12 +499,12 @@ namespace MissionGunner
             {
                 state.StuckSince = now;
                 state.StuckFrom = position;
-                return;
+                return false;
             }
 
             if (now - state.StuckSince < StuckSeconds)
             {
-                return;
+                return false;
             }
 
             Vector3 moved = position - state.StuckFrom;
@@ -603,7 +515,7 @@ namespace MissionGunner
 
             if (moved.magnitude >= StuckDistance || now < state.LastUnstick + 1f)
             {
-                return;
+                return false;
             }
 
             state.LastUnstick = now;
@@ -614,6 +526,8 @@ namespace MissionGunner
                 MissionGunnerPlugin.Log.LogInfo(
                     "bot nav: actor " + ActorKey(bot) + " was stuck; dropped its path so it re-routes");
             }
+
+            return true;
         }
 
         private static void TrackDiagnostics(AiActorController bot, State state, Vector3 desired,

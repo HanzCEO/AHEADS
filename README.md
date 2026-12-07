@@ -227,9 +227,11 @@ The stabiliser adds a governor in front of those four behaviours rather than rep
   search where the player actually went instead of chasing a target's stale velocity.
 - **Strafe pause.** A short random pause is inserted between strafes, removing the constant
   back-and-forth while keeping combat movement.
-- **Turn-rate limit.** Infantry movement direction is rotated toward the waypoint at a bounded
-  angular rate instead of snapping. Vehicles, ladders, parachutes, scripted paths and ragdolls are
-  left alone.
+- **Ground locomotion.** Infantry eases into movement and brakes for tight turns, steep slopes and
+  arrivals. Bots blend their heading where a short ground probe finds support and clearance, and
+  follow the path leg directly where they need precise footing. Sprint animations follow the
+  resulting speed, and bots wait briefly before standing up again. Swimming, climbing, ladders,
+  parachutes, vehicles, scripted paths and ragdolls use their native movement.
 
 ### Diagnostics
 
@@ -253,7 +255,7 @@ be narrowed down.
 | `Failed path backoff` | `1` | Wait after an A* error before retrying. |
 | `Chase lead limit` | `4` | Maximum metres the last-seen position may be projected forward. `0` = exact last-seen spot. |
 | `Strafe cooldown` | `1` | Pause between combat strafes. `0` = vanilla frequency. |
-| `Movement turn rate` | `720` | Maximum degrees per second the movement direction may turn. `0` disables smoothing. |
+| `Movement turn rate` | `720` | Degrees per second for steering toward the path. `0` disables ground locomotion smoothing. |
 | `Log diagnostics` | `false` | Logs path storms, reversals and stuck bots. |
 
 ## Feature 4 - varied bot routes
@@ -1830,14 +1832,14 @@ Three bugs came out of that, all of the same shape - one feature stopped a bot, 
 not know, and they disagreed about whether it was moving. Now each feature is a **policy** that
 answers a question, and `BotDirector` resolves the answers once per bot per frame, in a fixed order:
 
-1. **Exempt** - a scripted path, cover move, player order, vehicle entry, repair trip or smoke
-   deployment is one-shot and runs to its end untouched. So does a bot a fire team drill is holding
-   or bounding.
+1. **Exempt** - scripted traversal uses native movement. Cover moves, player orders, vehicle entry,
+   repair trips, smoke deployment and drills keep their movement authority and can use ground
+   locomotion smoothing.
 2. **Suppressed** - rounds are cracking past; the bot goes to ground. (feature 11)
 3. **Bounding** - this element is covering while the other bounds. (feature 13)
 4. **Corner** - a bend in the route, checked before it is rounded. (feature 13)
 5. **Spacing** - ease off behind a squadmate. Scales the speed, never stops the bot. (feature 13)
-6. **Default** - the game's own velocity, direction-smoothed. (feature 3)
+6. **Default** - the chosen velocity with ground locomotion smoothing. (feature 3)
 
 The decision is recorded, so `IsMoving()`, `UpdateSprintFlag()` and `Crouch()` all read back the
 *same* answer instead of computing their own. A held bot therefore reports not moving, and the walk

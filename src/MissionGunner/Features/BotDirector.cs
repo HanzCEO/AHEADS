@@ -36,7 +36,7 @@ namespace MissionGunner
     ///   3. <b>Bounding</b> - this element of its squad is covering while the other bounds.
     ///   4. <b>Corner</b> - a bend in the route, checked before it is rounded.
     ///   5. <b>Spacing</b> - ease off behind a squadmate. This scales the speed, it does not stop.
-    ///   6. <b>Default</b> - the game's own velocity, direction-smoothed.
+    ///   6. <b>Default</b> - ground locomotion follows the chosen velocity and path.
     ///
     /// Everything below the line still works when its feature is off; each policy checks its own
     /// mutator and its own config.
@@ -85,20 +85,31 @@ namespace MissionGunner
         /// Called from the <c>Velocity()</c> postfix. Resolves every movement policy in priority
         /// order and returns the velocity the bot should actually move at.
         /// </summary>
-        internal static Vector3 Decide(AiActorController bot, Vector3 velocity)
+        internal static Vector3 Decide(AiActorController bot, Vector3 velocity, int waypoint)
         {
             if (bot == null || bot.actor == null)
             {
                 return velocity;
             }
 
-            // 1. One-shot orders own their movement. Pauses and exempt movement end the current
-            // smoothing and stuck-recovery window.
-            if (velocity.sqrMagnitude < 0.0001f || Exempt(bot))
+            if (NativeTraversal(bot))
             {
                 Clear(bot);
                 BotNav.ResetMovement(bot);
                 return velocity;
+            }
+
+            if (velocity.sqrMagnitude < 0.0001f)
+            {
+                Clear(bot);
+                return BotNav.StopGroundMovement(bot, velocity);
+            }
+
+            // One-shot orders keep control of their paths and can still ease into a ground gait.
+            if (HasPriorityMovement(bot))
+            {
+                Clear(bot);
+                return BotNav.SmoothVelocity(bot, velocity, waypoint, false, false);
             }
 
             // 2. Rounds cracking past or crossing the next stretch of the route. Feature 11.
@@ -127,13 +138,13 @@ namespace MissionGunner
 
             if (hold)
             {
-                BotNav.ResetMovement(bot);
-                return Vector3.zero;
+                return BotNav.StopGroundMovement(bot, Vector3.zero);
             }
 
-            // 5. Ease off behind a squadmate, then 6. the game's own velocity, direction-smoothed.
+            // 5. Ease off behind a squadmate, then 6. apply the ground gait.
             Vector3 result = Milsim.On ? Milsim.Spaced(bot, velocity) : velocity;
-            return BotNav.SmoothVelocity(bot, result);
+            return BotNav.SmoothVelocity(bot, result, waypoint,
+                                         result.sqrMagnitude < velocity.sqrMagnitude, true);
         }
 
         /// <summary>
@@ -205,14 +216,20 @@ namespace MissionGunner
         /// </summary>
         internal static bool Exempt(AiActorController bot)
         {
-            var actor = bot.actor;
-            if (actor.dead || actor.fallenOver || actor.IsSeated() || actor.IsSwimming() ||
-                actor.IsOnLadder() || Traversing(actor) || actor.parachuteDeployed)
-            {
-                return true;
-            }
+            return NativeTraversal(bot) || HasPriorityMovement(bot);
+        }
 
-            if (bot.isDefaultMovementOverridden || bot.IsFollowingScriptedPath() || bot.IsMovingToCover() ||
+        internal static bool NativeTraversal(AiActorController bot)
+        {
+            var actor = bot.actor;
+            return actor == null || actor.dead || actor.fallenOver || actor.IsSeated() ||
+                actor.immersedInWater || actor.IsSwimming() || actor.IsOnLadder() ||
+                actor.parachuteDeployed || Traversing(actor) || bot.IsFollowingScriptedPath();
+        }
+
+        private static bool HasPriorityMovement(AiActorController bot)
+        {
+            if (bot.isDefaultMovementOverridden || bot.IsMovingToCover() ||
                 bot.isCompletingPlayerMoveOrder || bot.IsEnteringVehicle() || bot.IsRepairing() ||
                 bot.IsDeployingSmoke())
             {

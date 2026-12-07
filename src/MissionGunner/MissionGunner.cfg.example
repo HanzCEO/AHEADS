@@ -85,8 +85,8 @@ Chase lead limit = 4
 # Acceptable value range: From 0 to 6
 Strafe cooldown = 1
 
-## Maximum degrees per second an infantry bot's movement direction may turn.
-## 0 disables smoothing.
+## Maximum degrees per second an infantry bot steers toward its path.
+## 0 disables ground locomotion smoothing.
 # Setting type: Single
 # Default value: 720
 # Acceptable value range: From 0 to 3600

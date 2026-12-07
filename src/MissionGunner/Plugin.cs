@@ -152,9 +152,9 @@ namespace MissionGunner
             BotNav.TurnRate = Mutators.Expose(Mutators.Feature.BotNavigation, "navTurnRate", Config.Bind(
                 "Bot navigation", "Movement turn rate", 720f,
                 new ConfigDescription(
-                    "Maximum degrees per second an infantry bot's movement direction may turn. " +
-                    "Vanilla points straight at the current waypoint and snaps direction at every " +
-                    "corner. Lower is smoother but cuts corners more; 0 disables smoothing.",
+                    "Maximum degrees per second an infantry bot steers toward its path. " +
+                    "Bots ease their pace for turns, slopes and arrivals. Set to 0 to disable " +
+                    "ground locomotion smoothing.",
                     new AcceptableValueRange<float>(0f, 3600f))));
 
             BotNav.Diagnostic = Mutators.Expose(Mutators.Feature.BotNavigation, "navDiagnostic", Config.Bind(

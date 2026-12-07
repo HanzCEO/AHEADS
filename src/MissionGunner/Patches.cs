@@ -225,9 +225,37 @@ namespace MissionGunner
         [HarmonyPatch(typeof(AiActorController), "Velocity")]
         private static class VelocityPatch
         {
-            private static void Postfix(AiActorController __instance, ref Vector3 __result)
+            private static void Postfix(AiActorController __instance, int ___waypoint, ref Vector3 __result)
             {
-                __result = BotDirector.Decide(__instance, __result);
+                __result = BotDirector.Decide(__instance, __result, ___waypoint);
+            }
+        }
+
+        [HarmonyPatch(typeof(Actor), "UpdateMovement")]
+        private static class ActorGaitPatch
+        {
+            private static void Postfix(Actor __instance)
+            {
+                BotNav.ApplyGaitAnimation(__instance);
+            }
+        }
+
+        [HarmonyPatch(typeof(AiActorController), "UseSprintingAnimation")]
+        private static class AiSprintPosePatch
+        {
+            private static void Postfix(AiActorController __instance, ref bool __result)
+            {
+                __result = BotNav.UseSprintPose(__instance, __result);
+            }
+        }
+
+        [HarmonyPatch(typeof(AiActorController), "ChangeStance")]
+        private static class AiChangeStancePatch
+        {
+            private static void Postfix(AiActorController __instance, Actor.Stance stance,
+                                        ref bool __result)
+            {
+                __result = __result && BotNav.AllowStanceChange(__instance, stance);
             }
         }
 
