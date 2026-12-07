@@ -102,17 +102,19 @@ namespace MissionGunner
         private void OnGUI()
         {
             HudScreen screen = HudLayers.Foreground;
-            if (screen == HudScreen.ExpandedMap || screen == HudScreen.CommanderMap)
+            // Each feature controls its own visibility during play. The stock HUD switch also
+            // belongs to Ravenfield scripts and only controls Ravenfield's HUD.
+            if (screen == HudScreen.Gameplay)
+            {
+                Draw(GameplayDraws);
+            }
+            else if (screen == HudScreen.ExpandedMap || screen == HudScreen.CommanderMap)
             {
                 Draw(MapDraws);
             }
-            else if (Event.current.type == EventType.Repaint)
+            else if (screen == HudScreen.AwaitingDeployment && Event.current.type == EventType.Repaint)
             {
-                if (HudLayers.ShowsGameplayHud(screen)) { Draw(GameplayDraws); }
-                else if (screen == HudScreen.AwaitingDeployment && GameManager.instance.playerUIEnabled)
-                {
-                    Guard(Lltb.DrawDeploymentNotice);
-                }
+                Guard(Lltb.DrawDeploymentNotice);
             }
         }
 

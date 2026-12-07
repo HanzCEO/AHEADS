@@ -361,7 +361,7 @@ namespace MissionGunner
             {
                 _imprintStarted = now;
             }
-            else if (!_capturing && HudLayers.ShowsGameplayHud(HudLayers.Foreground) &&
+            else if (!_capturing && HudLayers.Foreground == HudScreen.Gameplay &&
                      HudRunner.RunCoroutine(CaptureImprint(_imprintGeneration)))
             {
                 _capturing = true;
@@ -391,7 +391,7 @@ namespace MissionGunner
             yield return new WaitForEndOfFrame();
 
             if (generation != _imprintGeneration) { yield break; }
-            if (!On || !HudLayers.ShowsGameplayHud(HudLayers.Foreground))
+            if (!On || HudLayers.Foreground != HudScreen.Gameplay)
             {
                 _capturing = false;
                 yield break;
@@ -558,15 +558,6 @@ namespace MissionGunner
             float pulse = 0.68f * _incomingFire.Startle * vignetteStrength;
             float flash = _flash * 0.55f;
             if (imprint <= 0.002f && dark <= 0.002f && pulse <= 0.002f && flash <= 0.002f)
-            {
-                return;
-            }
-
-            // GameManager.instance is null in the main menu, and gameModeParameters is null until a
-            // level starts; IsSpectating dereferences it, so guard both. The game's own HUD is
-            // hidden while paused and on the deploy screen, and the overlay goes with it.
-            if (GameManager.instance == null || GameManager.GameParameters() == null ||
-                GameManager.IsSpectating() || IngameUI.instance == null || !IngameUI.IsVisible())
             {
                 return;
             }

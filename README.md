@@ -71,7 +71,8 @@ Ravenfield's pause, settings, scoreboard, objectives, and loadout screens take f
 The commander map and expanded map show map labels, routes, and contacts. The commander's order
 popup takes focus over those annotations. Inventory takes priority over the command palette and
 hides the native gameplay HUD while open. The compass, visor, radio text, squad status, and
-pickup prompt appear during regular gameplay. Suppression and blast overlays draw behind those
+pickup prompt follow their own settings during regular gameplay. Ravenfield's stock HUD switch
+controls its own HUD. Suppression and blast overlays draw behind those
 mod HUD elements. The deployment notice appears while waiting to spawn outside loadout.
 
 ## Bot vehicle team-kill protection

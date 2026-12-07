@@ -266,7 +266,7 @@ namespace MissionGunner
 
         internal static void Draw()
         {
-            if (!On || IngameUI.instance == null) { return; }
+            if (Event.current.type != EventType.Repaint || !On) { return; }
             var player = LocalPlayer.actor;
             var camera = PlayerView.Current();
             if (player == null || player.dead || player.team < 0 || player.team > 1 || camera == null) { return; }
@@ -346,7 +346,7 @@ namespace MissionGunner
         // projection. No guessed FOV, lens size, shader, or screen rectangle, even on modded optics.
         internal static void DrawScope(Camera camera, Material material)
         {
-            if (!On || camera == null || material == null || !HudLayers.ShowsGameplayHud(HudLayers.Foreground) ||
+            if (!On || camera == null || material == null || HudLayers.Foreground != HudScreen.Gameplay ||
                 camera != PlayerView.Scope()) { return; }
             var player = LocalPlayer.actor;
             if (player == null || player.dead || !material.SetPass(0)) { return; }

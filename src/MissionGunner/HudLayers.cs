@@ -1,3 +1,5 @@
+using UnityEngine;
+
 namespace MissionGunner
 {
     internal enum HudScreen
@@ -57,28 +59,32 @@ namespace MissionGunner
                     return popup != null && popup.activeInHierarchy ? HudScreen.CommanderPopup : HudScreen.CommanderMap;
                 }
                 if (SquadMap.ExpandedMapVisible) { return HudScreen.ExpandedMap; }
-                if (fps != null && fps.unlockCursorRavenscriptOverride &&
-                    !Inventory.BackpackOpen && !Lltb.CommandPaletteOpen)
-                {
-                    return HudScreen.NativeMenu;
-                }
-
                 var actor = LocalPlayer.actor;
                 return actor == null || actor.dead ? HudScreen.AwaitingDeployment : HudScreen.Gameplay;
             }
         }
 
-        internal static bool ShowsGameplayHud(HudScreen screen)
+        internal static bool GameplayInputAvailable
         {
-            return screen == HudScreen.Gameplay && GameManager.instance.playerUIEnabled;
+            get
+            {
+                var fps = LocalPlayer.controller;
+                return Foreground == HudScreen.Gameplay && fps != null && !fps.unlockCursorRavenscriptOverride;
+            }
         }
 
         private static bool ScoreboardOpen()
         {
-            bool active = (ScoreboardUi.activeScoreboardType == ScoreboardUIType.Scoreboard && ScoreboardUi.instance != null) ||
-                          (ScoreboardUi.activeScoreboardType == ScoreboardUIType.Objectives && ObjectiveUi.instance != null);
-            bool focused;
-            return active && ScoreboardUi.GetOpenInput(out focused);
+            Component panel;
+            switch (ScoreboardUi.activeScoreboardType)
+            {
+                case ScoreboardUIType.Scoreboard: panel = ScoreboardUi.instance; break;
+                case ScoreboardUIType.Objectives: panel = ObjectiveUi.instance; break;
+                default: return false;
+            }
+
+            var canvas = panel != null ? panel.GetComponent<Canvas>() : null;
+            return canvas != null && canvas.isActiveAndEnabled;
         }
     }
 }

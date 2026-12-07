@@ -85,7 +85,7 @@ namespace MissionGunner
         /// </summary>
         internal static void UpdatePostFx()
         {
-            if (!On || !HudLayers.ShowsGameplayHud(HudLayers.Foreground))
+            if (!On || HudLayers.Foreground != HudScreen.Gameplay)
             {
                 ReleasePostFx();
                 return;

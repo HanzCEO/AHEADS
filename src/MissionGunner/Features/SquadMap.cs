@@ -53,8 +53,6 @@ namespace MissionGunner
         private static GUIStyle _objectiveStyle;
         private static float _styleScale = -1f;
         private static readonly System.Reflection.FieldInfo MapOpenness = AccessTools.Field(typeof(MinimapUi), "minimapOpenness");
-        private static MinimapUi _mapCanvasOwner;
-        private static Canvas _mapCanvas;
         private static System.Reflection.FieldInfo _waypoint = AccessTools.Field(typeof(AiActorController), "waypoint");
         private static readonly Dictionary<Squad, Vector3> Annotations = new Dictionary<Squad, Vector3>();
         private static Button _supportButton;
@@ -85,15 +83,8 @@ namespace MissionGunner
         {
             get
             {
-                if (!HasMapImage) { return false; }
-                if (SteelInput.GetButton(SteelInput.KeyBinds.Map)) { return true; }
-                var map = MinimapUi.instance;
-                if (_mapCanvasOwner != map)
-                {
-                    _mapCanvasOwner = map;
-                    _mapCanvas = map.GetComponent<Canvas>();
-                }
-                return _mapCanvas != null && _mapCanvas.isActiveAndEnabled;
+                return HasMapImage && (MapOpenness != null ? MapAtLeast(0.01f) :
+                    SteelInput.GetButton(SteelInput.KeyBinds.Map));
             }
         }
 
@@ -171,8 +162,6 @@ namespace MissionGunner
         internal static void Reset()
         {
             Annotations.Clear();
-            _mapCanvasOwner = null;
-            _mapCanvas = null;
             _style = null;
             _ownStyle = null;
             _objectiveStyle = null;
