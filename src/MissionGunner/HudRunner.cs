@@ -76,6 +76,7 @@ namespace MissionGunner
             Visor.Draw,
             Compass.Draw,
             Lltb.Draw,
+            Ammunition.Draw,
             Inventory.Draw
         };
 

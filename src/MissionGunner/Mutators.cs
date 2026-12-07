@@ -14,7 +14,7 @@ using UnityEngine;
 namespace MissionGunner
 {
     /// <summary>
-    /// The mod's mutators in the game's own mutator picker: ten of them, named "AHEADS: Name".
+    /// The mod's mutators in the game's own mutator picker, named "AHEADS: Name".
     ///
     /// Several features share one mutator, because they are one way to play rather than one apiece:
     /// Compass and Harp Visor are what you see (Vision Pro), the four bot behaviour features are how
@@ -86,7 +86,8 @@ namespace MissionGunner
             NerveSystem,
             Explosions,
             Inventory,
-            ShootThroughWalls
+            ShootThroughWalls,
+            Ammunition
         }
 
         /// <summary>The mutators in the picker. <see cref="Names"/> is in this order.</summary>
@@ -101,7 +102,8 @@ namespace MissionGunner
             NerveSystem,
             Fx,
             Inventory,
-            ShootThroughWalls
+            ShootThroughWalls,
+            Ammunition
         }
 
         private const string DeviceField = "device";
@@ -152,7 +154,8 @@ namespace MissionGunner
 
             Row(Feature.Inventory, Picker.Inventory, "inventory", null),
 
-            Row(Feature.ShootThroughWalls, Picker.ShootThroughWalls, "shootThroughWalls", null)
+            Row(Feature.ShootThroughWalls, Picker.ShootThroughWalls, "shootThroughWalls", null),
+            Row(Feature.Ammunition, Picker.Ammunition, "ammunition", null)
         };
 
         private static readonly string[] Names =
@@ -166,7 +169,8 @@ namespace MissionGunner
             "AHEADS: Nerve System",
             "AHEADS: FX",
             "AHEADS: Inventory",
-            "AHEADS: Shoot Through Walls"
+            "AHEADS: Shoot Through Walls",
+            "AHEADS: Ammunition"
         };
 
         private static readonly string[] Descriptions =
@@ -197,7 +201,9 @@ namespace MissionGunner
                 "Hover icons for item details. Quick pickup and dropped bot kit are also available.",
             "Rounds go through cover instead of stopping at it: a fence or a window costs a rifle round " +
                 "almost nothing, plasterboard and planks cost it some of its energy, and a concrete " +
-                "wall still stops it. A rocket goes through a fence and detonates on the wall behind it."
+                "wall still stops it. A rocket goes through a fence and detonates on the wall behind it.",
+            "Reload by swapping magazines. Each weapon keeps its own loaded rounds and partial magazines " +
+                "when stowed, dropped or picked up through AHEADS Inventory."
         };
 
         private static readonly Color32[] Accents =
@@ -211,7 +217,8 @@ namespace MissionGunner
             new Color32(48, 44, 52, 255),
             new Color32(112, 66, 30, 255),
             new Color32(86, 84, 60, 255),
-            new Color32(58, 66, 74, 255)
+            new Color32(58, 66, 74, 255),
+            new Color32(108, 87, 58, 255)
         };
 
         private static readonly MethodInfo RegisterMutator = AccessTools.Method(typeof(ModManager), "RegisterMutator");
@@ -424,6 +431,50 @@ namespace MissionGunner
         private static ConfigurationData Configuration(Feature feature)
         {
             return ModManager.GetMutatorConfiguration(_entries[PickerOf[(int)feature]]);
+        }
+
+        internal static void MigrateLegacyAmmunition()
+        {
+            var game = GameManager.instance;
+            if (!_registered || game == null || game.gameInfo == null ||
+                !Switched(Feature.Ammunition)) { return; }
+
+            var active = game.gameInfo.activeMutators;
+            if (active == null) { return; }
+            var replacement = _entries[(int)Picker.Ammunition];
+            var legacy = active.FirstOrDefault(entry => entry != null && entry.sourceMod != null &&
+                entry.sourceMod.workshopItemId.m_PublishedFileId == 3705674324UL && entry.name == "Magazine Nextgen");
+            if (legacy == null) { return; }
+
+            if (!active.Contains(replacement))
+            {
+                try
+                {
+                    var oldConfig = ModManager.GetMutatorConfiguration(legacy);
+                    var config = Configuration(Feature.Ammunition);
+                    config.SetBool(Ammunition.NaturalId, !oldConfig.HasBool(Ammunition.NaturalId) ||
+                        oldConfig.GetBool(Ammunition.NaturalId));
+                    config.SetBool(Ammunition.RememberId, oldConfig.HasBool(Ammunition.RememberId) &&
+                        oldConfig.GetBool(Ammunition.RememberId));
+                    config.SetRange(Ammunition.RememberChanceId, oldConfig.HasFloat(Ammunition.RememberChanceId)
+                        ? Mathf.Clamp01(oldConfig.GetFloat(Ammunition.RememberChanceId)) : 0.5f);
+                    for (int slot = 0; slot < Ammunition.CountIds.Length; slot++)
+                    {
+                        string id = Ammunition.CountIds[slot];
+                        int count = oldConfig.HasInt(id) ? oldConfig.GetInt(id) : Ammunition.DefaultCounts[slot];
+                        config.SetRange(id, Mathf.Clamp(count, 1, Ammunition.MaxStartingCount));
+                    }
+                }
+                catch (Exception e)
+                {
+                    MissionGunnerPlugin.Log.LogWarning("could not import Magazine Nextgen settings: " + e.Message);
+                }
+            }
+
+            active.Remove(legacy);
+            active.Add(replacement);
+            _frame = -1;
+            MissionGunnerPlugin.Log.LogInfo("AHEADS: Ammunition replaced Magazine Nextgen for this match.");
         }
 
         /// <summary>A slider on the feature's mutator; <paramref name="fallback"/> before the mutators exist.</summary>
@@ -670,6 +721,20 @@ namespace MissionGunner
                     fields.Add(Slider(Penetration.LayersId, "Walls per round", order++, Penetration.DefaultLayers, 1f, 6f, true));
                     fields.Add(Slider(Penetration.KeepId, "Damage kept per wall", order++, Penetration.DefaultKeep, 0.1f, 1f, false));
                     fields.Add(Checkbox(Penetration.LogId, "Log every penetration", order++, false));
+                    break;
+
+                case Feature.Ammunition:
+                    fields.Add(Checkbox(Ammunition.NaturalId, "Use weapon's starting ammunition", order++, true));
+                    fields.Add(Checkbox(Ammunition.RememberId, "Always skip empty magazines", order++, false));
+                    fields.Add(Slider(Ammunition.RememberChanceId, "Chance to skip empty magazines", order++, 0.5f, 0f, 1f, false));
+                    fields.Add(Checkbox(Ammunition.ChamberId, "Retain a chambered round on reload", order++, false));
+                    fields.Add(Checkbox(Ammunition.HudId, "Show magazine status", order++, true));
+                    string[] slots = { "Primary", "Secondary", "Gear 1", "Gear 2", "Gear 3" };
+                    for (int slot = 0; slot < slots.Length; slot++)
+                    {
+                        fields.Add(Slider(Ammunition.CountIds[slot], slots[slot] + " magazines (custom loadout)",
+                            order++, Ammunition.DefaultCounts[slot], 1f, Ammunition.MaxStartingCount, true));
+                    }
                     break;
             }
             return order;

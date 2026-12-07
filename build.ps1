@@ -62,7 +62,7 @@ $References = @(
     'Assembly-CSharp.dll', 'AstarPathfindingProject.dll', 'UnityEngine.dll', 'UnityEngine.CoreModule.dll', 'UnityEngine.TerrainModule.dll',
     'UnityEngine.PhysicsModule.dll', 'UnityEngine.AnimationModule.dll', 'UnityEngine.IMGUIModule.dll', 'UnityEngine.InputLegacyModule.dll', 'UnityEngine.AudioModule.dll',
     'UnityEngine.TextRenderingModule.dll', 'UnityEngine.UIModule.dll', 'UnityEngine.UI.dll', 'UnityEngine.AssetBundleModule.dll', 'UnityEngine.ScreenCaptureModule.dll',
-    'Unity.Postprocessing.Runtime.dll'
+    'Unity.Postprocessing.Runtime.dll', 'com.rlabrecque.steamworks.net.dll'
 )
 
 $CscArgs = @('/nologo', '/noconfig', '/target:library', '/nostdlib+', '/warn:4', "/out:$Dll")

@@ -561,13 +561,6 @@ namespace MissionGunner
             // The ammunition the weapon on the ground had, not a fresh loadout: a rifle off a corpse
             // is exactly as loaded as the man who dropped it, underbarrel launcher included.
             Ammo.Write(weapon, ammo);
-            if (weapon.configuration != null && weapon.configuration.unholsterIsReload && player.activeWeapon == weapon)
-            {
-                // Drawing this weapon is what loads it; the write above came after the draw.
-                weapon.InstantlyReload();
-            }
-
-            HudRunner.RunCoroutine(Ammo.WriteAgain(weapon, ammo));
 
             SyncKitFlags(player);
 
@@ -936,8 +929,7 @@ namespace MissionGunner
         internal sealed class Ammo
         {
             internal string[] Paths = new string[0];
-            internal int[] Loaded = new int[0];
-            internal int[] Spare = new int[0];
+            internal Ammunition.Snapshot[] Parts = new Ammunition.Snapshot[0];
 
             private static string PathOf(Transform root, Transform part)
             {
@@ -985,20 +977,20 @@ namespace MissionGunner
                 {
                     var parts = weapon.GetComponentsInChildren<Weapon>(true);
                     ammo.Paths = new string[parts.Length];
-                    ammo.Loaded = new int[parts.Length];
-                    ammo.Spare = new int[parts.Length];
+                    ammo.Parts = new Ammunition.Snapshot[parts.Length];
                     for (int i = 0; i < parts.Length; i++)
                     {
                         ammo.Paths[i] = PathOf(weapon.transform, parts[i].transform);
-                        ammo.Loaded[i] = parts[i].ammo;
-                        ammo.Spare[i] = parts[i].spareAmmo;
+                        ammo.Parts[i] = Ammunition.Capture(parts[i], weapon);
                     }
                 }
                 catch (System.Exception)
                 {
                     ammo.Paths = new[] { "" };
-                    ammo.Loaded = new[] { weapon.ammo };
-                    ammo.Spare = new[] { weapon.spareAmmo };
+                    ammo.Parts = new[]
+                    {
+                        new Ammunition.Snapshot { Loaded = weapon.ammo, Spare = weapon.spareAmmo }
+                    };
                 }
 
                 return ammo;
@@ -1006,9 +998,9 @@ namespace MissionGunner
 
             internal bool IsEmpty()
             {
-                for (int i = 0; i < Loaded.Length; i++)
+                foreach (var part in Parts)
                 {
-                    if (Loaded[i] > 0 || Spare[i] > 0)
+                    if (part.Loaded > 0 || part.Spare > 0)
                     {
                         return false;
                     }
@@ -1042,68 +1034,13 @@ namespace MissionGunner
                     {
                         if (parts[i] != null)
                         {
-                            Set(parts[i], ammo.Loaded[i], ammo.Spare[i]);
+                            Ammunition.Restore(parts[i], ammo.Parts[i]);
                         }
                     }
                 }
                 catch (System.Exception e)
                 {
                     MissionGunnerPlugin.Log.LogWarning("inventory: could not set the ammunition: " + e.Message);
-                }
-            }
-
-            private static void Set(Weapon part, int loaded, int spare)
-            {
-                if (!HasMagazine(part))
-                {
-                    return;
-                }
-
-                part.ammo = Mathf.Clamp(loaded, 0, part.configuration.ammo);
-                if (part.configuration.spareAmmo != -2)
-                {
-                    part.spareAmmo = Mathf.Max(0, spare);
-                }
-
-                part.OnAmmoChanged();
-            }
-
-            /// <summary>
-            /// The same write a frame later, for any part that has gone back to a full fresh load in
-            /// between. A sub-weapon that was inactive in the prefab runs its <c>Awake</c> - which
-            /// fills it - only once it is first switched on, which is after the first write.
-            /// </summary>
-            internal static IEnumerator WriteAgain(Weapon weapon, Ammo ammo)
-            {
-                yield return null;
-
-                if (weapon == null || ammo == null)
-                {
-                    yield break;
-                }
-
-                try
-                {
-                    var parts = ammo.Match(weapon);
-                    for (int i = 0; i < parts.Length; i++)
-                    {
-                        var part = parts[i];
-                        if (part == null || !HasMagazine(part) ||
-                            (part == weapon && part.configuration.unholsterIsReload))
-                        {
-                            continue;
-                        }
-
-                        bool fresh = part.ammo == part.configuration.ammo && part.spareAmmo == part.configuration.spareAmmo;
-                        bool wanted = ammo.Loaded[i] == part.ammo && (ammo.Spare[i] == part.spareAmmo || part.configuration.spareAmmo == -2);
-                        if (fresh && !wanted)
-                        {
-                            Set(part, ammo.Loaded[i], ammo.Spare[i]);
-                        }
-                    }
-                }
-                catch (System.Exception)
-                {
                 }
             }
 
@@ -1167,27 +1104,20 @@ namespace MissionGunner
                             continue;
                         }
 
-                        int room = part.configuration.spareAmmo - part.spareAmmo;
-                        int available = Mathf.Max(0, from.Spare[i]) + Mathf.Max(0, from.Loaded[i]);
+                        int room = Ammunition.ReserveRoom(part, weapon);
+                        int available = Mathf.Max(0, from.Parts[i].Spare) + Mathf.Max(0, from.Parts[i].Loaded);
                         int take = Mathf.Min(room, available);
                         if (take <= 0)
                         {
                             continue;
                         }
 
-                        moved += take;
-                        if (!apply)
+                        if (apply)
                         {
-                            continue;
+                            take = Ammunition.Supply(part, take, weapon);
+                            from.Parts[i].Take(take);
                         }
-
-                        // Spare first, then the item's loaded magazine.
-                        int fromSpare = Mathf.Min(take, Mathf.Max(0, from.Spare[i]));
-                        from.Spare[i] -= fromSpare;
-                        from.Loaded[i] -= take - fromSpare;
-
-                        part.spareAmmo += take;
-                        part.OnAmmoChanged();
+                        moved += take;
                     }
                 }
                 catch (System.Exception)

@@ -34,6 +34,10 @@
       <HintPath>$(ManagedDir)\Assembly-CSharp.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="com.rlabrecque.steamworks.net">
+      <HintPath>$(ManagedDir)\com.rlabrecque.steamworks.net.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="AstarPathfindingProject">
       <HintPath>$(ManagedDir)\AstarPathfindingProject.dll</HintPath>
       <Private>false</Private>

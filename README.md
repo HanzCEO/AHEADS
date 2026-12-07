@@ -27,7 +27,7 @@ mutators you want when you set up a match; a feature runs only in a match its mu
 and only while its own box on that mutator is still on. They are off until you tick them, and the
 game saves them with the rest of the setup, like any mutator.
 
-There are ten mutators. Features that are one way of playing share one of them:
+Related features share a mutator.
 
 | Mutator | Groups on its settings button |
 | --- | --- |
@@ -41,6 +41,7 @@ There are ten mutators. Features that are one way of playing share one of them:
 | `AHEADS: FX` | 15 - explosions |
 | `AHEADS: Inventory` | 16 - backpack, equipped gear, nearby loot, and custom items |
 | `AHEADS: Shoot Through Walls` | 17 - what a round does to the cover it hits |
+| `AHEADS: Ammunition` | 18 - individual magazines, inventory transfers, and ammo supply API |
 
 Ticking a mutator does not switch its features on by itself. Each feature has its own tick box on
 the mutator's settings button, under a header naming it, and every box starts on: tick `AHEADS: Bot
@@ -1771,6 +1772,48 @@ Under `[Shoot through walls]` in the config:
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `Enabled` | `true` | Master switch. |
+
+## Feature 18 - ammunition
+
+Enable **AHEADS: Ammunition** for individual magazines and **AHEADS: Inventory** to carry or loot
+them with their weapons. A reload exchanges the loaded magazine and retains the rounds left in it.
+The HUD marks the loaded magazine in amber and shows the fill of each spare. Inventory shows
+loaded rounds, reserve rounds, and spare magazine status on hover. Equipping a ground weapon
+through Inventory transfers its loaded rounds and each spare magazine, including for a matching
+weapon already in your kit. The quick **Take ammo** action on a matching weapon fills your own
+reserve from the donor's rounds.
+
+Existing setups using the Workshop release of Magazine Nextgen (item 3705674324) start the match
+with AHEADS: Ammunition. Its natural magazine setting, slot counts, and chance to skip empty
+magazines carry over when AHEADS: Ammunition is selected through this migration. Explicitly
+selecting AHEADS: Ammunition uses its own settings. For a local copy of Magazine Nextgen,
+switch its entry off in the picker and enable AHEADS: Ammunition.
+
+By default, the starting reserve comes from each weapon and includes any partial magazine.
+Turn off **Use weapon's starting ammunition** to set the magazine count for each equipment slot.
+The counts include the loaded magazine. The settings also cover skipping empty magazines,
+retaining a chambered round, and displaying the magazine HUD. Integral and incremental reloads,
+single-shot weapons, mounted guns, and infinite ammo use Ravenfield's own reload rules. Crates
+refill up to one magazine's worth per supply tick, capped by the weapon's resupply setting.
+
+### Custom ammo boxes
+
+Reference `MissionGunner.dll` and register your loaded weapon entry with a shared ammo type.
+On Unity's main thread, use that type in an Inventory item callback. A successful call supplies
+the entire box to reserve and consumes one box. A full reserve or incompatible weapon leaves
+the box in the backpack. Use `AmmunitionApi.ReserveRoom(weapon)` for reserve capacity and
+`AmmunitionApi.GetAmmoType(weapon)` to look up compatibility. An optional subweapon index on
+`RegisterAmmoType` follows `Weapon.GetSubWeapon`.
+
+```csharp
+using MissionGunner;
+
+const string AmmoType = "example.armory.556";
+AmmunitionApi.RegisterAmmoType(rifleEntry, AmmoType);
+InventoryApi.Register(new InventoryItemDefinition(
+    "example.armory.556box", "5.56 mm ammo box", "Ammunition", 2, 1, maxStack: 3,
+    onUse: actor => AmmunitionApi.TrySupplyRounds(actor.activeWeapon?.GetActiveSubWeapon(), AmmoType, 30)));
+```
 
 ## Layout
 

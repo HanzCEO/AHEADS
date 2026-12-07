@@ -409,10 +409,14 @@ namespace MissionGunner
                 else
                 {
                     var ammo = _hover.Stored != null ? _hover.Stored.Ammo : _hover.Ground != null ? _hover.Ground.Ammo : null;
-                    int loaded = _hover.Weapon != null ? _hover.Weapon.ammo : ammo != null && ammo.Loaded.Length > 0 ? ammo.Loaded[0] : -1;
-                    int spare = _hover.Weapon != null ? _hover.Weapon.spareAmmo : ammo != null && ammo.Spare.Length > 0 ? ammo.Spare[0] : -1;
+                    var saved = ammo != null && ammo.Parts.Length > 0
+                        ? ammo.Parts[0] : new Ammunition.Snapshot { Loaded = -1, Spare = -1 };
+                    int loaded = _hover.Weapon != null ? _hover.Weapon.ammo : saved.Loaded;
+                    int spare = _hover.Weapon != null ? _hover.Weapon.spareAmmo : saved.Spare;
+                    var pack = _hover.Weapon != null ? Ammunition.GetPack(_hover.Weapon) : saved.Pack;
                     _tooltipDetail.text = EquipmentKind(entry.slot) + (loaded >= 0 && spare >= 0 ?
-                        "   /   " + loaded + " loaded   ·   " + spare + " spare" : "");
+                        "   /   " + loaded + " loaded   ·   " + spare + " spare" : "") +
+                        (pack != null ? "   ·   " + pack.Ready + "/" + (pack.Count - 1) + " spare mags loaded" : "");
                     _tooltipAction.text = "";
                 }
                 if (_hover.Ground != null) { _tooltipAction.text = "Double-click to take"; }

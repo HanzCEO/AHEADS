@@ -1,0 +1,106 @@
+using System;
+
+namespace MissionGunner
+{
+    /// <summary>The loaded magazine's rounds live on the weapon. Its slot here is always empty.</summary>
+    internal sealed class MagazinePack
+    {
+        internal const int MaxCount = 256;
+
+        internal int Capacity { get; private set; }
+        internal int Selected { get; private set; }
+        internal int Count { get { return _rounds.Length; } }
+        internal int Reserve { get; private set; }
+        internal int Room { get { return (Count - 1) * Capacity - Reserve; } }
+
+        private readonly int[] _rounds;
+
+        internal MagazinePack(int capacity, int count, int reserve)
+        {
+            Capacity = capacity;
+            _rounds = new int[count];
+            Supply(reserve);
+        }
+
+        private MagazinePack(MagazinePack source)
+        {
+            Capacity = source.Capacity;
+            Selected = source.Selected;
+            Reserve = source.Reserve;
+            _rounds = (int[])source._rounds.Clone();
+        }
+
+        internal MagazinePack Copy() { return new MagazinePack(this); }
+        internal int RoundsAt(int index) { return _rounds[index]; }
+
+        internal int Ready
+        {
+            get
+            {
+                int count = 0;
+                foreach (int rounds in _rounds)
+                {
+                    if (rounds > 0) { count++; }
+                }
+                return count;
+            }
+        }
+
+        internal int Exchange(int loaded, bool skipEmpty, bool preferFullest, bool keepChambered)
+        {
+            if (Reserve == 0) { return loaded; }
+
+            int incoming = (Selected + 1) % Count;
+            for (int offset = 1; (preferFullest || skipEmpty) && offset < Count; offset++)
+            {
+                int index = (Selected + offset) % Count;
+                if (preferFullest)
+                {
+                    if (_rounds[index] > _rounds[incoming]) { incoming = index; }
+                }
+                else if (_rounds[index] > 0)
+                {
+                    incoming = index;
+                    break;
+                }
+            }
+            if (preferFullest && loaded >= _rounds[incoming]) { return loaded; }
+
+            int chambered = keepChambered && loaded > 0 ? 1 : 0;
+            int outgoing = loaded - chambered;
+            int nextLoaded = _rounds[incoming] + chambered;
+            Reserve += outgoing - _rounds[incoming];
+            _rounds[Selected] = outgoing;
+            _rounds[incoming] = 0;
+            Selected = incoming;
+            return nextLoaded;
+        }
+
+        internal int Supply(int rounds)
+        {
+            int remaining = rounds;
+            for (int offset = 1; offset < Count && remaining > 0; offset++)
+            {
+                int index = (Selected + offset) % Count;
+                int amount = Math.Min(remaining, Capacity - _rounds[index]);
+                _rounds[index] += amount;
+                remaining -= amount;
+            }
+            Reserve += rounds - remaining;
+            return rounds - remaining;
+        }
+
+        internal void Drain(int rounds)
+        {
+            int remaining = rounds;
+            for (int offset = Count - 1; offset > 0 && remaining > 0; offset--)
+            {
+                int index = (Selected + offset) % Count;
+                int amount = Math.Min(remaining, _rounds[index]);
+                _rounds[index] -= amount;
+                remaining -= amount;
+            }
+            Reserve -= rounds - remaining;
+        }
+    }
+}
