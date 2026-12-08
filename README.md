@@ -784,21 +784,21 @@ Kokoro uses DirectML for the selected GPU and sends completed clips. Its benchma
 through `MissionGunner.Voice.exe --bench 12`.
 
 Each bot keeps one voice for the whole level, and no two members of the fire team share one.
-Squad members hear their own squad in 3D stereo. Voices follow the speakers and play at full
-volume within 3 m. They fade to 5 dB below nearby speech at the distance set in
+Squadmates have a quieter 3D voice alongside their radio transmission. The 3D voice follows
+the speaker and begins falling off after 3 m. It fades by 5 dB at the distance set in
 `Voice falloff range (m)` (120 by default), then hold that level while keeping their direction.
 These voices go through ear protection with the rest of the world audio. Squadmates can talk over
 each other, up to the limit set in `Overlapping voices` (3 by default).
 
-When a bot leads your squad, you hear that leader over the squad radio with the same radio effect
-and volume as platoon transmissions. When you lead, you hear squad transmissions in the left ear
-and platoon transmissions in the right by default. Both nets use the ear protection radio settings.
+You hear every squadmate over the squad radio with the same radio effect and volume as platoon
+transmissions. Squad comms default to the left ear. When you lead, you also hear the platoon net
+in the right ear by default. Both nets use the ear protection radio settings.
 The `Squad Voices` group on the `AHEADS: The Brotherhood` mutator controls the ear for each net.
 
 | Setting | Default | Net |
 | --- | --- | --- |
 | `Voice falloff range (m)` | `120` | Distance at which spoken squad voices reach their minimum volume. |
-| `Squad comms` | Left ear | Your AI leader's radio, or your squad's radio when you lead. |
+| `Squad comms` | Left ear | Radio transmissions from your squadmates. |
 | `Platoon comms` | Right ear | Other squads' leaders on the platoon net, audible to the squad leader. |
 
 Each radio ear can be set to `Left ear`, `Right ear` or `Both ears`. Nobody talks over

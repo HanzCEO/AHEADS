@@ -12,8 +12,8 @@ namespace MissionGunner
     /// members of the fire team share one while there are voices to spare.
     ///
     /// Squad members hear their teammates in 3D, from where each voice originates, with distance
-    /// falloff and ear protection. The leader's transmissions reach the squad over the radio.
-    /// The player also hears the squad and platoon nets when leading. Squad Voices sets those radio
+    /// falloff and ear protection. Squad transmissions also come through the squad radio.
+    /// The player hears the platoon net when leading. Squad Voices sets those radio
     /// ears. Squadmates talk over each other the way they would in a firefight: up
     /// to <see cref="VoiceOverlap"/> lines play at once. Nobody talks over themselves - a squadmate's
     /// next line waits until their last one is finished - and a line that waited too long to be
@@ -39,6 +39,7 @@ namespace MissionGunner
         internal const float DefaultCarry = 120f;
         private const float NearMetres = 3f;
         private const float DistanceFloorDb = -5f;
+        private const float SpatialMix = 0.25f;
 
         private const bool StressedVoice = true;
         private const bool CalmVoice = false;
@@ -70,8 +71,6 @@ namespace MissionGunner
             internal bool Platoon;
             internal VoicePcmBuffer Pcm;
             internal double StartDsp;
-            internal bool StartedWithRadio;
-            internal bool LeaderTransmission;
         }
 
         private static readonly Dictionary<int, VoiceLine> VoicePending = new Dictionary<int, VoiceLine>();
@@ -216,7 +215,7 @@ namespace MissionGunner
         {
             if (_voice == null || !_voice.Connected || !VoiceOn || speaker == null ||
                 (!speaker.aiControlled && speaker != LocalPlayer.actor) ||
-                !CanHearVoice(speaker, platoon, PlayerHearsRadio()))
+                !CanHearVoice(speaker, platoon, PlayerHearsPlatoon()))
             {
                 return;
             }
@@ -286,8 +285,8 @@ namespace MissionGunner
 
         /// <summary>
         /// How loud a squadmate's own voice in the world is, 0 to 1, on top of the configured volume.
-        /// NerveSystem fades this down with the rest of the world after the player dies. A squad
-        /// leader keeps their radio audio until redeployment.
+        /// NerveSystem fades this down with the rest of the world after the player dies. The radio
+        /// stays audible until redeployment.
         /// </summary>
         internal static float RadioGain = 1f;
 
@@ -319,7 +318,7 @@ namespace MissionGunner
         /// <summary>Accepts PCM chunks and starts playback once there is enough audio buffered.</summary>
         internal static void UpdateVoice()
         {
-            bool hearsRadio = PlayerHearsRadio();
+            bool hearsPlatoon = PlayerHearsPlatoon();
             float now = Time.realtimeSinceStartup;
             double dspNow = AudioSettings.dspTime;
             VoiceClient.Result result;
@@ -332,7 +331,7 @@ namespace MissionGunner
                 }
 
                 if (!line.Started && (now - line.Requested > StaleSeconds ||
-                                      !CanHearVoice(line.Speaker, line.Platoon, hearsRadio)))
+                                      !CanHearVoice(line.Speaker, line.Platoon, hearsPlatoon)))
                 {
                     VoicePending.Remove(line.Id);
                     VoiceReady.Remove(line);
@@ -376,17 +375,12 @@ namespace MissionGunner
             for (int i = VoicePlaying.Count - 1; i >= 0; i--)
             {
                 var playing = VoicePlaying[i];
-                if (!CanHearVoice(playing.Speaker, playing.Platoon, hearsRadio) ||
-                    dspNow >= playing.StartDsp + playing.Pcm.Duration(playing.StartedWithRadio) + TransmissionGap)
+                if (!CanHearVoice(playing.Speaker, playing.Platoon, hearsPlatoon) ||
+                    dspNow >= playing.StartDsp + playing.Pcm.Duration(playing.Radio != null) + TransmissionGap)
                 {
                     StopVoiceSource(playing.Source);
                     StopVoiceSource(playing.Radio);
                     VoicePlaying.RemoveAt(i);
-                }
-                else if (!hearsRadio && !playing.LeaderTransmission && playing.Radio != null)
-                {
-                    StopVoiceSource(playing.Radio);
-                    playing.Radio = null;
                 }
             }
 
@@ -409,7 +403,7 @@ namespace MissionGunner
                     continue;
                 }
 
-                source.volume = VoiceVolume.Value * (playing.Spatial ? RadioGain : 1f);
+                source.volume = VoiceVolume.Value * (playing.Spatial ? SpatialMix * RadioGain : 1f);
 
                 if (playing.Spatial && playing.Speaker != null)
                 {
@@ -421,7 +415,7 @@ namespace MissionGunner
             for (int i = 0; i < VoiceReady.Count; i++)
             {
                 var line = VoiceReady[i];
-                if (now - line.Requested > StaleSeconds || !CanHearVoice(line.Speaker, line.Platoon, hearsRadio))
+                if (now - line.Requested > StaleSeconds || !CanHearVoice(line.Speaker, line.Platoon, hearsPlatoon))
                 {
                     VoicePending.Remove(line.Id);
                     VoiceReady.RemoveAt(i--);
@@ -435,7 +429,7 @@ namespace MissionGunner
 
                 VoiceReady.RemoveAt(i--);
                 line.Started = true;
-                VoicePlaying.Add(Play(line, hearsRadio));
+                VoicePlaying.Add(Play(line));
             }
         }
 
@@ -447,7 +441,7 @@ namespace MissionGunner
             UnityEngine.Object.Destroy(source.gameObject);
         }
 
-        private static bool PlayerHearsRadio()
+        private static bool PlayerHearsPlatoon()
         {
             var player = LocalPlayer.actor;
             if (player == null) { return false; }
@@ -460,9 +454,9 @@ namespace MissionGunner
             return _lastLivingVoiceLeader;
         }
 
-        private static bool CanHearVoice(Actor speaker, bool platoon, bool hearsRadio)
+        private static bool CanHearVoice(Actor speaker, bool platoon, bool hearsPlatoon)
         {
-            return speaker != null && (platoon ? hearsRadio : speaker == LocalPlayer.actor || IsSquadNet(speaker));
+            return speaker != null && (platoon ? hearsPlatoon : speaker == LocalPlayer.actor || IsSquadNet(speaker));
         }
 
         private static bool IsTalking(Actor speaker)
@@ -499,22 +493,20 @@ namespace MissionGunner
             return Roster.Contains(speaker.actorIndex);
         }
 
-        private static PlayingLine Play(VoiceLine line, bool hearsRadio)
+        private static PlayingLine Play(VoiceLine line)
         {
             bool own = line.Speaker == LocalPlayer.actor;
             var squad = PlayerSquad();
             var leader = squad != null ? squad.Leader() : null;
             bool leaderTransmission = !own && !line.Platoon && leader != null && leader.actor == line.Speaker;
             bool spatial = !own && !line.Platoon && !leaderTransmission;
-            bool useRadio = !own && (line.Platoon || hearsRadio || leaderTransmission);
+            bool useRadio = !own;
             var playing = new PlayingLine
             {
                 Speaker = line.Speaker,
                 Spatial = spatial,
                 Platoon = line.Platoon,
-                Pcm = line.Pcm,
-                StartedWithRadio = useRadio,
-                LeaderTransmission = leaderTransmission
+                Pcm = line.Pcm
             };
 
             if (spatial || own)
@@ -524,7 +516,7 @@ namespace MissionGunner
                 source.spatialBlend = spatial ? 1f : 0f;
                 if (spatial)
                 {
-                    source.volume = VoiceVolume.Value * RadioGain;
+                    source.volume = VoiceVolume.Value * SpatialMix * RadioGain;
                     source.rolloffMode = AudioRolloffMode.Custom;
                     source.minDistance = NearMetres;
                     source.maxDistance = CarryMetres;
