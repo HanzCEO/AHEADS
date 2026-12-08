@@ -43,6 +43,15 @@ namespace MissionGunner
             contact.Direction = "to our rear right";
             Check(RadioLocalization.Translate(2, "", contact).Contains("hinten rechts"),
                 "German callouts preserve relative directions.");
+            contact.Observing = true;
+            Check(RadioLocalization.Translate(1, "", contact).Contains("ne tirez pas"),
+                "An observation report preserves the hold-fire instruction.");
+            contact.AirAttack = true;
+            Check(RadioLocalization.Translate(2, "", contact).StartsWith("Luftangriff", StringComparison.Ordinal),
+                "A hostile air attack has its own report.");
+            contact.UnseenFire = true;
+            Check(RadioLocalization.Translate(1, "", contact).StartsWith("On nous tire dessus", StringComparison.Ordinal),
+                "Incoming fire without a located target stays an unlocated report.");
             Check(RadioLocalization.Translate(1, "Break contact!", null) == "Rompez le contact!",
                 "A break-contact order stays an order.");
             Check(RadioLocalization.Translate(2, "We got contact near Alpha-1", null).Contains("Alpha-1"),

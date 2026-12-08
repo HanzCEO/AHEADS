@@ -100,7 +100,11 @@ namespace MissionGunner
             }
 
             Vector3 rescue;
-            if (!HasPriorityMovement(bot) && Injuries.RescueVelocity(bot, velocity, out rescue)) { return rescue; }
+            if (!HasPriorityMovement(bot) && Injuries.RescueVelocity(bot, velocity, out rescue))
+            {
+                Clear(bot);
+                return rescue;
+            }
 
             if (velocity.sqrMagnitude < 0.0001f)
             {

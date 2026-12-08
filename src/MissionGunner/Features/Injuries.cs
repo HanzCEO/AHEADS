@@ -467,6 +467,12 @@ namespace MissionGunner
             return true;
         }
 
+        internal static bool MovingToRescue(AiActorController bot)
+        {
+            return bot != null && On && Rescues.ContainsKey(bot) && !BotDirector.Exempt(bot) &&
+                bot.actor != null && bot.actor.Velocity().ToGround().sqrMagnitude > 0.1f;
+        }
+
         internal static void Draw()
         {
             if (Event.current.type != EventType.Repaint) { return; }

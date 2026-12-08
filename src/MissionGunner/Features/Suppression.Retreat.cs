@@ -10,6 +10,7 @@ namespace MissionGunner
         private sealed class Retreat
         {
             internal float Until;
+            internal Order Move;
         }
 
         private static ConditionalWeakTable<Squad, Retreat> _retreats = new ConditionalWeakTable<Squad, Retreat>();
@@ -44,12 +45,30 @@ namespace MissionGunner
                     if (leader == null || leader.actor == null || leader.actor.dead || BotDirector.Exempt(leader)) { continue; }
 
                     var retreat = _retreats.GetValue(squad, NewRetreat);
+                    if (retreat.Move != null && squad.order == retreat.Move)
+                    {
+                        var destination = retreat.Move.target;
+                        if (destination != null && destination.owner == team &&
+                            destination.IsInsideCaptureVolume(leader.actor.Position()))
+                        {
+                            squad.AssignOrder(new Order(Order.OrderType.Defend, destination, destination, true));
+                            retreat.Move = null;
+                        }
+                        else if (destination == null || destination.owner != team)
+                        {
+                            retreat.Move = null;
+                            squad.RequestNewOrder();
+                        }
+                        continue;
+                    }
+                    retreat.Move = null;
                     if (now < retreat.Until || !SquadUnderPressure(squad)) { continue; }
                     retreat.Until = now + 8f;
                     var target = NearestFriendly(squad, leader.actor.Position(), team);
                     if (target == null) { continue; }
                     retreat.Until = now + 24f;
-                    squad.AssignOrder(new Order(Order.OrderType.Defend, target, target, true));
+                    retreat.Move = new Order(Order.OrderType.Move, squad.lastReachedSpawnPoint, target, true);
+                    squad.AssignOrder(retreat.Move);
                 }
             }
         }

@@ -281,7 +281,8 @@ namespace MissionGunner
         {
             private static void Postfix(AiActorController __instance, ref bool __result)
             {
-                if (__result && BotDirector.Holding(__instance))
+                if (Injuries.MovingToRescue(__instance)) { __result = true; }
+                else if (__result && BotDirector.Holding(__instance))
                 {
                     __result = false;
                 }
