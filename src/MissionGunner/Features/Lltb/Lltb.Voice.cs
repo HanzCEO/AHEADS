@@ -55,7 +55,6 @@ namespace MissionGunner
 
         private static VoiceClient _voice;
         private static string _voiceDevice;
-        private static bool _usingPocket;
         private static string _wantedDevice;
         private static ConfigEntry<string> _lastVoiceDevice;
         private static bool _voiceSetupRestored;
@@ -77,13 +76,18 @@ namespace MissionGunner
         private static readonly List<PlayingLine> VoicePlaying = new List<PlayingLine>();
         private static readonly System.Random Hiss = new System.Random();
 
-        internal static string VoiceExe
+        private static string PocketDirectory
         {
             get
             {
                 string dir = Path.GetDirectoryName(typeof(Lltb).Assembly.Location);
-                return Path.Combine(Path.Combine(dir, "voice"), "MissionGunner.Voice.exe");
+                return Path.Combine(Path.Combine(dir, "voice"), "pocket");
             }
+        }
+
+        internal static string VoiceDevicesExe
+        {
+            get { return Path.Combine(PocketDirectory, "MissionGunner.VoiceDevices.exe"); }
         }
 
         private static bool VoiceOn
@@ -111,15 +115,13 @@ namespace MissionGunner
             _nextVoiceSync = 0f;
 
             // Only launch with well-formed device arguments from the previous session.
-            string selection = _lastVoiceDevice.Value;
-            string[] devices = selection.Split('|');
+            string saved = _lastVoiceDevice.Value;
+            string device = saved.Substring(saved.LastIndexOf('|') + 1);
             int index;
-            if (VoiceEnabled.Value && devices.Length == 2 &&
-                (devices[0] == "cpu" || int.TryParse(devices[0], NumberStyles.None, CultureInfo.InvariantCulture, out index)) &&
-                (devices[1] == "cpu" || (devices[1].StartsWith("cuda:", StringComparison.Ordinal) &&
-                    int.TryParse(devices[1].Substring(5), NumberStyles.None, CultureInfo.InvariantCulture, out index))))
+            if (VoiceEnabled.Value && (device == "cpu" || (device.StartsWith("cuda:", StringComparison.Ordinal) &&
+                int.TryParse(device.Substring(5), NumberStyles.None, CultureInfo.InvariantCulture, out index))))
             {
-                StartVoice(selection);
+                StartVoice(device);
             }
         }
 
@@ -133,7 +135,7 @@ namespace MissionGunner
 
         private static string CurrentVoiceDevice()
         {
-            return VoiceOn ? Mutators.VoiceDevice() + "|" + Mutators.VoiceDevice(true) : null;
+            return VoiceOn ? Mutators.VoiceDevice() : null;
         }
 
         /// <summary>
@@ -161,26 +163,22 @@ namespace MissionGunner
 
         private static void MatchVoiceDevice(string wanted)
         {
-            if (wanted == _voiceDevice)
+            if (wanted != _voiceDevice)
             {
-                if (_usingPocket && _voice != null && _voice.Ended)
+                StopVoice();
+                ClearVoice();
+                VoiceOf.Clear();
+                if (wanted != null)
                 {
-                    MissionGunnerPlugin.Log.LogWarning("voice: Pocket TTS stopped; switching to Kokoro");
-                    StopVoice();
-                    VoicePending.Clear();
-                    VoiceOf.Clear();
-                    StartVoice(wanted, false);
+                    StartVoice(wanted);
                 }
-
-                return;
             }
-
-            StopVoice();
-            ClearVoice();
-            VoiceOf.Clear();
-            if (wanted != null)
+            else if (_voice != null && _voice.Ended)
             {
-                StartVoice(wanted);
+                MissionGunnerPlugin.Log.LogWarning("voice: Pocket TTS stopped");
+                _voice.Stop();
+                _voice = null;
+                VoicePending.Clear();
             }
 
             string saved = wanted ?? "";
@@ -197,41 +195,28 @@ namespace MissionGunner
             }
         }
 
-        private static void StartVoice(string selection, bool preferPocket = true)
+        private static void StartVoice(string device)
         {
-            _voiceDevice = selection;
-            string[] devices = selection.Split('|');
-            string pocket = Path.Combine(Path.GetDirectoryName(VoiceExe), "pocket");
+            _voiceDevice = device;
+            string pocket = PocketDirectory;
             string script = Path.Combine(pocket, "server.py");
-            string python = Path.Combine(Path.Combine(Path.Combine(pocket, "runtime"), "Scripts"), "python.exe");
-            if (preferPocket && File.Exists(Path.Combine(pocket, "ready")) && File.Exists(script) && File.Exists(python))
+            string runtime = Path.Combine(pocket, "runtime");
+            string python = Path.Combine(runtime, "python.exe");
+            if (!File.Exists(python))
             {
-                try
-                {
-                    string pocketDevice = devices[1];
-                    MissionGunnerPlugin.Log.LogInfo("voice: preparing Pocket TTS on " + pocketDevice);
-                    _voice = VoiceClient.Start(python, script, pocketDevice, LogVoice);
-                    _usingPocket = true;
-                    return;
-                }
-                catch (Exception e)
-                {
-                    MissionGunnerPlugin.Log.LogWarning("voice: could not start Pocket TTS: " + e.Message);
-                }
+                python = Path.Combine(Path.Combine(runtime, "Scripts"), "python.exe");
             }
 
-            string exe = VoiceExe;
-            if (!File.Exists(exe))
+            if (!File.Exists(Path.Combine(pocket, "ready")) || !File.Exists(script) || !File.Exists(python))
             {
-                MissionGunnerPlugin.Log.LogWarning("voice: " + exe + " is missing; squadmates stay silent");
+                MissionGunnerPlugin.Log.LogWarning("voice: Pocket TTS is missing from " + pocket);
                 return;
             }
 
             try
             {
-                string device = devices[0];
-                MissionGunnerPlugin.Log.LogInfo("voice: starting Kokoro on device " + device);
-                _voice = VoiceClient.Start(exe, null, device, LogVoice);
+                MissionGunnerPlugin.Log.LogInfo("voice: preparing Pocket TTS on " + device);
+                _voice = VoiceClient.Start(python, script, device, LogVoice);
             }
             catch (Exception e)
             {
@@ -248,7 +233,6 @@ namespace MissionGunner
             }
 
             _voiceDevice = null;
-            _usingPocket = false;
         }
 
         private static void LogVoice(string line)

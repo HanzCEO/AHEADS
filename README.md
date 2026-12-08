@@ -775,15 +775,11 @@ background. On later launches it starts warming up as soon as Mission Gunner loa
 last active voice device. Changing `Voice device` restarts the server, and the server exits with
 the game.
 
-Pocket TTS 18.2M ReFL is selected when installed. Contact and incoming-fire reports use the actor's
+Squad Voices uses Pocket TTS 18.2M ReFL. Contact and incoming-fire reports use the actor's
 stressed recording, and orders use the calm recording. The mod plays each line as a complete clip so
 synthesis delays cannot interrupt it once it starts. Pocket reuses recently generated lines for the
 same voice and stress level. It uses one synthesis worker on the selected NVIDIA GPU through CUDA,
 or on the CPU when selected or when CUDA is unavailable.
-
-The Kokoro + OpenVoice server remains available when Pocket is missing or exits unexpectedly.
-Kokoro uses DirectML for the selected GPU and sends completed clips. Its benchmark is available
-through `MissionGunner.Voice.exe --bench 12`.
 
 Each bot keeps one voice for the whole level, and no two members of the fire team share one.
 When you are a squad member, the radio sounds like it is coming from the teammate who is speaking.
@@ -1923,34 +1919,27 @@ Point it at a different install if needed:
 .\build.ps1 -GameDir "D:\SteamLibrary\steamapps\common\Ravenfield"
 `
 
-The script also builds the squad voice server, `voice\server\*.cs`, into
-`voice\build\server\MissionGunner.Voice.exe`. That needs Visual Studio or its Build Tools, found with
-vswhere, for a newer C# compiler. On first use it downloads the ONNX Runtime (DirectML) and DirectML
-NuGet packages into `voice\build\packages`. The server and the exported models in
-`voice\build\models` (made by `voice\export`) deploy to `BepInEx\plugins\MissionGunner\voice`; only
-changed files are copied. Without Visual Studio or the models the script warns and skips the voice
-server, and the mod still builds.
-
-For a player install with squad voices, include `MissionGunner.dll`, the built files under
-`voice`, and `voice\models` in `BepInEx\plugins\MissionGunner`. This includes the Kokoro engine
-and its models. Players launch Ravenfield normally and enable `Squad Voices` in the mutator.
+The build deploys Pocket TTS's server script and GPU probe into
+`BepInEx\plugins\MissionGunner\voice\pocket`. Prepare Pocket TTS once, then use
+`.\build.ps1 -Package` to build `dist\MissionGunner-player.zip` with the engine, portable Python,
+PyTorch, models and voice presets. Players extract the ZIP into their BepInEx-enabled Ravenfield
+install, launch normally and enable `Squad Voices` under `AHEADS: The Brotherhood`.
 
 ### Install Pocket TTS
 
-For optional local Pocket TTS development, install `uv` and provide a local checkout of Kyutai's `kyutai/pocket-tts` model repository with
+Install `uv` and provide a local checkout of Kyutai's `kyutai/pocket-tts` model repository with
 access to the cloning weights for `languages/english_18m_refl_2026-10`. The installer accepts
-checked-out files or objects already in the checkout's Git LFS cache. The existing voice export
-must have produced `voice\build\references` and `voice\build\models\voices.json`.
+checked-out files or objects already in the checkout's Git LFS cache. Put the actor recordings
+in `voice\build\references` as `voice_<id>.wav` and optional `voice_<id>_stressed.wav`, with IDs
+matching `voice\pocket\voices.json`.
 
 ```powershell
 .\build.ps1 -PocketModelRepo "D:\Models\pocket-tts"
 ```
 
 The build installs a Python 3.12 environment in `BepInEx\plugins\MissionGunner\voice\pocket`,
-copies the weights and tokenizer, and exports the actor voice states. The game uses those local
-files at runtime. Keep the machine-specific `voice\pocket` environment out of player packages.
-Subsequent builds refresh the server script. Pass `-PocketModelRepo` again
-after changing the actor recordings or model checkout.
+copies the weights and tokenizer, and prepares the actor voice states. Subsequent builds refresh
+the server script. Pass `-PocketModelRepo` again after changing the recordings or model checkout.
 
 ## Investigating the game code
 

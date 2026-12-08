@@ -614,7 +614,7 @@ namespace MissionGunner
 
             HudRunner.Create();
             VegetationRunner.Create();
-            Mutators.ProbeGpus(Lltb.VoiceExe);
+            Mutators.ProbeGpus(Lltb.VoiceDevicesExe);
             Application.quitting += Lltb.StopVoice;
         }
 

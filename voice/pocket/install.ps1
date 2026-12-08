@@ -35,7 +35,7 @@ $weights = Resolve-ModelFile 'model.safetensors'
 $tokenizer = Resolve-ModelFile 'tokenizer.model'
 if (-not (Test-Path -LiteralPath $References -PathType Container) -or
     -not (Test-Path -LiteralPath $Manifest -PathType Leaf)) {
-    throw 'Export the squad reference recordings before installing Pocket TTS.'
+    throw 'Supply the squad reference recordings and voice manifest before installing Pocket TTS.'
 }
 
 $uv = (Get-Command uv -ErrorAction Stop).Source

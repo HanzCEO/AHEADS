@@ -4,12 +4,11 @@ using System.Runtime.InteropServices;
 
 namespace MissionGunner.Voice
 {
-    /// <summary>A hardware GPU as DXGI lists it; Index is the device id DirectML takes.</summary>
+    /// <summary>A hardware GPU as DXGI lists it.</summary>
     internal sealed class Adapter
     {
         public int Index;
         public string Name;
-        public uint VendorId;
         public long DedicatedMemory;
 
         public override string ToString()
@@ -19,10 +18,9 @@ namespace MissionGunner.Voice
     }
 
     /// <summary>
-    /// The machine's hardware GPUs in DXGI order (IDXGIFactory1.EnumAdapters1), which is the order
-    /// ONNX Runtime's DirectML device ids follow.
+    /// Lists the machine's hardware GPUs in DXGI order for the in-game voice device setting.
     /// </summary>
-    internal static class Adapters
+    internal static class VoiceDevices
     {
         private const uint SoftwareAdapter = 2; // DXGI_ADAPTER_FLAG_SOFTWARE
 
@@ -77,7 +75,15 @@ namespace MissionGunner.Voice
         [DllImport("dxgi.dll")]
         private static extern int CreateDXGIFactory1(ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IDXGIFactory1 factory);
 
-        internal static List<Adapter> List()
+        private static void Main()
+        {
+            foreach (Adapter adapter in List())
+            {
+                Console.WriteLine(adapter);
+            }
+        }
+
+        private static List<Adapter> List()
         {
             var result = new List<Adapter>();
             var iid = typeof(IDXGIFactory1).GUID;
@@ -104,7 +110,6 @@ namespace MissionGunner.Voice
                         {
                             Index = (int)i,
                             Name = desc.Description,
-                            VendorId = desc.VendorId,
                             DedicatedMemory = (long)desc.DedicatedVideoMemory.ToUInt64()
                         });
                     }

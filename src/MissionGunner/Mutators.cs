@@ -254,7 +254,6 @@ namespace MissionGunner
 
         private sealed class Gpu
         {
-            internal int Index; // DirectML device id
             internal string Name;
             internal long Memory; // dedicated, MB
         }
@@ -268,12 +267,11 @@ namespace MissionGunner
         }
 
         /// <summary>
-        /// Lists the GPUs with the voice server's own DXGI order (the order DirectML's device ids
-        /// follow), in the background from plugin start, so the device dropdown can name them.
+        /// Lists GPUs in DXGI order so existing saved voice device indices keep their meaning.
         /// </summary>
-        internal static void ProbeGpus(string voiceExe)
+        internal static void ProbeGpus(string probeExe)
         {
-            if (_probe != null || !File.Exists(voiceExe))
+            if (_probe != null || !File.Exists(probeExe))
             {
                 return;
             }
@@ -284,9 +282,8 @@ namespace MissionGunner
                 {
                     var info = new ProcessStartInfo
                     {
-                        FileName = voiceExe,
-                        Arguments = "--adapters",
-                        WorkingDirectory = Path.GetDirectoryName(voiceExe),
+                        FileName = probeExe,
+                        WorkingDirectory = Path.GetDirectoryName(probeExe),
                         UseShellExecute = false,
                         CreateNoWindow = true,
                         RedirectStandardOutput = true
@@ -305,17 +302,11 @@ namespace MissionGunner
                                 continue;
                             }
 
-                            int index;
-                            if (!int.TryParse(line.Substring(0, colon), NumberStyles.Integer, CultureInfo.InvariantCulture, out index))
-                            {
-                                continue;
-                            }
-
                             long mb;
                             long.TryParse(line.Substring(paren + 2).Split(' ')[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out mb);
                             lock (Gpus)
                             {
-                                Gpus.Add(new Gpu { Index = index, Name = line.Substring(colon + 2, paren - colon - 2), Memory = mb });
+                                Gpus.Add(new Gpu { Name = line.Substring(colon + 2, paren - colon - 2), Memory = mb });
                             }
                         }
 
@@ -518,8 +509,8 @@ namespace MissionGunner
             }
         }
 
-        /// <summary>The voice server's --device argument from the voice device setting: an adapter index or "cpu".</summary>
-        internal static string VoiceDevice(bool pocket = false)
+        /// <summary>The Pocket TTS device selected in the squad voice settings.</summary>
+        internal static string VoiceDevice()
         {
             if (!_registered)
             {
@@ -540,10 +531,9 @@ namespace MissionGunner
             {
                 // The last entry, and anything past the GPUs this machine has now, is the CPU.
                 if (index < 0 || index >= Gpus.Count) { return "cpu"; }
-                if (!pocket) { return Gpus[index].Index.ToString(CultureInfo.InvariantCulture); }
                 if (!Gpus[index].Name.StartsWith("NVIDIA", StringComparison.OrdinalIgnoreCase)) { return "cpu"; }
 
-                // CUDA enumerates NVIDIA devices separately from the DirectML adapter list.
+                // Only NVIDIA adapters contribute to the CUDA device index.
                 int cudaIndex = 0;
                 for (int i = 0; i < index; i++)
                 {
@@ -772,7 +762,7 @@ namespace MissionGunner
             };
         }
 
-        /// <summary>The GPU with the most dedicated memory, as the server's own auto picks; the CPU without one.</summary>
+        /// <summary>The NVIDIA GPU with the most dedicated memory, or the CPU without one.</summary>
         private static int DefaultDevice()
         {
             WaitForProbe();
@@ -781,7 +771,8 @@ namespace MissionGunner
                 int best = Gpus.Count; // the CPU entry
                 for (int i = 0; i < Gpus.Count; i++)
                 {
-                    if (best == Gpus.Count || Gpus[i].Memory > Gpus[best].Memory)
+                    if (Gpus[i].Name.StartsWith("NVIDIA", StringComparison.OrdinalIgnoreCase) &&
+                        (best == Gpus.Count || Gpus[i].Memory > Gpus[best].Memory))
                     {
                         best = i;
                     }
@@ -791,7 +782,7 @@ namespace MissionGunner
             }
         }
 
-        /// <summary>"GPU A: name", "GPU B: name"... for every GPU found, then "CPU (slowest)".</summary>
+        /// <summary>GPU choices in the saved order, followed by the CPU.</summary>
         private static string[] DeviceLabels()
         {
             WaitForProbe();
@@ -800,7 +791,8 @@ namespace MissionGunner
                 var labels = new string[Gpus.Count + 1];
                 for (int i = 0; i < Gpus.Count; i++)
                 {
-                    labels[i] = "GPU " + Letter(i) + ": " + Gpus[i].Name;
+                    labels[i] = "GPU " + Letter(i) + ": " + Gpus[i].Name +
+                        (Gpus[i].Name.StartsWith("NVIDIA", StringComparison.OrdinalIgnoreCase) ? "" : " (uses CPU)");
                 }
 
                 labels[Gpus.Count] = "CPU";

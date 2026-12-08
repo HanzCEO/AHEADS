@@ -10,11 +10,11 @@ using System.Threading;
 namespace MissionGunner
 {
     /// <summary>
-    /// Starts the local voice server in the background. PCM responses wait in
+    /// Starts the local Pocket TTS server in the background. PCM responses wait in
     /// <see cref="TryTake"/> for the main thread.
     ///
     /// The server gets --parent so it shuts down with the game.
-    /// See voice\server\VoiceServer.cs for the protocol.
+    /// See voice\pocket\server.py for the protocol.
     /// </summary>
     internal sealed class VoiceClient
     {
@@ -56,21 +56,21 @@ namespace MissionGunner
 
         internal bool Ended { get { return _ended; } }
 
-        /// <summary>Starts the server at <paramref name="exe"/>; connection happens in the background.</summary>
-        internal static VoiceClient Start(string exe, string script, string device, Action<string> log)
+        /// <summary>Starts Pocket TTS and connects in the background.</summary>
+        internal static VoiceClient Start(string python, string script, string device, Action<string> log)
         {
             var client = new VoiceClient(log);
             var info = new ProcessStartInfo
             {
-                FileName = exe,
-                Arguments = (script == null ? "" : "-u \"" + script + "\" ") +
+                FileName = python,
+                Arguments = "-I -u \"" + script + "\" " +
                             "--device " + device + " --parent " + Process.GetCurrentProcess().Id,
-                WorkingDirectory = Path.GetDirectoryName(exe),
+                WorkingDirectory = Path.GetDirectoryName(script),
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
-                RedirectStandardInput = script != null
+                RedirectStandardInput = true
             };
 
             client.Background("voice connect", () =>
@@ -133,11 +133,7 @@ namespace MissionGunner
 
                     if (_process != null && !_process.HasExited)
                     {
-                        if (_process.StartInfo.RedirectStandardInput)
-                        {
-                            _process.StandardInput.Close();
-                        }
-
+                        _process.StandardInput.Close();
                         _process.Kill();
                     }
                 }

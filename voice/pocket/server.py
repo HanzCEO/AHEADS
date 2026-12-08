@@ -247,23 +247,45 @@ def serve(connection, model, states, genders):
         worker.join()
 
 
-def run(device_name):
-    device = torch.device(device_name)
+def load_and_warm(device, voice_count):
+    model = load_model().to(device).eval()
+    states = [
+        tuple(model.get_state_for_audio_prompt(state_path(voice, stressed)) for stressed in (False, True))
+        for voice in range(voice_count)
+    ]
+    model.generate_audio(states[0][False], "Squad, ready to move. Stay with the team.")
+    model.generate_audio(states[0][True], "Contact, enemy infantry bearing two eight zero, one hundred meters!")
+    return model, states
+
+
+def warm_for_device(device, voice_count):
     if device.type == "cuda":
-        cuda_available = torch.cuda.is_available() and (device.index or 0) < torch.cuda.device_count()
-        if cuda_available:
+        if torch.cuda.is_available() and (device.index or 0) < torch.cuda.device_count():
             torch.set_float32_matmul_precision("high")
         else:
             log(f"CUDA device {device} unavailable; using CPU")
             device = torch.device("cpu")
+    try:
+        model, states = load_and_warm(device, voice_count)
+        return device, model, states
+    except (RuntimeError, OSError) as error:
+        if device.type != "cuda":
+            raise
+        log(f"CUDA startup failed: {error}; retrying Pocket TTS on CPU")
+
+    try:
+        torch.cuda.empty_cache()
+    except RuntimeError as error:
+        log(f"CUDA cache cleanup failed: {error}")
+    torch.set_float32_matmul_precision("highest")
+    device = torch.device("cpu")
+    model, states = load_and_warm(device, voice_count)
+    return device, model, states
+
+
+def run(device_name):
     genders = json.loads((ROOT / "ready").read_text(encoding="utf-8"))
-    model = load_model().to(device).eval()
-    states = [
-        tuple(model.get_state_for_audio_prompt(state_path(voice, stressed)) for stressed in (False, True))
-        for voice in range(len(genders))
-    ]
-    model.generate_audio(states[0][False], "Squad, ready to move. Stay with the team.")
-    model.generate_audio(states[0][True], "Contact, enemy infantry bearing two eight zero, one hundred meters!")
+    device, model, states = warm_for_device(torch.device(device_name), len(genders))
     log(f"Pocket TTS 18.2M ReFL ready on {device}, {len(genders)} voices")
     if device.type == "cuda":
         log(f"CUDA allocator holding {torch.cuda.memory_reserved(device) // (1024 ** 2)} MiB after warm-up")
