@@ -115,27 +115,30 @@ namespace MissionGunner
             }
 
             if (fps.actor.IsSeated() || fps.actor.IsOnLadder() || fps.actor.fallenOver || fps.IsUsingOverrideCamera()) { return; }
-            float fovOffset = camera == fps.fpViewModelCamera && camera != fps.fpCamera
-                ? WeaponHandling.BlindViewModelFovOffset(fps) : 0f;
+            bool worldCamera = camera == fps.fpCamera;
+            float blindBlend = worldCamera ? 0f : WeaponHandling.BlindViewModelBlend(fps);
             float stabilization = !On || fps.actor.IsAiming() ? 0f : Mutators.Range(Feature, HorizonId, 0.65f);
             Vector2 look = On ? _look : Vector2.zero;
-            bool rotate = stabilization > 0f || look.sqrMagnitude >= 0.001f;
-            if (!rotate && fovOffset <= 0f) { return; }
-            SaveCamera(camera);
-            if (fovOffset > 0f)
+            if (blindBlend > 0f || stabilization > 0f || look.sqrMagnitude >= 0.001f)
             {
-                // Extra framing for the hands and weapon only. The world camera keeps its normal field of view.
-                _baseFov = camera.fieldOfView;
-                camera.fieldOfView = Mathf.Min(_baseFov.Value + fovOffset, 179f);
+                SaveCamera(camera);
+                Quaternion view = _baseRotation * Quaternion.Euler(look.y, look.x, 0f);
+                Vector3 forward = view * Vector3.forward;
+                if (stabilization > 0f && Mathf.Abs(forward.y) < 0.997f)
+                {
+                    view = Quaternion.Slerp(view, Quaternion.LookRotation(forward, Vector3.up), stabilization);
+                }
+                if (blindBlend > 0f)
+                {
+                    // Shift the rendered arms to the firing side without moving the shot.
+                    float yaw = Injuries.LeftHanded(fps.actor) ? 17f : -17f;
+                    view *= Quaternion.Euler(0f, yaw * blindBlend, 0f);
+                    _baseFov = camera.fieldOfView;
+                    camera.fieldOfView = Mathf.Min(_baseFov.Value + 8f * blindBlend, 179f);
+                }
+                transform.rotation = view;
             }
-            if (!rotate) { return; }
-            Quaternion view = _baseRotation * Quaternion.Euler(look.y, look.x, 0f);
-            Vector3 forward = view * Vector3.forward;
-            if (stabilization > 0f && Mathf.Abs(forward.y) < 0.997f)
-            {
-                view = Quaternion.Slerp(view, Quaternion.LookRotation(forward, Vector3.up), stabilization);
-            }
-            transform.rotation = view;
+            if (worldCamera) { WeaponHandling.SampleBlindAim(camera, fps); }
         }
 
         private static void SaveCamera(Camera camera)

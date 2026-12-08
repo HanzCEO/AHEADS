@@ -9,6 +9,7 @@ namespace MissionGunner
         internal const string JamId = "weaponJamChance";
         private const Mutators.Feature Feature = Mutators.Feature.WeaponHandling;
         private const int SolidMask = 32769 | (1 << 12);
+        private const float BlindCoverDistance = 0.75f;
 
         private sealed class ActionState
         {
@@ -23,6 +24,9 @@ namespace MissionGunner
         private static Weapon _blindWeapon;
         private static float _blindProgress;
         private static int _blindFrame = -1;
+        private static int _blindAimFrame = -1;
+        private static Vector3 _blindAimScreen;
+        private static bool _blindAimBlocked;
         private static Weapon _posed;
         private static Transform _poseParent;
         private static Vector3 _poseOrigin;
@@ -220,6 +224,7 @@ namespace MissionGunner
             _blindWeapon = null;
             _blindProgress = 0f;
             _blindFrame = -1;
+            _blindAimFrame = -1;
         }
 
         private static float UpdateBlindPose(Weapon weapon, bool raising)
@@ -239,12 +244,41 @@ namespace MissionGunner
             return Mathf.SmoothStep(0f, 1f, _blindProgress);
         }
 
-        internal static float BlindViewModelFovOffset(FpsActorController fps)
+        internal static float BlindViewModelBlend(FpsActorController fps)
         {
             var player = LocalPlayer.actor;
             var active = ActiveSubWeapon(player);
             return _blindProgress > 0f && active != null && _blindWeapon == active && CanPose(player.activeWeapon, active, fps)
-                ? 8f * Mathf.SmoothStep(0f, 1f, _blindProgress) : 0f;
+                ? Mathf.SmoothStep(0f, 1f, _blindProgress) : 0f;
+        }
+
+        internal static void SampleBlindAim(Camera camera, FpsActorController fps)
+        {
+            var weapon = ActiveSubWeapon(fps.actor);
+            if (!Blind(weapon)) { return; }
+            var muzzle = weapon.CurrentMuzzle();
+            if (muzzle == null) { return; }
+
+            Vector3 origin = RaisedMuzzlePosition(weapon, muzzle.position);
+            Vector3 direction = muzzle.forward;
+            var parent = fps.WeaponParent();
+            // Ravenfield traces from behind the muzzle first, so nearby cover can intercept a
+            // shot even when the muzzle itself has reached the far side of a wall.
+            float initialTravel = parent != null ? Mathf.Max(0f, Vector3.Dot(origin - parent.position, direction)) : 0f;
+            Vector3 start = origin - direction * initialTravel;
+            RaycastHit hit;
+            bool hitSurface = Physics.Raycast(start, direction, out hit, initialTravel + 150f, SolidMask,
+                QueryTriggerInteraction.Ignore);
+            _blindAimBlocked = hitSurface && hit.distance <= initialTravel + BlindCoverDistance;
+            _blindAimScreen = camera.WorldToScreenPoint(hitSurface ? hit.point : origin + direction * 150f);
+            _blindAimFrame = Time.frameCount;
+        }
+
+        private static Vector3 RaisedMuzzlePosition(Weapon weapon, Vector3 muzzlePosition)
+        {
+            Vector3 raised = muzzlePosition;
+            raised.y = Mathf.Max(raised.y, weapon.user.CenterPosition().y + 0.55f);
+            return Physics.Linecast(muzzlePosition, raised, SolidMask, QueryTriggerInteraction.Ignore) ? muzzlePosition : raised;
         }
 
         private static Quaternion Sway(Actor player, Weapon weapon, bool aiming, float verticalFov)
@@ -296,17 +330,32 @@ namespace MissionGunner
             var player = LocalPlayer.actor;
             var weapon = ActiveSubWeapon(player);
             if (!PersonalWeapon(weapon)) { return; }
+            bool blind = Blind(weapon);
+            bool showBlindAim = blind && _blindAimFrame == Time.frameCount;
+            if (showBlindAim) { DrawBlindAim(); }
             string status;
             if (HasJam(weapon))
             {
                 status = _actions.GetValue(weapon, NewAction).ClearsAt > 0f ? "CLEARING MALFUNCTION" : "MALFUNCTION  ·  RELOAD TO CLEAR";
             }
-            else if (Blind(weapon)) { status = "BLIND FIRE"; }
+            else if (blind) { status = showBlindAim && _blindAimBlocked ? "MUZZLE BLOCKED" : "BLIND FIRE"; }
             else if (_steadyWeapon == weapon) { status = "STEADY AIM"; }
             else if (Braced(weapon)) { status = "WEAPON BRACED"; }
             else { return; }
             if (_label == null || !HudStyle.IsCurrent(_label)) { _label = HudStyle.Label(14f, TextAnchor.MiddleCenter); }
             GUI.Label(new Rect(Screen.width * 0.5f - 180f, Screen.height * 0.54f, 360f, 28f), status, _label);
+        }
+
+        private static void DrawBlindAim()
+        {
+            var point = _blindAimScreen;
+            if (point.z <= 0f || point.x <= 0f || point.x >= Screen.width ||
+                point.y <= 0f || point.y >= Screen.height) { return; }
+
+            float size = _blindAimBlocked ? 8f : 4f;
+            float y = Screen.height - point.y;
+            var color = _blindAimBlocked ? new Color(1f, 0.65f, 0.2f) : Color.white;
+            HudStyle.Bar(new Rect(point.x - size * 0.5f, y - 2f, size, 4f), color, 1f);
         }
 
         [HarmonyPatch(typeof(Weapon), "Shoot")]
@@ -373,13 +422,7 @@ namespace MissionGunner
         {
             private static void Prefix(Weapon __instance, ref Vector3 muzzlePosition)
             {
-                if (!Blind(__instance)) { return; }
-                Vector3 raised = muzzlePosition;
-                raised.y = Mathf.Max(raised.y, __instance.user.CenterPosition().y + 0.55f);
-                if (!Physics.Linecast(muzzlePosition, raised, SolidMask, QueryTriggerInteraction.Ignore))
-                {
-                    muzzlePosition = raised;
-                }
+                if (Blind(__instance)) { muzzlePosition = RaisedMuzzlePosition(__instance, muzzlePosition); }
             }
         }
 
