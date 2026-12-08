@@ -10,6 +10,8 @@ namespace MissionGunner
     internal static partial class Ammunition
     {
         private const string MagazineAsset = "MissionGunner.MagazineNextgenSilhouette.png";
+        // Magazine Nextgen displays its 128 x 256 texture in a 43 x 51 UI rectangle.
+        private const float NextgenDisplayAspectScale = (43f / 51f) / (128f / 256f);
         private static readonly Color32 SelectedColor = new Color32(62, 146, 255, 255);
         private static readonly Color32 PartialColor = new Color32(255, 219, 54, 255);
         private static readonly Color32 EmptyColor = new Color32(0, 0, 0, 51);
@@ -31,14 +33,14 @@ namespace MissionGunner
             MagazineImages.Clear();
         }
 
-        private static void ShowMagazineHud(MagazinePack pack)
+        private static void ShowMagazineHud(MagazinePack pack, int capacity, int startingReserve, int reserve)
         {
             if (_magazineCanvas == null) { CreateMagazineHud(); }
 
-            int count = pack != null ? pack.Count : 1;
+            int count = pack != null ? pack.Count : MagazinePack.DisplayCount(capacity, startingReserve, reserve);
             float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
             float height = 36f * scale;
-            float width = height * _magazineSilhouette.width / _magazineSilhouette.height;
+            float width = height * _magazineSilhouette.width / _magazineSilhouette.height * NextgenDisplayAspectScale;
             float step = width + 5f * scale;
             Rect safe = Screen.safeArea;
             if (safe.width <= 0f || safe.height <= 0f) { safe = new Rect(0f, 0f, Screen.width, Screen.height); }
@@ -67,9 +69,10 @@ namespace MissionGunner
                 Color color = SelectedColor;
                 if (offset > 0)
                 {
-                    int rounds = pack.RoundsAt((pack.Selected + offset) % count);
+                    int rounds = pack != null ? pack.RoundsAt((pack.Selected + offset) % count) :
+                        MagazinePack.DisplayRounds(capacity, reserve, offset - 1);
                     if (rounds == 0) { color = EmptyColor; }
-                    else if (rounds >= pack.Capacity) { color = Color.white; }
+                    else if (rounds >= capacity) { color = Color.white; }
                     else { color = PartialColor; }
                 }
                 icon.color = color;

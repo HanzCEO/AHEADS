@@ -33,6 +33,22 @@ namespace MissionGunner
         internal MagazinePack Copy() { return new MagazinePack(this); }
         internal int RoundsAt(int index) { return _rounds[index]; }
 
+        internal static long CountForReserve(int capacity, int reserve)
+        {
+            return 1 + ((long)reserve + capacity - 1) / capacity;
+        }
+
+        // Vanilla and scripted reloads expose reserve rounds, so their HUD groups the reserve by capacity.
+        internal static int DisplayCount(int capacity, int startingReserve, int reserve)
+        {
+            return (int)Math.Min(MaxCount, CountForReserve(capacity, Math.Max(startingReserve, reserve)));
+        }
+
+        internal static int DisplayRounds(int capacity, int reserve, int spareIndex)
+        {
+            return (int)Math.Max(0, Math.Min(capacity, reserve - (long)spareIndex * capacity));
+        }
+
         internal int Ready
         {
             get

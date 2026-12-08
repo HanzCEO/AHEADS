@@ -87,7 +87,7 @@ namespace MissionGunner
 
         private static MagazinePack NaturalPack(int capacity, int reserve)
         {
-            long count = 1 + ((long)reserve + capacity - 1) / capacity;
+            long count = MagazinePack.CountForReserve(capacity, reserve);
             return reserve >= 0 && count <= MagazinePack.MaxCount
                 ? new MagazinePack(capacity, (int)count, reserve) : null;
         }
@@ -280,7 +280,8 @@ namespace MissionGunner
                 return;
             }
 
-            ShowMagazineHud(GetPack(weapon, root));
+            var pack = GetPack(weapon, root);
+            ShowMagazineHud(pack, weapon.configuration.ammo, weapon.configuration.spareAmmo, weapon.spareAmmo);
         }
     }
 }

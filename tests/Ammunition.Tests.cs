@@ -46,6 +46,13 @@ internal static class AmmunitionTests
         var empty = new MagazinePack(1, 1, 0);
         Equal(0, empty.Exchange(0, true, false, false), "no spares");
         Equal(0, empty.Supply(10), "no spare magazine capacity");
+
+        Equal(13, MagazinePack.DisplayCount(31, 360, 360), "AK107 displays the selected magazine and twelve spares");
+        Equal(31, MagazinePack.DisplayRounds(31, 360, 10), "AK107's eleventh spare is full");
+        Equal(19, MagazinePack.DisplayRounds(31, 360, 11), "AK107's twelfth spare is partial");
+        Equal(13, MagazinePack.DisplayCount(31, 360, 0), "depleted reserve retains its empty icons");
+        Equal(0, MagazinePack.DisplayRounds(31, 0, 0), "depleted reserve displays an empty spare");
+        Equal(14, MagazinePack.DisplayCount(31, 360, 373), "extra reserve adds an icon");
         Console.WriteLine("Ammunition tests passed.");
     }
 

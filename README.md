@@ -1766,7 +1766,7 @@ Enable **AHEADS: Ammunition** for individual magazines and **AHEADS: Inventory**
 them with their weapons. A reload exchanges the loaded magazine and retains the rounds left in it.
 The HUD draws magazine silhouettes directly over the world. Blue marks the selected magazine, white
 marks full spares, yellow marks partial spares, and black at 20% opacity marks empty spares.
-Weapons with custom reloads can show the selected magazine alone. Inventory shows
+For weapons with custom reloads, the HUD groups reserve rounds by the weapon's magazine capacity. Inventory shows
 loaded rounds, reserve rounds, and spare magazine status on hover. Equipping a ground weapon
 through Inventory transfers its loaded rounds and each spare magazine, including for a matching
 weapon already in your kit. The quick **Take ammo** action on a matching weapon fills your own
