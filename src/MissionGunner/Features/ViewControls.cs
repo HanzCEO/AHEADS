@@ -89,7 +89,7 @@ namespace MissionGunner
             _readingAxis = true;
             try
             {
-                _look.x = Mathf.Clamp(_look.x + SteelInput.GetAxis(SteelInput.KeyBinds.AimX), -110f, 110f);
+                _look.x = Mathf.Clamp(_look.x - SteelInput.GetAxis(SteelInput.KeyBinds.AimX), -110f, 110f);
                 _look.y = Mathf.Clamp(_look.y - SteelInput.GetAxis(SteelInput.KeyBinds.AimY), -55f, 55f);
             }
             finally { _readingAxis = false; }
@@ -104,7 +104,9 @@ namespace MissionGunner
             Transform transform = camera.transform;
             if (CasualtyView && fps.actor.fallenOver && fps.actor.ragdoll != null && fps.actor.ragdoll.IsRagdoll())
             {
-                var head = fps.actor.ragdoll.HumanBoneTransformRagdoll(HumanBodyBones.Head);
+                Transform head = null;
+                try { head = fps.actor.ragdoll.HumanBoneTransformRagdoll(HumanBodyBones.Head); }
+                catch (System.Collections.Generic.KeyNotFoundException) { }
                 if (head != null)
                 {
                     SaveCamera(camera);

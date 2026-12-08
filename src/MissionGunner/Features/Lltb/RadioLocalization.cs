@@ -39,6 +39,7 @@ namespace MissionGunner
         private static readonly Regex Bearing = new Regex(@"\bbearing\s+(\d{1,3})\b", RegexOptions.IgnoreCase);
         private static readonly Regex Distance = new Regex(@"\b(\d+)\s*(?:meters?|metres?)\b", RegexOptions.IgnoreCase);
         private static readonly Regex Count = new Regex(@"\d+");
+        private static readonly Regex Callsign = new Regex(@"\b(?:Alpha|Bravo|Charlie|Delta|Echo|Foxtrot|Golf|Hotel|India|Juliett|Kilo|Lima|Mike|November|Oscar|Papa|Quebec|Romeo|Sierra|Tango|Uniform|Victor|Whiskey|Xray|Yankee|Zulu)[- ]\s*[1-9]\d?\b", RegexOptions.IgnoreCase);
 
         internal sealed class Contact
         {
@@ -145,9 +146,15 @@ namespace MissionGunner
             // Keep the spoken order short while retaining the heading and distance the caller gave.
             string text;
             if (Contains(message, "hold fire")) { text = french ? "Ne tirez pas" : "Feuer halten"; }
+            else if (Contains(message, "contact broken")) { text = french ? "Contact rompu" : "Feindkontakt abgebrochen"; }
             else if (Contains(message, "break contact") || Contains(message, "fall back")) { text = french ? "Rompez le contact" : "Kontakt abbrechen"; }
             else if (Contains(message, "taking fire") || Contains(message, "incoming fire")) { text = french ? "On nous tire dessus" : "Wir stehen unter Beschuss"; }
-            else if (Contains(message, "enemy") || Contains(message, "contact")) { text = french ? "Contact ennemi" : "Feindkontakt"; }
+            else if (Contains(message, "enemy") || Contains(message, "contact"))
+            {
+                var callsign = Callsign.Match(message);
+                text = french ? "Contact ennemi" : "Feindkontakt";
+                if (callsign.Success) { text = Join(text, (french ? "secteur " : "bei ") + callsign.Value); }
+            }
             else if (Contains(message, "regroup") || Contains(message, "consolidate")) { text = french ? "Regroupez-vous sur moi" : "Bei mir sammeln"; }
             else if (Contains(message, "follow") || Contains(message, "on me")) { text = french ? "Suivez-moi" : "Mir folgen"; }
             else if (Contains(message, "cover")) { text = french ? "Couvrez-moi" : "Gebt mir Deckung"; }

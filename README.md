@@ -32,17 +32,21 @@ Related features share a mutator.
 | Mutator | Groups on its settings button |
 | --- | --- |
 | `AHEADS: Full Vegetation Render` | 1 - full vegetation render |
-| `AHEADS: Vision Pro` | 6 - compass, 12 - Harp Visor |
+| `AHEADS: Vision Pro` | compass, Harp Visor, and optional View Controls |
 | `AHEADS: Bot Mechanics` | 2 - concealment, 3 - bot navigation and milsim movement, 4 - bot route variety, 5 - ragdoll stance |
 | `AHEADS: Ear Pro` | 9 - electronic hearing protection |
 | `AHEADS: Suppression` | 11 - near misses, concussion, bots that will not walk into fire |
-| `AHEADS: The Brotherhood` | 7 - fire team, fire team orders, squad radio and squad voices, 8 - squad and team tactics, 10 - the platoon net |
+| `AHEADS: The Brotherhood` | fire team, command wheel, squad and platoon radio, squad tactics, and optional Field Map |
 | `AHEADS: Nerve System` | 14 - what the player feels; it starts with dying |
 | `AHEADS: FX` | 15 - explosions |
 | `AHEADS: Inventory` | 16 - backpack, equipped gear, nearby loot, and custom items |
 | `AHEADS: Shoot Through Walls` | 17 - what a round does to the cover it hits |
 | `AHEADS: Ammunition` | 18 - individual magazines, inventory transfers, and ammo supply API |
 | `AHEADS: VehicleSense` | 19 - friendly vehicle avoidance, ground navigation, and mounted gunnery |
+| `AHEADS: Injuries & Medical` | localized injuries, bleeding, downed actors, and casualty rescue |
+| `AHEADS: Stamina` | exertion, rest, and jumping |
+| `AHEADS: Weapon Handling` | resting weapons, steady aim, blind fire, and malfunctions |
+| `AHEADS: Explosives` | damaging fragments from explosive grenades |
 
 Ticking a mutator does not switch its features on by itself. Each feature has its own tick box on
 the mutator's settings button, under a header naming it, and every box starts on: tick `AHEADS: Bot
@@ -788,10 +792,16 @@ It begins falling off after 3 m and fades by 5 dB at the distance set in `Voice 
 `Squad radio in the ear` setting routes the transmission past the hear-through filter.
 Squadmates can talk over each other, up to the limit set in `Overlapping voices` (3 by default).
 
-When you lead, squad radio plays in the left ear and platoon radio plays in the right.
-Squad members hear only their squad's positional radio. Nobody talks over
+When you lead, squad radio defaults to the left ear and platoon radio to the right.
+Choose Left, Center, or Right for each channel in **Squad Voices**. Squad members hear only their
+own squad and use positional radio unless you turn off that setting. Nobody talks over
 themselves; a squadmate's next line waits until their last one ends. A line that has waited more
 than 8 seconds is dropped. A new deployment clears the previous life's voice queue.
+
+Team 1 and Team 2 can select English, French, or German independently. With the optional
+language packs installed, spoken contacts, bearings, and common orders use the speaker's team
+language. Chat text and calls without a localized phrase use English. Missing packs fall back
+to the installed English model.
 
 ### What it says
 
@@ -1666,6 +1676,11 @@ Under `[Inventory system]` in the config:
 
 ### Custom items for C# add-ons
 
+`InventoryApi.DescribeWeapon(entry)` and `DescribeEquipped(slot)` expose the same item metadata
+for native gear. Native weapon definitions are read-only and their IDs last for the game session.
+`Use item dimensions in the backpack` controls whether each stack occupies its full footprint or
+one cell. Change it before starting the match.
+
 Reference `MissionGunner.dll` and declare `[BepInDependency("local.missiongunner")]` on your BepInEx
 plugin. Register each definition once in `Awake` using a namespaced ID. An optional `Sprite` supplies
 the inventory icon. Item footprints range from 1 × 1 to 6 × 6 cells, and `maxStack` caps each stack.
@@ -1818,6 +1833,56 @@ Ground vehicles use ground controls. A driver that stops making progress can try
 turn, then request a new path to the same destination. Mounted gunners can pick up visible enemies
 in front of them and fire when the gun is ready, aligned, and clear of friendly units and cover.
 
+## Additional combat and field systems
+
+| Workshop module | Current location |
+| --- | --- |
+| Body and Medic | **Injuries & Medical** |
+| Hectic and view controls from Mechanism | **Vision Pro → View Controls** |
+| Knock Out | **Injuries & Medical** for gameplay and **Nerve System** for the downed view and death blackout |
+| Inventory | **Inventory** |
+| Weapon controls from Mechanism and malfunctions from Uncertainty | **Weapon Handling** |
+| Regiment | **The Brotherhood** for Field Map, command wheel, and voice settings |
+| Stamina | **Stamina** |
+| Suppression | **Suppression** |
+| Damage variation and grenade fragmentation from Uncertainty | **Injuries & Medical** and **Explosives** |
+
+**Injuries and medical.** Projectile hits can graze or disable limbs. Direct limb hits leave a
+casualty alive and can lead to bleed-out. A serious injury can put a player or bot down until
+treated or until they bleed out. Set the player's dominant hand to right, left, or random.
+Losing the supporting arm increases recoil, and leg loss slows movement. Bullet damage variation
+is configurable on the same mutator.
+
+Tap `N` while aiming at a nearby injured teammate to treat them. Treatment spends a carried
+field dressing or a medkit charge if medical supplies are required. When that requirement is off,
+bleeding also stops above 70% health. Hold `N` while aiming at a fallen actor to drag them.
+Eligible nearby bots can drag downed allies away from incoming fire and treat them. Deployed
+vanilla medkits have a 15-second lifetime cap, and equipped medkits start with four charges.
+
+**Stamina.** Walking, sprinting, crouching, crawling, and jumping spend stamina. Standing still
+recovers at four times the baseline rate. Sitting or resting prone recovers at eight times the
+baseline rate. Sprinting becomes available again after recovering from exhaustion.
+
+**Weapon handling and view controls.** Aim over a nearby surface to brace your weapon and
+tighten its spread. View Controls also reduces sway while braced. Hold Mouse 3 while aiming to
+steady the weapon, which spends stamina when the Stamina mutator is active. Hold `X` while
+crouched or prone to blind-fire with the weapon raised. Press Reload to clear a malfunction.
+Hold Mouse 4 while on foot to freelook without turning your weapon. View Controls also offers
+horizon stabilization and an option to hide damage direction and the kill feed. Rebind the held
+controls on their mutator settings panels.
+
+**Casualty view and suppression.** Nerve System offers a first-person downed view and vignette
+before its existing death effect. Suppression can apply temporary blast knockdowns and can
+reassign heavily suppressed AI squads to defend the nearest reachable friendly capture point.
+Both settings are opt-in. **Explosives** adds damaging grenade fragments that are blocked by
+solid cover.
+
+**Field map.** Enable Field Map under The Brotherhood. By default, the vanilla map key opens
+the field map and hides the stock map during play. Turn that replacement off to retain the stock
+map and open the field map with `P`. A squad leader can left-click reachable ground to place a
+hold order or right-click to post the support rifleman. The command settings can also open the
+custom wheel with the vanilla squad-order binding.
+
 ## Layout
 
 `
@@ -1948,6 +2013,11 @@ matching `voice\pocket\voices.json`.
 The build installs a Python 3.12 environment in `BepInEx\plugins\MissionGunner\voice\pocket`,
 copies the weights and tokenizer, and prepares the actor voice states. Subsequent builds refresh
 the server script. Pass `-PocketModelRepo` again after changing the recordings or model checkout.
+
+For French and German radio, fetch the `languages/french` and `languages/german` weights and
+tokenizers in the same model checkout, then pass `-PocketRadioLanguages French,German` with
+`-PocketModelRepo`. You can install either pack individually. The build prepares the language
+packs from the same voice manifest, and the game loads them locally. [Pocket TTS model files](https://huggingface.co/kyutai/pocket-tts/tree/main/languages)
 
 ## Investigating the game code
 

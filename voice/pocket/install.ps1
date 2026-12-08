@@ -72,12 +72,13 @@ Copy-Item -LiteralPath $tokenizer -Destination (Join-Path $Destination 'tokenize
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $ready)) { throw 'Pocket TTS voice preparation failed.' }
 
 foreach ($id in $packs.Keys) {
+    $pack = $packs[$id]
     $packDir = Join-Path $Destination "languages\$id"
     New-Item -ItemType Directory -Force -Path $packDir | Out-Null
     $packReady = Join-Path $packDir 'ready'
     if (Test-Path -LiteralPath $packReady) { Remove-Item -LiteralPath $packReady }
-    Copy-Item -LiteralPath $packs[$id].Weights -Destination (Join-Path $packDir 'model.safetensors') -Force
-    Copy-Item -LiteralPath $packs[$id].Tokenizer -Destination (Join-Path $packDir 'tokenizer.model') -Force
+    Copy-Item -LiteralPath $pack.Weights -Destination (Join-Path $packDir 'model.safetensors') -Force
+    Copy-Item -LiteralPath $pack.Tokenizer -Destination (Join-Path $packDir 'tokenizer.model') -Force
     & $python $server --prepare $References $Manifest --language $id
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $packReady)) { throw "Pocket TTS $id radio preparation failed." }
 }

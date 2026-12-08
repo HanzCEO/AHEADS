@@ -133,7 +133,7 @@ namespace MissionGunner
 
         private static InventoryItemDefinition CreateWeaponDefinition(WeaponManager.WeaponEntry weapon)
         {
-            return new InventoryItemDefinition("ravenfield.weapon." + ++_nextWeapon, weapon);
+            return new InventoryItemDefinition("ravenfield.weapon." + System.Threading.Interlocked.Increment(ref _nextWeapon), weapon);
         }
 
         /// <summary>Adds the full quantity to the living local player's backpack if it fits.</summary>

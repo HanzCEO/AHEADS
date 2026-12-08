@@ -183,8 +183,9 @@ namespace MissionGunner
             return offset.sqrMagnitude;
         }
 
-        private static Region HitRegion(Actor actor, Vector3 point)
+        private static Region HitRegion(Actor actor, Vector3 point, out bool edge)
         {
+            edge = false;
             if (actor.ragdoll == null) { return Region.Core; }
             bool ragdoll = actor.ragdoll.IsRagdoll();
             var head = Bone(actor, HumanBodyBones.Head, ragdoll);
@@ -194,7 +195,7 @@ namespace MissionGunner
             float nearest = Mathf.Min(DistanceTo(point, hips, chest), DistanceTo(point, chest, head)) * 0.75f;
             Region region = Region.Core;
             float headDistance = DistanceTo(point, head, null);
-            if (headDistance < 0.035f && headDistance < nearest) { return Region.Head; }
+            if (headDistance < 0.035f && headDistance < DistanceTo(point, chest, null)) { return Region.Head; }
 
             for (int i = 0; i < Limbs.GetLength(0); i++)
             {
@@ -205,6 +206,7 @@ namespace MissionGunner
                 nearest = distance;
                 region = Region.LeftArm + i;
             }
+            edge = region >= Region.LeftArm && nearest > 0.0196f;
             return region;
         }
 
@@ -296,7 +298,8 @@ namespace MissionGunner
                 return;
             }
             if (Input.GetKeyDown(AidKey)) { _held = AimedCasualty(player); _holdStarted = Time.time; }
-            if (_held == null || !CanDrag(_held) || Vector3.Distance(player.Position(), _held.Position()) > AidReach + 0.7f)
+            if (_held == null || (!CanDrag(_held) && !HasWound(_held)) ||
+                Vector3.Distance(player.Position(), _held.Position()) > AidReach + 0.7f)
             {
                 _held = null;
                 return;
@@ -327,7 +330,7 @@ namespace MissionGunner
             float best = 0.78f;
             foreach (var actor in ActorManager.instance.actors)
             {
-                if (actor == player || !CanDrag(actor) ||
+                if (actor == player || (!CanDrag(actor) && (actor == null || actor.team != player.team || !HasWound(actor))) ||
                     (actor.Position() - player.Position()).sqrMagnitude > AidReach * AidReach) { continue; }
                 Vector3 point = actor.CenterPosition();
                 float aim = Vector3.Dot((point - origin).normalized, forward);
@@ -409,6 +412,7 @@ namespace MissionGunner
                 (at - wounds.Attacker.Position()).ToGround().normalized : -patient.transform.forward.ToGround().normalized;
             if (away.sqrMagnitude < 0.1f) { away = -best.actor.transform.forward.ToGround().normalized; }
             wounds.Refuge = at;
+            bool route = false;
             for (int i = 0; i < 3; i++)
             {
                 Vector3 direction = Quaternion.Euler(0f, i == 1 ? -55f : i == 2 ? 55f : 0f, 0f) * away;
@@ -417,8 +421,14 @@ namespace MissionGunner
                 if (!Physics.Raycast(point + Vector3.up * 1.2f, Vector3.down, out ground, 2.8f, Cover) ||
                     Physics.Linecast(at + Vector3.up * 0.5f, ground.point + Vector3.up * 0.5f,
                         Cover, QueryTriggerInteraction.Ignore)) { continue; }
-                wounds.Refuge = ground.point;
-                break;
+                if (!route) { wounds.Refuge = ground.point; route = true; }
+                if (wounds.Attacker == null ||
+                    Physics.Linecast(wounds.Attacker.CenterPosition(), ground.point + Vector3.up * 0.45f,
+                        Cover, QueryTriggerInteraction.Ignore))
+                {
+                    wounds.Refuge = ground.point;
+                    break;
+                }
             }
             wounds.Rescuer = best;
             wounds.RescueEnds = now + 9f;
@@ -499,12 +509,13 @@ namespace MissionGunner
                 if (!On || !Projectile(info) || info.healthDamage <= 0f) { return; }
 
                 __state.Valid = true;
-                __state.Region = HitRegion(__instance, info.point);
+                bool edge;
+                __state.Region = HitRegion(__instance, info.point, out edge);
                 __state.Limb = __state.Region >= Region.LeftArm;
                 float spread = Mutators.Range(Feature, VarietyId, 0.12f);
                 float damage = info.healthDamage * (spread > 0f ? Random.Range(1f - spread, 1f + spread) : 1f);
                 __state.InjuryDamage = damage;
-                __state.Grazed = __state.Limb && damage < 24f && !info.isCriticalHit;
+                __state.Grazed = __state.Limb && (edge || damage < 24f) && !info.isCriticalHit;
                 if (__state.Limb)
                 {
                     damage *= __state.Grazed ? 0.32f : 0.75f;
@@ -531,7 +542,7 @@ namespace MissionGunner
                 }
                 wounds.Attacker = info.sourceActor;
                 wounds.Source = info.sourceWeapon;
-                if (__state.Limb && __state.InjuryDamage >= 58f)
+                if (__state.Limb && !__state.Grazed && __state.InjuryDamage >= 58f)
                 {
                     LoseLimb(__instance, wounds, __state.Region);
                 }
@@ -586,12 +597,12 @@ namespace MissionGunner
                 if (!On || __result == null || __result.weaponEntry == null || __result.configuration == null ||
                     __result.weaponEntry.type != WeaponManager.WeaponEntry.LoadoutType.ResupplyHealth ||
                     __result.configuration.ammo <= 0 || __result.HasInfiniteSpareAmmo()) { return; }
-                __result.ammo = Mathf.Min(4, __result.configuration.ammo);
-                __result.spareAmmo = 4 - __result.ammo;
+                int loaded = Mathf.Min(4, __result.configuration.ammo);
+                Ammunition.Restore(__result, new Ammunition.Snapshot { Loaded = loaded, Spare = 4 - loaded });
             }
         }
 
-        [HarmonyPatch(typeof(Projectile), "Start")]
+        [HarmonyPatch(typeof(Projectile), "StartTravelling")]
         private static class MedicalLifetimePatch
         {
             private static void Postfix(Projectile __instance, ref float ___expireTime)

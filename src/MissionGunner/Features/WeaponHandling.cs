@@ -219,6 +219,15 @@ namespace MissionGunner
             }
         }
 
+        [HarmonyPatch(typeof(Weapon), "CanFire")]
+        private static class JamEligibilityPatch
+        {
+            private static void Postfix(Weapon __instance, ref bool __result)
+            {
+                if (__result && HasJam(__instance)) { __result = false; }
+            }
+        }
+
         [HarmonyPatch(typeof(Weapon), "GetCurrentSpreadMagnitude")]
         private static class SupportedSpreadPatch
         {

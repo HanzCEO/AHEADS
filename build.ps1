@@ -24,6 +24,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if ($BuildOnly -and $Package) { throw '-Package includes deployment.' }
+if ($PocketRadioLanguages -and -not $PocketModelRepo) { throw '-PocketRadioLanguages requires -PocketModelRepo.' }
 
 $ProjectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SourceDir   = Join-Path $ProjectRoot 'src\MissionGunner'
@@ -135,9 +136,14 @@ New-Item -ItemType Directory -Force -Path $PocketDir | Out-Null
 Copy-Item -LiteralPath $Devices -Destination $PocketDir -Force
 Copy-Item -LiteralPath (Join-Path $PocketSource 'server.py') -Destination $PocketDir -Force
 if ($PocketModelRepo) {
-    & (Join-Path $PocketSource 'install.ps1') -ModelRepo $PocketModelRepo -Destination $PocketDir `
-        -References (Join-Path $ProjectRoot 'voice\build\references') -Manifest (Join-Path $PocketSource 'voices.json') `
-        -RadioLanguages $PocketRadioLanguages
+    $PocketInstallArgs = @{
+        ModelRepo = $PocketModelRepo
+        Destination = $PocketDir
+        References = Join-Path $ProjectRoot 'voice\build\references'
+        Manifest = Join-Path $PocketSource 'voices.json'
+    }
+    if ($PocketRadioLanguages) { $PocketInstallArgs.RadioLanguages = $PocketRadioLanguages }
+    & (Join-Path $PocketSource 'install.ps1') @PocketInstallArgs
 }
 
 if ($Package) {
