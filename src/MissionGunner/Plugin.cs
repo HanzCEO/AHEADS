@@ -44,6 +44,10 @@ namespace MissionGunner
         }
 
         private readonly Harmony _harmony = new Harmony(Guid);
+        private readonly Harmony _workshopBootstrap = new Harmony(Guid + ".workshop");
+        private bool _workshopChecked;
+        private ulong _workshopAccount;
+        private float _nextWorkshopCheck;
 
         private void Awake()
         {
@@ -599,7 +603,39 @@ namespace MissionGunner
                 "on the wall behind. How hard rounds hit the world is on the AHEADS: Shoot Through " +
                 "Walls mutator.");
 
-            Logger.LogInfo("Mission Gunner loaded.");
+            var awake = AccessTools.Method(typeof(GameManager), "Awake");
+            var afterAwake = AccessTools.Method(typeof(MissionGunnerPlugin), "AfterGameManagerAwake");
+            _workshopBootstrap.Patch(awake, postfix: new HarmonyMethod(afterAwake));
+            if (GameManager.instance != null) { CheckWorkshopAtStartup(); }
+        }
+
+        private static void AfterGameManagerAwake()
+        {
+            if (Instance != null) { Instance.CheckWorkshopAtStartup(); }
+        }
+
+        private void CheckWorkshopAtStartup()
+        {
+            if (_workshopChecked) { return; }
+            _workshopChecked = true;
+            _workshopAccount = WorkshopAccess.SubscribedAccount();
+            if (_workshopAccount == 0)
+            {
+                Logger.LogWarning("AHEADS is inactive. Subscribe to AHEADS DE on Steam Workshop and restart Ravenfield.");
+                return;
+            }
+
+            try { StartRuntime(); }
+            catch (Exception e)
+            {
+                Logger.LogError("AHEADS could not start: " + e);
+                DisableRuntime();
+            }
+        }
+
+        private void StartRuntime()
+        {
+            Logger.LogInfo("Mission Gunner loaded. AHEADS DE Workshop subscription verified.");
 
             // PatchAll(Type) only scans that type's nested types, and it silently found none of this
             // assembly's patch classes. The assembly-wide overload locates them by their
@@ -629,8 +665,32 @@ namespace MissionGunner
 
         private void OnDestroy()
         {
+            _workshopBootstrap.UnpatchSelf();
+            if (_workshopAccount != 0) { DisableRuntime(); }
+            if (Instance == this) { Instance = null; }
+        }
+
+        private void Update()
+        {
+            if (_workshopAccount == 0 || Time.realtimeSinceStartup < _nextWorkshopCheck) { return; }
+            _nextWorkshopCheck = Time.realtimeSinceStartup + 2f;
+            if (_workshopAccount == WorkshopAccess.SubscribedAccount()) { return; }
+            Logger.LogWarning("AHEADS stopped because the active Steam account no longer has the required subscription. Restart Ravenfield after subscribing.");
+            DisableRuntime();
+        }
+
+        private void DisableRuntime()
+        {
+            _workshopAccount = 0;
+            _harmony.UnpatchSelf();
             SceneManager.sceneLoaded -= OnSceneLoaded;
+            Application.quitting -= Lltb.StopVoice;
+            Lltb.StopVoice();
+            Mutators.RemoveFromPicker();
             ViewControls.Detach();
+            EarPro.Reset();
+            Suppression.Reset();
+            NerveSystem.Reset();
             WeaponHandling.Reset();
             Injuries.Reset();
             Stamina.Reset();
@@ -638,14 +698,6 @@ namespace MissionGunner
             FieldMap.Close();
             HudRunner.Destroy();
             VegetationRunner.Destroy();
-            Application.quitting -= Lltb.StopVoice;
-            Lltb.StopVoice();
-            _harmony.UnpatchSelf();
-
-            if (Instance == this)
-            {
-                Instance = null;
-            }
         }
 
         private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)

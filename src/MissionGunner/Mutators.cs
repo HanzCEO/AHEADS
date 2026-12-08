@@ -416,6 +416,17 @@ namespace MissionGunner
             _frame = -1;
         }
 
+        internal static void RemoveFromPicker()
+        {
+            var manager = ModManager.instance;
+            if (_entries != null && manager != null && manager.loadedMutators != null)
+            {
+                foreach (var entry in _entries) { manager.loadedMutators.Remove(entry); }
+            }
+            _registered = false;
+            InvalidateActiveState();
+        }
+
         /// <summary>
         /// Reads the ticked mutators and the boxes once a frame, which is all a match needs: both are
         /// only changed between matches.

@@ -2,6 +2,16 @@
 
 A BepInEx mod for Ravenfield.
 
+## Install and activate AHEADS
+
+Subscribe to [AHEADS DE on the Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3710594867)
+with the Steam account you use to play Ravenfield. The Workshop item serves as the install page.
+Install BepInEx 5 for Windows x64 and follow the [GitHub installation guide](https://github.com/HanzCEO/AHEADS#install-from-github).
+
+Start or restart Ravenfield after subscribing. AHEADS verifies the current Steam account before
+loading its mutators. If that account unsubscribes or changes while Ravenfield is running, AHEADS
+stops and requires a restart after the subscription is restored.
+
 ## Refreshing the game decompilation
 
 Run `powershell -NoProfile -ExecutionPolicy Bypass -File .\refresh-decompilation.ps1` after a game
