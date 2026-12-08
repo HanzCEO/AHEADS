@@ -269,7 +269,7 @@ namespace MissionGunner
             var muzzle = weapon.CurrentMuzzle();
             if (muzzle == null) { return false; }
 
-            Vector3 origin = RaisedMuzzlePosition(weapon, muzzle.position);
+            Vector3 origin = PlayerMuzzlePosition(fps, muzzle.position);
             Vector3 direction = muzzle.forward;
             var parent = fps.WeaponParent();
             // Ravenfield traces from behind the muzzle first, so nearby cover can intercept a
@@ -280,7 +280,16 @@ namespace MissionGunner
                 QueryTriggerInteraction.Ignore);
         }
 
-        private static Vector3 RaisedMuzzlePosition(Weapon weapon, Vector3 muzzlePosition)
+        private static Vector3 PlayerMuzzlePosition(FpsActorController fps, Vector3 muzzlePosition)
+        {
+            if (fps == null) { return muzzlePosition; }
+            Vector3 aligned = ViewControls.BlindMuzzleWorldPosition(fps, muzzlePosition);
+            // Keep the correction on the same side of any intervening cover.
+            return aligned == muzzlePosition || Physics.Linecast(muzzlePosition, aligned, SolidMask, QueryTriggerInteraction.Ignore)
+                ? muzzlePosition : aligned;
+        }
+
+        private static Vector3 RaisedAiMuzzlePosition(Weapon weapon, Vector3 muzzlePosition)
         {
             Vector3 raised = muzzlePosition;
             raised.y = Mathf.Max(raised.y, weapon.user.CenterPosition().y + 0.55f);
@@ -409,11 +418,18 @@ namespace MissionGunner
         }
 
         [HarmonyPatch(typeof(Weapon), "SpawnProjectile")]
-        private static class RaisedMuzzlePatch
+        private static class BlindMuzzlePatch
         {
             private static void Prefix(Weapon __instance, ref Vector3 muzzlePosition)
             {
-                if (Blind(__instance)) { muzzlePosition = RaisedMuzzlePosition(__instance, muzzlePosition); }
+                if (__instance == _blindWeapon && _blindProgress > 0f && __instance.user == LocalPlayer.actor)
+                {
+                    muzzlePosition = PlayerMuzzlePosition(LocalPlayer.controller, muzzlePosition);
+                }
+                else if (__instance.user != null && __instance.user.aiControlled && Blind(__instance))
+                {
+                    muzzlePosition = RaisedAiMuzzlePosition(__instance, muzzlePosition);
+                }
             }
         }
 

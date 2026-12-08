@@ -114,23 +114,55 @@ namespace MissionGunner
             }
 
             if (fps.actor.IsSeated() || fps.actor.IsOnLadder() || fps.actor.fallenOver || fps.IsUsingOverrideCamera()) { return; }
-            float stabilization = !On || fps.actor.IsAiming() ? 0f : Mutators.Range(Feature, HorizonId, 0.65f);
-            Vector2 look = On ? _look : Vector2.zero;
-            bool rotate = stabilization > 0f || look.sqrMagnitude >= 0.001f;
-            Quaternion view = transform.rotation;
-            if (rotate)
-            {
-                view *= Quaternion.Euler(look.y, look.x, 0f);
-                Vector3 forward = view * Vector3.forward;
-                if (stabilization > 0f && Mathf.Abs(forward.y) < 0.997f)
-                {
-                    view = Quaternion.Slerp(view, Quaternion.LookRotation(forward, Vector3.up), stabilization);
-                }
-            }
+            Quaternion view = ViewRotation(fps, transform.rotation);
             Vector3 offset = camera != fps.fpCamera ? WeaponHandling.BlindViewModelOffset(fps, camera, view) : Vector3.zero;
-            if (!rotate && offset == Vector3.zero) { return; }
+            if (view.Equals(transform.rotation) && offset == Vector3.zero) { return; }
             SaveCamera(camera);
             transform.SetPositionAndRotation(_basePosition + offset, view);
+        }
+
+        private static Quaternion ViewRotation(FpsActorController fps, Quaternion view)
+        {
+            float stabilization = !On || fps.actor.IsAiming() ? 0f : Mutators.Range(Feature, HorizonId, 0.65f);
+            Vector2 look = On ? _look : Vector2.zero;
+            if (stabilization <= 0f && look.sqrMagnitude < 0.001f) { return view; }
+
+            view *= Quaternion.Euler(look.y, look.x, 0f);
+            Vector3 forward = view * Vector3.forward;
+            if (stabilization > 0f && Mathf.Abs(forward.y) < 0.997f)
+            {
+                view = Quaternion.Slerp(view, Quaternion.LookRotation(forward, Vector3.up), stabilization);
+            }
+            return view;
+        }
+
+        internal static Vector3 BlindMuzzleWorldPosition(FpsActorController fps, Vector3 muzzlePosition)
+        {
+            var modelCamera = fps.fpViewModelCamera;
+            var worldCamera = fps.fpCamera;
+            if (modelCamera == null || !modelCamera.enabled || modelCamera == worldCamera || worldCamera == null)
+            {
+                return muzzlePosition;
+            }
+
+            Transform model = modelCamera.transform;
+            Quaternion modelView = ViewRotation(fps, model.rotation);
+            Vector3 offset = WeaponHandling.BlindViewModelOffset(fps, modelCamera, modelView);
+            if (offset == Vector3.zero) { return muzzlePosition; }
+
+            // Project as if the model camera were in its render pose without moving either camera.
+            Vector3 modelPoint = Quaternion.Inverse(modelView) * (muzzlePosition - model.position - offset);
+            Vector3 screenPoint = modelCamera.WorldToScreenPoint(model.position + model.rotation * modelPoint);
+            if (screenPoint.z <= modelCamera.nearClipPlane) { return muzzlePosition; }
+
+            Transform world = worldCamera.transform;
+            Quaternion worldView = ViewRotation(fps, world.rotation);
+            // Match the barrel tip on screen at the original world muzzle depth.
+            screenPoint.z = Vector3.Dot(muzzlePosition - world.position, worldView * Vector3.forward);
+            if (screenPoint.z <= worldCamera.nearClipPlane) { return muzzlePosition; }
+
+            Vector3 worldPoint = worldCamera.ScreenToWorldPoint(screenPoint);
+            return world.position + worldView * (Quaternion.Inverse(world.rotation) * (worldPoint - world.position));
         }
 
         private static void SaveCamera(Camera camera)
