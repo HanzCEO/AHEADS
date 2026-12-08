@@ -19,15 +19,26 @@ namespace MissionGunner
         }
 
         private static ConditionalWeakTable<Weapon, ActionState> _actions = new ConditionalWeakTable<Weapon, ActionState>();
-        private static Actor _steadyActor;
+        private static Weapon _steadyWeapon;
         private static Weapon _posed;
         private static Transform _poseParent;
         private static Vector3 _poseOrigin;
+        private static Quaternion _poseRotation;
         private static Vector3 _poseScale;
+        private static Vector3 _appliedPosition;
+        private static Quaternion _appliedRotation;
+        private static Vector3 _appliedScale;
+        private static float _swayScale = 1f;
+        private static int _swayFrame = -1;
         private static GUIStyle _label;
 
         private static bool On { get { return Mutators.Active(Feature); } }
         private static ActionState NewAction(Weapon weapon) { return new ActionState(); }
+
+        private static Weapon ActiveSubWeapon(Actor actor)
+        {
+            return actor != null && actor.activeWeapon != null ? actor.activeWeapon.GetActiveSubWeapon() : null;
+        }
 
         private static bool PersonalWeapon(Weapon weapon)
         {
@@ -40,19 +51,22 @@ namespace MissionGunner
         internal static void Reset()
         {
             RestorePose();
-            _steadyActor = null;
+            _steadyWeapon = null;
+            _swayScale = 1f;
+            _swayFrame = -1;
             _actions = new ConditionalWeakTable<Weapon, ActionState>();
         }
 
         internal static void Tick()
         {
-            _steadyActor = null;
+            _steadyWeapon = null;
             var player = LocalPlayer.actor;
-            if (!On || player == null || !CanUse(player) || !player.IsAiming() ||
-                !AheadsInput.Held(AheadsInput.Action.SteadyAim) || !PersonalWeapon(player.activeWeapon)) { return; }
+            var weapon = ActiveSubWeapon(player);
+            if (!On || !PersonalWeapon(weapon) || !weapon.unholstered || !CanUse(player) || !player.IsAiming() ||
+                !AheadsInput.Held(AheadsInput.Action.SteadyAim) || Blind(weapon)) { return; }
             if (!Mutators.Active(Mutators.Feature.Stamina) || Stamina.Spend(player, Time.deltaTime * 0.085f))
             {
-                _steadyActor = player;
+                _steadyWeapon = weapon;
             }
         }
 
@@ -69,7 +83,8 @@ namespace MissionGunner
             if (actor.fallenOver || actor.IsOnLadder() || actor.immersedInWater) { return false; }
             if (!actor.aiControlled)
             {
-                return CanUse(actor) && actor.stance != Actor.Stance.Stand && AheadsInput.Held(AheadsInput.Action.BlindFire);
+                return weapon.unholstered && actor == LocalPlayer.actor && weapon == ActiveSubWeapon(actor) &&
+                    CanUse(actor) && AheadsInput.Held(AheadsInput.Action.BlindFire);
             }
             if (actor.stance == Actor.Stance.Stand) { return false; }
             Vector3 forward = actor.controller.FacingDirection().ToGround().normalized;
@@ -117,34 +132,78 @@ namespace MissionGunner
 
         internal static void UpdatePose()
         {
+            RestorePose();
             var player = LocalPlayer.actor;
             var weapon = player != null && !player.dead && !player.fallenOver && !player.IsSeated() ?
                 player.activeWeapon : null;
-            bool mirror = weapon != null && Injuries.LeftHanded(player);
-            bool raised = Blind(weapon);
-            if ((!mirror && !raised) || weapon != _posed || (_posed != null && _poseParent != _posed.transform.parent))
-            {
-                RestorePose();
-            }
-            if (!mirror && !raised) { return; }
+            if (weapon == null) { return; }
+
+            var active = ActiveSubWeapon(player);
+            var fps = LocalPlayer.controller;
+            bool mirror = Injuries.LeftHanded(player);
+            bool handling = On && !weapon.isHidden && PersonalWeapon(active) && active.unholstered && CanUse(player) &&
+                fps != null && fps.fpCamera != null && fps.fpCamera.enabled && !fps.IsUsingOverrideCamera();
+            if (!mirror && !handling) { return; }
+
             var transform = weapon.transform;
-            if (_posed == null)
+            _posed = weapon;
+            _poseParent = transform.parent;
+            _poseOrigin = transform.localPosition;
+            _poseRotation = transform.localRotation;
+            _poseScale = transform.localScale;
+
+            Vector3 position = _poseOrigin;
+            Quaternion rotation = _poseRotation;
+            if (handling)
             {
-                _posed = weapon;
-                _poseParent = transform.parent;
-                _poseOrigin = transform.localPosition;
-                _poseScale = transform.localScale;
+                var view = fps.fpCamera.transform;
+                bool raised = Blind(active);
+                if (raised)
+                {
+                    // Lift toward the middle of the view so the raised model stays in frame.
+                    Vector3 lift = view.up * 0.18f + view.right * (mirror ? 0.06f : -0.06f);
+                    position += _poseParent != null ? _poseParent.InverseTransformVector(lift) : lift;
+                }
+                rotation *= Sway(player, active, raised);
             }
-            transform.localScale = new Vector3(mirror ? -_poseScale.x : _poseScale.x, _poseScale.y, _poseScale.z);
-            transform.localPosition = _poseOrigin + (raised ? Vector3.up * 0.52f : Vector3.zero);
+            transform.localPosition = _appliedPosition = position;
+            transform.localRotation = rotation;
+            _appliedRotation = transform.localRotation;
+            transform.localScale = _appliedScale = new Vector3(mirror ? -_poseScale.x : _poseScale.x, _poseScale.y, _poseScale.z);
+        }
+
+        private static Quaternion Sway(Actor player, Weapon weapon, bool raised)
+        {
+            bool aiming = !raised && player.IsAiming();
+            if (_swayFrame != Time.frameCount)
+            {
+                float target = aiming && _steadyWeapon == weapon ? 0.16f :
+                    aiming && ViewControls.On && Braced(weapon) ? 0.52f : 1f;
+                // A shot and the rendered pose can both sample sway in the same frame.
+                _swayScale = _swayFrame == Time.frameCount - 1 ?
+                    Mathf.MoveTowards(_swayScale, target, Time.deltaTime * 5f) : target;
+                _swayFrame = Time.frameCount;
+            }
+
+            Vector3 velocity = player.Velocity();
+            float movement = Mathf.Clamp01(new Vector2(velocity.x, velocity.z).magnitude / 3f);
+            float stance = player.stance == Actor.Stance.Prone ? 0.5f : player.stance == Actor.Stance.Crouch ? 0.75f : 1f;
+            float amount = (aiming ? 0.8f : 1f) * stance * (1f + 0.65f * movement) * _swayScale;
+            float time = Time.time;
+            float pitch = 0.62f * Mathf.Sin(time * 2.5f) + 0.18f * Mathf.Sin(time * 4.7f + 0.6f);
+            float yaw = 0.78f * Mathf.Sin(time * 1.8f + 0.9f) + 0.22f * Mathf.Sin(time * 3.9f);
+            return Quaternion.Euler(amount * pitch, amount * yaw, 0f);
         }
 
         private static void RestorePose()
         {
             if (_posed != null && _posed.transform.parent == _poseParent)
             {
-                _posed.transform.localScale = _poseScale;
-                _posed.transform.localPosition = _poseOrigin;
+                var transform = _posed.transform;
+                // Keep any transform channels the game animated since the last sample.
+                if (transform.localScale.Equals(_appliedScale)) { transform.localScale = _poseScale; }
+                if (transform.localPosition.Equals(_appliedPosition)) { transform.localPosition = _poseOrigin; }
+                if (transform.localRotation.Equals(_appliedRotation)) { transform.localRotation = _poseRotation; }
             }
             _posed = null;
             _poseParent = null;
@@ -154,7 +213,7 @@ namespace MissionGunner
         {
             if (!On || Event.current.type != EventType.Repaint) { return; }
             var player = LocalPlayer.actor;
-            var weapon = player != null && player.activeWeapon != null ? player.activeWeapon.GetActiveSubWeapon() : null;
+            var weapon = ActiveSubWeapon(player);
             if (!PersonalWeapon(weapon)) { return; }
             string status;
             if (HasJam(weapon))
@@ -162,19 +221,22 @@ namespace MissionGunner
                 status = _actions.GetValue(weapon, NewAction).ClearsAt > 0f ? "CLEARING MALFUNCTION" : "MALFUNCTION  ·  RELOAD TO CLEAR";
             }
             else if (Blind(weapon)) { status = "BLIND FIRE"; }
+            else if (_steadyWeapon == weapon) { status = "STEADY AIM"; }
             else if (Braced(weapon)) { status = "WEAPON BRACED"; }
-            else if (_steadyActor == player) { status = "STEADY AIM"; }
             else { return; }
             if (_label == null || !HudStyle.IsCurrent(_label)) { _label = HudStyle.Label(14f, TextAnchor.MiddleCenter); }
             GUI.Label(new Rect(Screen.width * 0.5f - 180f, Screen.height * 0.54f, 360f, 28f), status, _label);
         }
 
         [HarmonyPatch(typeof(Weapon), "Shoot")]
-        private static class JamPatch
+        private static class ShotPatch
         {
             private static bool Prefix(Weapon __instance)
             {
-                if (!On || !PersonalWeapon(__instance) || __instance.configuration.ammo < 2) { return true; }
+                if (!On || !PersonalWeapon(__instance)) { return true; }
+                // The game reads the muzzle transform during Shoot, before the HUD's LateUpdate.
+                if (__instance.user == LocalPlayer.actor && __instance == ActiveSubWeapon(__instance.user)) { UpdatePose(); }
+                if (__instance.configuration.ammo < 2) { return true; }
                 var state = _actions.GetValue(__instance, NewAction);
                 if (CheckJam(state)) { return false; }
                 float now = Time.time;
@@ -221,7 +283,7 @@ namespace MissionGunner
                 if (!On || !PersonalWeapon(__instance)) { return; }
                 if (Blind(__instance)) { __result = Mathf.Max(0.014f, __result * 2.2f); }
                 else if (Braced(__instance)) { __result *= 0.62f; }
-                else if (_steadyActor == __instance.user) { __result *= 0.75f; }
+                else if (_steadyWeapon == __instance) { __result *= 0.75f; }
             }
         }
 
@@ -240,20 +302,16 @@ namespace MissionGunner
             }
         }
 
-        [HarmonyPatch(typeof(PlayerFpParent), "FixedUpdate")]
-        private static class WeaponSwayPatch
+        [HarmonyPatch(typeof(Weapon), "CanBeAimed")]
+        private static class BlindFireAimPatch
         {
-            private static void Postfix(PlayerFpParent __instance)
+            private static void Postfix(Weapon __instance, ref bool __result)
             {
-                var player = LocalPlayer.actor;
-                if (!On || player == null || player.dead || LocalPlayer.controller == null ||
-                    LocalPlayer.controller.fpParent != __instance || !PersonalWeapon(player.activeWeapon)) { return; }
-                bool steady = _steadyActor == player;
-                bool support = ViewControls.On && Braced(player.activeWeapon);
-                if (!steady && !support) { return; }
-                float keep = steady ? 0.38f : 0.52f;
-                var shoulder = __instance.shoulderParent;
-                if (shoulder != null) { shoulder.localRotation = Quaternion.Slerp(Quaternion.identity, shoulder.localRotation, keep); }
+                // Let the normal hip-fire transition restore weapon renderers on scoped weapons.
+                if (__result && __instance.user == LocalPlayer.actor && Blind(ActiveSubWeapon(__instance.user)))
+                {
+                    __result = false;
+                }
             }
         }
     }

@@ -1865,10 +1865,12 @@ vanilla medkits have a 15-second lifetime cap, and equipped medkits start with f
 recovers at four times the baseline rate. Sitting or resting prone recovers at eight times the
 baseline rate. Sprinting becomes available again after recovering from exhaustion.
 
-**Weapon handling and view controls.** Aim over a nearby surface to brace your weapon and
-tighten its spread. View Controls also reduces sway while braced. Hold Mouse 3 while aiming to
-steady the weapon, which spends stamina when the Stamina mutator is active. Hold `X` while
-crouched or prone to blind-fire with the weapon raised. Press Reload to clear a malfunction.
+**Weapon handling and view controls.** The weapon and muzzle sway even while standing still.
+Movement increases sway, and crouching or going prone reduces it. Aim over a nearby surface to
+brace your weapon and tighten its spread. View Controls also reduces sway while braced. Hold
+Mouse 3 while aiming to greatly reduce sway, which spends stamina when the Stamina mutator is
+active. Hold `X` and use your usual fire control to blind-fire with the weapon raised while
+standing, crouching, or prone. Press Reload to clear a malfunction.
 Hold Mouse 4 while on foot to freelook without turning your weapon. View Controls also offers
 horizon stabilization and an option to hide damage direction and the kill feed. Rebind the held
 controls in the **AHEADS** section of **Settings > INPUTS**.
