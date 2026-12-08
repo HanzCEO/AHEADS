@@ -581,6 +581,16 @@ namespace MissionGunner
                 "Controls and item lifetime are on the AHEADS: Inventory mutator.");
             Inventory.RegisterBuiltInItems();
 
+            ViewControls.LookKey = Mutators.Expose(Mutators.Feature.ViewControls, "freelookKey",
+                Config.Bind("View controls", "Freelook key", new KeyboardShortcut(KeyCode.Mouse4),
+                    "Hold while on foot to look around without turning the weapon."));
+            WeaponHandling.BlindKey = Mutators.Expose(Mutators.Feature.WeaponHandling, "blindFireKey",
+                Config.Bind("Weapon handling", "Blind fire key", new KeyboardShortcut(KeyCode.X),
+                    "Hold while crouched or prone to raise the weapon."));
+            WeaponHandling.SteadyKey = Mutators.Expose(Mutators.Feature.WeaponHandling, "steadyAimKey",
+                Config.Bind("Weapon handling", "Steady aim key", new KeyboardShortcut(KeyCode.Mouse3),
+                    "Hold while aiming to steady the weapon. Uses stamina if the stamina mutator is active."));
+
             Penetration.Enabled = Config.Bind(
                 "Shoot through walls", "Enabled", true,
                 "Master switch. A round that hits cover it can get through keeps going instead of " +
@@ -609,6 +619,7 @@ namespace MissionGunner
             }
 
             SceneManager.sceneLoaded += OnSceneLoaded;
+            ViewControls.Attach();
 
             HudRunner.Create();
             VegetationRunner.Create();
@@ -619,6 +630,10 @@ namespace MissionGunner
         private void OnDestroy()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
+            ViewControls.Detach();
+            WeaponHandling.Reset();
+            Injuries.Reset();
+            Stamina.Reset();
             Inventory.Reset();
             HudRunner.Destroy();
             VegetationRunner.Destroy();
@@ -670,6 +685,8 @@ namespace MissionGunner
             Milsim.Reset();
             Stamina.Reset();
             Injuries.Reset();
+            ViewControls.Reset();
+            WeaponHandling.Reset();
             NerveSystem.Reset();
             Fx.Reset();
             Inventory.Reset();

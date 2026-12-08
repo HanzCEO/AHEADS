@@ -27,6 +27,7 @@ namespace MissionGunner
             internal int Loaded;
             internal int Spare;
             internal MagazinePack Pack;
+            internal bool Jammed;
 
             internal void Take(int rounds)
             {
@@ -116,7 +117,8 @@ namespace MissionGunner
             {
                 Loaded = live ? part.ammo : part.configuration.ammo,
                 Spare = pack != null ? pack.Reserve : live ? part.spareAmmo : part.configuration.spareAmmo,
-                Pack = pack != null ? pack.Copy() : null
+                Pack = pack != null ? pack.Copy() : null,
+                Jammed = WeaponHandling.HasJam(part)
             };
         }
 
@@ -124,6 +126,7 @@ namespace MissionGunner
         {
             var config = part.configuration;
             if (config == null || config.ammo <= 0) { return; }
+            WeaponHandling.RestoreJam(part, snapshot.Jammed);
 
             var state = StateOf(part);
             state.Pack = null;

@@ -58,6 +58,8 @@ namespace MissionGunner
             Tactics.Tick,
             Stamina.Tick,
             Injuries.Tick,
+            ViewControls.Tick,
+            WeaponHandling.Tick,
             Inventory.Tick,
             Lltb.Tick,
             Platoon.Tick,
@@ -78,8 +80,10 @@ namespace MissionGunner
             Fx.Draw,
             Visor.Draw,
             Compass.Draw,
+            ViewControls.DrawDowned,
             Stamina.Draw,
             Injuries.Draw,
+            WeaponHandling.Draw,
             Lltb.Draw,
             Inventory.Draw
         };
@@ -145,6 +149,7 @@ namespace MissionGunner
             Guard(Suppression.UpdatePostFx);
             Guard(Fx.LateUpdate);
             Guard(NerveSystem.LateUpdate);
+            Guard(WeaponHandling.UpdatePose);
         }
 
         /// <summary>

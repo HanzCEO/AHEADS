@@ -559,6 +559,25 @@ namespace MissionGunner
             private static void Prefix(Actor __instance, ref Vector3 impulse) { impulse *= RecoilScale(__instance); }
         }
 
+        [HarmonyPatch(typeof(FpsActorController), "Update")]
+        private static class PlayerLimpPatch
+        {
+            private static void Prefix(FpsActorController __instance, out float __state)
+            {
+                var actor = __instance.actor;
+                __state = MoveScale(actor);
+                if (__state < 1f) { actor.speedMultiplier *= __state; }
+            }
+
+            private static void Finalizer(FpsActorController __instance, float __state)
+            {
+                if (__state > 0f && __state < 1f && __instance.actor != null)
+                {
+                    __instance.actor.speedMultiplier /= __state;
+                }
+            }
+        }
+
         [HarmonyPatch(typeof(Actor), "SpawnWeapon")]
         private static class MedicalChargePatch
         {

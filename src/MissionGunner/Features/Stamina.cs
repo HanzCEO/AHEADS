@@ -129,12 +129,15 @@ namespace MissionGunner
             }
         }
 
-        [HarmonyPatch(typeof(FpsActorController), "Jump")]
+        [HarmonyPatch(typeof(SteelInput), "GetButtonDown")]
         private static class JumpPatch
         {
-            private static void Postfix(FpsActorController __instance, ref bool __result)
+            private static void Postfix(SteelInput.KeyBinds input, ref bool __result)
             {
-                if (__result && Available(__instance.actor) < JumpCost) { __result = false; }
+                if (__result && input == SteelInput.KeyBinds.Jump && Available(LocalPlayer.actor) < JumpCost)
+                {
+                    __result = false;
+                }
             }
         }
 

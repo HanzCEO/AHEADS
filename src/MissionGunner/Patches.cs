@@ -234,6 +234,12 @@ namespace MissionGunner
             private static void Postfix(AiActorController __instance, int ___waypoint, ref Vector3 __result)
             {
                 __result = BotDirector.Decide(__instance, __result, ___waypoint);
+                float speed = Injuries.MoveScale(__instance.actor);
+                if (speed < 1f)
+                {
+                    __result.x *= speed;
+                    __result.z *= speed;
+                }
             }
         }
 

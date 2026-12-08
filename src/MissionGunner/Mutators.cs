@@ -685,6 +685,11 @@ namespace MissionGunner
                     fields.Add(Slider(Visor.MarkerSizeId, "Marker size", order++, Visor.DefaultMarkerSize, 0.4f, 2.5f, false));
                     break;
 
+                case Feature.ViewControls:
+                    fields.Add(Checkbox(ViewControls.HideCombatHudId, "Hide damage direction and kill feed", order++, false));
+                    fields.Add(Slider(ViewControls.HorizonId, "Horizon stabilization", order++, 0.65f, 0f, 1f, false));
+                    break;
+
                 case Feature.Voices:
                     // The fire team is heard both where the men are and on the squad radio, in its
                     // own ear; the platoon net is radio only, in the other ear by default.
@@ -702,6 +707,7 @@ namespace MissionGunner
                     fields.Add(Slider(NerveSystem.BlackoutSecondsId, "Blackout (s)", order++, NerveSystem.DefaultBlackoutSeconds, 0.2f, 3f, false));
                     fields.Add(Checkbox(NerveSystem.StayBlackId, "Hold the black until you respawn", order++, true));
                     fields.Add(Slider(NerveSystem.SilenceId, "Silence after death (s)", order++, NerveSystem.DefaultSilence, 0f, 10f, false));
+                    fields.Add(Checkbox(ViewControls.CasualtyViewId, "First-person downed view", order++, true));
                     break;
 
                 // How big and how long the blast is drawn, and how much of it the player feels.
@@ -756,6 +762,10 @@ namespace MissionGunner
 
                 case Feature.Fragmentation:
                     fields.Add(Slider(GrenadeFragments.StrengthId, "Fragment damage", order++, 1f, 0f, 2f, false));
+                    break;
+
+                case Feature.WeaponHandling:
+                    fields.Add(Slider(WeaponHandling.JamId, "Base malfunction chance", order++, 0.002f, 0f, 0.025f, false));
                     break;
             }
             return order;
