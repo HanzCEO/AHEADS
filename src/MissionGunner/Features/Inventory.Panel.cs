@@ -123,9 +123,11 @@ namespace MissionGunner
 
                 var scrollArea = TacticalOverlay.Block(_vicinity.Root, "Loot scroll", Color.clear, true);
                 _scroll = scrollArea.gameObject.AddComponent<ScrollRect>();
-                _viewport = TacticalOverlay.Node(scrollArea.rectTransform, "Viewport");
+                // The native weapon icon shader supports stencil masks.
+                var viewport = TacticalOverlay.Block(scrollArea.rectTransform, "Viewport", Color.white);
+                _viewport = viewport.rectTransform;
                 TacticalOverlay.Stretch(_viewport);
-                _viewport.gameObject.AddComponent<RectMask2D>();
+                viewport.gameObject.AddComponent<Mask>().showMaskGraphic = false;
                 _lootContent = TacticalOverlay.Node(_viewport, "Nearby items");
                 _scroll.viewport = _viewport;
                 _scroll.content = _lootContent;

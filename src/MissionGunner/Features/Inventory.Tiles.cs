@@ -104,7 +104,9 @@ namespace MissionGunner
                     if (_lastDefinition == definition && _lastEntry == entry) { return; }
                     _lastDefinition = definition;
                     _lastEntry = entry;
-                    _icon.sprite = hasItem ? GetItemSprite(definition, entry) : null;
+                    Material material = null;
+                    _icon.sprite = hasItem ? GetItemSprite(definition, entry, out material) : null;
+                    _icon.material = material;
                     _lastBounds = default(Rect);
                 }
 
@@ -168,14 +170,24 @@ namespace MissionGunner
             }
         }
 
-        private static Sprite GetItemSprite(InventoryItemDefinition definition, WeaponManager.WeaponEntry entry)
+        private static Sprite GetItemSprite(InventoryItemDefinition definition, WeaponManager.WeaponEntry entry,
+            out Material material)
         {
+            material = null;
             if (definition != null && definition.Icon != null) { return definition.Icon; }
             if (entry != null)
             {
-                if (entry.uiSprite != null) { return entry.uiSprite; }
-                var weapon = entry.prefab != null ? entry.prefab.GetComponent<Weapon>() : null;
-                if (weapon != null && weapon.uiSprite != null) { return weapon.uiSprite; }
+                Sprite sprite = entry.uiSprite;
+                if (sprite == null && entry.prefab != null)
+                {
+                    var weapon = entry.prefab.GetComponent<Weapon>();
+                    if (weapon != null) { sprite = weapon.uiSprite; }
+                }
+                if (sprite != null)
+                {
+                    material = InventoryIcons.WeaponMaterial();
+                    if (material != null) { return sprite; }
+                }
                 return InventoryIcons.ForWeapon(entry.slot);
             }
             return InventoryIcons.ForSupply(definition == FieldDressing);

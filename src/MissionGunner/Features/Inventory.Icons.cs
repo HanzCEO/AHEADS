@@ -1,11 +1,45 @@
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace MissionGunner
 {
     /// <summary>Category silhouettes for items whose mods do not supply a Unity sprite.</summary>
     internal static class InventoryIcons
     {
+        // Use the same additive shader as Ravenfield's weapon picker. Black contributes no color.
+        private const string WeaponIconShader = "UI/Addivite Maskable";
         private static readonly Sprite[] Sprites = new Sprite[5];
+        private static Material _weaponMaterial;
+        private static Material _fallbackWeaponMaterial;
+
+        internal static Material WeaponMaterial()
+        {
+            if (_weaponMaterial != null) { return _weaponMaterial; }
+
+            var loadout = LoadoutUi.instance;
+            var selection = loadout != null ? loadout.primaryWeaponSelection : null;
+            var prefab = selection != null ? selection.weaponEntryPrefab : null;
+            var image = prefab != null ? prefab.GetComponentInChildren<Image>(true) : null;
+            var native = image != null ? image.material : null;
+            if (native != null && native.shader != null && native.shader.name == WeaponIconShader && native.shader.isSupported)
+            {
+                _weaponMaterial = native;
+                return native;
+            }
+
+            var shader = Shader.Find(WeaponIconShader);
+            if (shader == null || !shader.isSupported) { return null; }
+            _fallbackWeaponMaterial = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+            _weaponMaterial = _fallbackWeaponMaterial;
+            return _weaponMaterial;
+        }
+
+        internal static void ResetWeaponMaterial()
+        {
+            if (_fallbackWeaponMaterial != null) { Object.Destroy(_fallbackWeaponMaterial); }
+            _fallbackWeaponMaterial = null;
+            _weaponMaterial = null;
+        }
 
         internal static Sprite ForWeapon(WeaponManager.WeaponSlot slot)
         {

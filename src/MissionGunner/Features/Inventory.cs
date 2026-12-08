@@ -1076,6 +1076,7 @@ namespace MissionGunner
             // Unity may already have destroyed the scene's canvas and drag graphics.
             ReleaseBackpackCursor();
             DestroyBackpackView();
+            InventoryIcons.ResetWeaponMaterial();
             Backpack.Entries.Clear();
             ClearEquippedSupplies();
             _useFootprints = null;
