@@ -6,7 +6,8 @@ using UnityEngine;
 namespace MissionGunner
 {
     /// <summary>
-    /// Player suppression and concussion. The HUD draws the vignette, flash and afterimage.
+    /// Player suppression and concussion, with positional flybys for exposed near misses.
+    /// The HUD draws the vignette, flash and afterimage.
     /// Chromatic aberration and colour grading use the game's post-processing stack.
     /// </summary>
     internal static partial class Suppression
@@ -141,6 +142,7 @@ namespace MissionGunner
             }
 
             ReleasePostFx();
+            ClearFlybys();
         }
 
         /// <summary>Every frame, from <see cref="HudRunner.Update"/>: decays the effects.</summary>
@@ -162,13 +164,14 @@ namespace MissionGunner
             if (player == null || player.dead)
             {
                 if (_incomingFire.Startle > 0f || _incomingFire.Pressure > 0f ||
-                    _concussion > 0f || _imprint != null || _capturing)
+                    _concussion > 0f || _imprint != null || _capturing || FlybySources.Count > 0)
                 {
                     ClearPlayerEffects();
                 }
                 return;
             }
 
+            if (_flybyClips == null && FlybyVolume > 0f) { LoadFlybyClips(); }
             _incomingFire.Advance(now, dt);
             _flash = Mathf.Max(0f, _flash - dt / FlashSeconds);
 
@@ -228,6 +231,11 @@ namespace MissionGunner
             if (_incomingFire.RegisterMiss(strength, Time.time))
             {
                 _startleDirection = (closest - eye).normalized;
+            }
+
+            if (!shot.StockFlyby)
+            {
+                shot.CustomFlyby = PlayFlyby(closest, strength);
             }
         }
 

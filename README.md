@@ -1128,11 +1128,12 @@ five seconds, then eight seconds fading back, with nothing on screen at all. Thi
 readable, for you and for the bots.
 
 **Near misses.** An exposed enemy round passing close to your head produces a pulse of edge
-fringing and a vignette that leans toward the side where the round passed. Each round contributes
-once, with a weaker effect near the edge of the detection radius. Bursts build darker edges and
-drain more colour. The pulse clears first, and the sustained effect fades over the next few seconds.
-Solid cover between you and the round blocks the reaction. Saturation and fringing run in the
-game's post-processing stack.
+fringing, a vignette that leans toward the side of the pass, and a positional flyby sound. Each
+round contributes once, with a weaker sound and visual effect near the edge of the detection radius.
+Bursts build darker edges and drain more colour. The pulse clears first, and the sustained effect
+fades over the next few seconds. Solid cover between you and the round blocks the reaction.
+Flybys use the world audio mix and Ear Pro. Saturation and fringing run in the game's post-processing
+stack.
 
 **Concussion.** A blast concusses you, if it is close enough and big enough to:
 
@@ -1159,8 +1160,8 @@ game's post-processing stack.
   scripted effect - does nothing either. And a blast no deeper than the one you are already concussed
   by does not restart it, so a burning wreck cannot keep the screen washed out for as long as it burns.
 
-Hearing is left to the game: a blast still deafens through `FpsActorController.Deafen` and the game's
-own deafened mix, unchanged by this feature. `AHEADS: Ear Pro` (feature 9) still shortens that.
+A blast deafens through `FpsActorController.Deafen` and the game's deafened mix.
+`AHEADS: Ear Pro` (feature 9) shortens that effect.
 
 **Fire lanes.** Bots remember where hostile projectiles actually travelled. At the default 10 m
 fire-zone radius, one fresh, exposed round within about 7 m can make a bot stop and crouch.
@@ -1208,6 +1209,7 @@ On the `AHEADS: Suppression` mutator's settings button, saved with the match set
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
+| `Flyby volume` | `0.9` | Volume of the suppression flyby sounds. 0 uses the game's flybys. |
 | `Near-miss vignette` | `0.76` | How dark the screen edges go at full suppression. 0 turns off the near-miss vignette. |
 | `Chromatic aberration` | `0.85` | How far the colour channels come apart at full suppression. 0 turns it off. |
 | `Saturation shift` | `0.85` | How much colour incoming fire and blasts drain. 0 turns both off. |

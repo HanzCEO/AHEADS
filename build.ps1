@@ -76,6 +76,9 @@ foreach ($ref in $References) {
 $CscArgs += "/r:$(Join-Path $Core 'BepInEx.dll')"
 $CscArgs += "/r:$(Join-Path $Core '0Harmony.dll')"
 $CscArgs += "/resource:$(Join-Path $SourceDir 'Assets\MagazineNextgenSilhouette.png'),MissionGunner.MagazineNextgenSilhouette.png"
+foreach ($clip in (Get-ChildItem -LiteralPath (Join-Path $SourceDir 'Assets\Suppression') -Filter '*.wav' -File | Sort-Object Name)) {
+    $CscArgs += "/resource:$($clip.FullName),MissionGunner.Suppression.$($clip.Name)"
+}
 $CscArgs += $Sources
 
 Write-Host "Compiling MissionGunner.dll..." -ForegroundColor Cyan

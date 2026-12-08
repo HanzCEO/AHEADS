@@ -185,10 +185,8 @@ namespace MissionGunner
             "You wear electronic hearing protection like the US Army's TCAPS: quiet sounds are raised, " +
                 "gunfire and blasts are clamped, squad radio plays in your ear and blasts no longer " +
                 "deafen you for long.",
-            "Rounds passing close darken the edges of your screen and pull the colours apart, a nearby " +
-                "blast flashes white, drains the colour out of the world and leaves a smeared " +
-                "afterimage of the moment it landed, and bots are reluctant to advance into ground " +
-                "that is under fire.",
+            "Nearby rounds play positional flybys, darken the edges of the screen and pull the colours apart. " +
+                "Blasts leave a flash and afterimage. Bots hesitate to cross ground under fire.",
             "You spawn with a full fire team that forms up, takes roles from your loadout and calls out " +
                 "threats, both teams fight as squads, and the squads around you form a platoon that " +
                 "talks on the net. Squad voices needs the fire team.",
@@ -635,6 +633,7 @@ namespace MissionGunner
                     break;
 
                 case Feature.Suppression:
+                    fields.Add(Slider(Suppression.FlybyVolumeId, "Flyby volume", order++, Suppression.DefaultFlybyVolume, 0f, 1f, false));
                     fields.Add(Slider(Suppression.VignetteId, "Near-miss vignette", order++, Suppression.DefaultVignette, 0f, 1f, false));
                     fields.Add(Slider(Suppression.AberrationId, "Chromatic aberration", order++, Suppression.DefaultAberration, 0f, 1f, false));
                     fields.Add(Slider(Suppression.SaturationId, "Saturation shift", order++, Suppression.DefaultSaturation, 0f, 1f, false));

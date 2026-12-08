@@ -24,6 +24,8 @@ namespace MissionGunner
             internal int Team;
             internal int LastTrace = -1;
             internal bool StartledPlayer;
+            internal bool CustomFlyby;
+            internal bool StockFlyby;
         }
 
         private struct Trace
@@ -92,6 +94,21 @@ namespace MissionGunner
         internal static void ForgetShot(Projectile projectile)
         {
             _shots.Remove(projectile);
+        }
+
+        internal static Shot TrackedShot(Projectile projectile)
+        {
+            Shot shot;
+            return projectile != null && _shots.TryGetValue(projectile, out shot) ? shot : null;
+        }
+
+        internal static bool AllowStockFlyby(Shot shot)
+        {
+            if (shot == null) { return true; }
+            if (shot.CustomFlyby) { return false; }
+            // An impact may play the game's cue before the final travel segment is reported.
+            shot.StockFlyby = true;
+            return true;
         }
 
         internal static void OnShotTravelled(Shot shot, Vector3 from, Vector3 to, bool stopped)

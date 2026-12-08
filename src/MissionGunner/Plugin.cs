@@ -462,11 +462,9 @@ namespace MissionGunner
 
             Suppression.Enabled = Config.Bind(
                 "Suppression", "Enabled", true,
-                "Master switch. Rounds passing close to you darken the edges of the screen, a nearby " +
-                "blast flashes the screen white and leaves a smeared afterimage of the moment it " +
-                "landed, and bots are reluctant to advance into ground that is under fire. Hearing is " +
-                "left to the game's own deafened mix. The feel settings are on the AHEADS: Suppression " +
-                "mutator.");
+                "Master switch. Nearby rounds darken the edges of the screen and play positional " +
+                "flybys. A nearby blast leaves a flash and afterimage, and bots are reluctant to " +
+                "cross ground under fire. The feel settings are on the AHEADS: Suppression mutator.");
 
             Suppression.NearMissRadius = Mutators.Expose(Mutators.Feature.Suppression, "suppressionNearMissRadius", Config.Bind(
                 "Suppression", "Near-miss radius (metres)", 7.5f,

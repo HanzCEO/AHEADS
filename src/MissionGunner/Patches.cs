@@ -789,16 +789,31 @@ namespace MissionGunner
             }
         }
 
-        // Projectile.Update: the callout context observes the round's movement each frame.
+        // Projectile.Update: the callout context observes movement. The stock flyby after Travel
+        // also needs to know which round produced it.
         [HarmonyPatch(typeof(Projectile), "Update")]
         private static class ProjectileUpdatePatch
         {
-            private static void Prefix(Projectile __instance, out Vector3 __state)
+            private struct Movement
             {
-                __state = Lltb.On && __instance != null ? __instance.transform.position : Vector3.zero;
+                internal Projectile Previous;
+                internal Vector3 From;
             }
 
-            private static void Postfix(Projectile __instance, Vector3 __state)
+            [ThreadStatic]
+            internal static Projectile Current;
+
+            private static void Prefix(Projectile __instance, out Movement __state)
+            {
+                __state = new Movement
+                {
+                    Previous = Current,
+                    From = Lltb.On && __instance != null ? __instance.transform.position : Vector3.zero
+                };
+                Current = __instance;
+            }
+
+            private static void Postfix(Projectile __instance, Movement __state)
             {
                 if (!Lltb.On || __instance == null)
                 {
@@ -806,7 +821,12 @@ namespace MissionGunner
                 }
 
                 Vector3 at = __instance.transform.position;
-                CalloutContext.OnProjectileMoved(__instance, __state, at);
+                CalloutContext.OnProjectileMoved(__instance, __state.From, at);
+            }
+
+            private static void Finalizer(Movement __state)
+            {
+                Current = __state.Previous;
             }
         }
 
@@ -826,6 +846,11 @@ namespace MissionGunner
 
             [ThreadStatic]
             private static Flight _flight;
+
+            internal static Suppression.Shot CurrentShot()
+            {
+                return _flight.Shot ?? Suppression.TrackedShot(ProjectileUpdatePatch.Current);
+            }
 
             private static void Prefix(Projectile __instance, out Flight __state)
             {
@@ -863,6 +888,16 @@ namespace MissionGunner
             private static void Finalizer(Exception __exception, Flight __state)
             {
                 if (__exception != null) { _flight = __state; }
+            }
+        }
+
+        [HarmonyPatch(typeof(FpsActorController), "BulletFlyby")]
+        private static class BulletFlybyPatch
+        {
+            private static bool Prefix(FpsActorController __instance)
+            {
+                return __instance != LocalPlayer.controller || !Suppression.On ||
+                    Suppression.AllowStockFlyby(ProjectileTravelPatch.CurrentShot());
             }
         }
 
