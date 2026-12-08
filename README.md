@@ -1870,8 +1870,8 @@ Movement increases sway, and crouching or going prone reduces it. Aim over a nea
 brace your weapon and tighten its spread. View Controls also reduces sway while braced. Hold
 Mouse 3 while aiming to greatly reduce sway, which spends stamina when the Stamina mutator is
 active. Hold `X` and use your usual fire control to blind-fire while standing, crouching, or prone.
-The weapon rises and the arms shift to the firing-hand side to clear your view. A dot shows the
-estimated muzzle aim. It turns amber and shows **MUZZLE BLOCKED** when nearby cover crosses the shot path.
+The weapon rises along the firing-hand side so the hands and sleeves stay out of the center of
+your view. **MUZZLE BLOCKED** appears when nearby cover crosses the shot path.
 Release `X` to lower the weapon. Press Reload to clear a malfunction.
 Hold Mouse 4 while on foot to freelook without turning your weapon. View Controls also offers
 horizon stabilization and an option to hide damage direction and the kill feed. Rebind the held

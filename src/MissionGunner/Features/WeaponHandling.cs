@@ -24,9 +24,6 @@ namespace MissionGunner
         private static Weapon _blindWeapon;
         private static float _blindProgress;
         private static int _blindFrame = -1;
-        private static int _blindAimFrame = -1;
-        private static Vector3 _blindAimScreen;
-        private static bool _blindAimBlocked;
         private static Weapon _posed;
         private static Transform _poseParent;
         private static Vector3 _poseOrigin;
@@ -170,29 +167,8 @@ namespace MissionGunner
                 float raised = UpdateBlindPose(active, raising);
                 if (raised > 0f)
                 {
-                    float side = mirror ? -1f : 1f;
-                    Vector3 lift = view.TransformDirection(new Vector3(0.10f * side, 0.25f, 0.05f)) * raised;
+                    Vector3 lift = (view.up * 0.18f + view.right * (mirror ? 0.06f : -0.06f)) * raised;
                     position += _poseParent != null ? _poseParent.InverseTransformVector(lift) : lift;
-
-                    // Cant around the barrel so the roll leaves the muzzle's position and direction intact.
-                    Transform muzzle = active.CurrentMuzzle();
-                    if (muzzle != null)
-                    {
-                        Quaternion cant = Quaternion.AngleAxis(-22f * side * raised, muzzle.forward);
-                        Quaternion parent = _poseParent != null ? _poseParent.rotation : Quaternion.identity;
-                        Vector3 pivot = muzzle.position;
-                        // Scale is mirrored after the pose is calculated, so use the mirrored pivot as well.
-                        if (mirror)
-                        {
-                            Vector3 localPivot = transform.InverseTransformPoint(pivot);
-                            localPivot.x = -localPivot.x;
-                            pivot = transform.TransformPoint(localPivot);
-                        }
-                        Vector3 pivotOffset = transform.position - pivot;
-                        Vector3 cantShift = cant * pivotOffset - pivotOffset;
-                        position += _poseParent != null ? _poseParent.InverseTransformVector(cantShift) : cantShift;
-                        rotation = Quaternion.Inverse(parent) * cant * parent * rotation;
-                    }
                 }
 
                 Quaternion sway = Sway(player, active, !raising && raised <= 0f && player.IsAiming(), camera.fieldOfView);
@@ -224,7 +200,6 @@ namespace MissionGunner
             _blindWeapon = null;
             _blindProgress = 0f;
             _blindFrame = -1;
-            _blindAimFrame = -1;
         }
 
         private static float UpdateBlindPose(Weapon weapon, bool raising)
@@ -244,20 +219,44 @@ namespace MissionGunner
             return Mathf.SmoothStep(0f, 1f, _blindProgress);
         }
 
-        internal static float BlindViewModelBlend(FpsActorController fps)
+        internal static Vector3 BlindViewModelOffset(FpsActorController fps, Camera camera, Quaternion view)
         {
             var player = LocalPlayer.actor;
             var active = ActiveSubWeapon(player);
-            return _blindProgress > 0f && active != null && _blindWeapon == active && CanPose(player.activeWeapon, active, fps)
-                ? Mathf.SmoothStep(0f, 1f, _blindProgress) : 0f;
+            if (_blindProgress <= 0f || active == null || _blindWeapon != active ||
+                !CanPose(player.activeWeapon, active, fps)) { return Vector3.zero; }
+
+            Vector3 forward = view * Vector3.forward;
+            float side = Injuries.LeftHanded(player) ? -1f : 1f;
+            Vector3 outward = view * (Vector3.right * side);
+            Vector3 retreat = forward * -0.25f;
+            Vector3 eye = camera.transform.position + retreat;
+            float halfWidth = Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad) * camera.aspect;
+
+            // Frame the muzzle near the outer third. Back up the model camera so nearby sleeves
+            // do not fill the view, then keep their inside edge clear even when the weapon leans.
+            Transform muzzle = active.CurrentMuzzle();
+            Vector3 muzzleOffset = (muzzle != null ? muzzle.position : active.transform.position) - eye;
+            float shift = Vector3.Dot(outward - forward * (0.4f * halfWidth), muzzleOffset);
+            var arms = active.arms != null ? active.arms : player.activeWeapon.arms;
+            if (arms != null && arms.enabled && arms.gameObject.activeInHierarchy)
+            {
+                Vector3 edge = outward - forward * (0.28f * halfWidth);
+                Bounds bounds = arms.localBounds;
+                Matrix4x4 localToWorld = arms.localToWorldMatrix;
+                Vector3 localEdge = localToWorld.transpose.MultiplyVector(edge);
+                Vector3 axisLengths = new Vector3(Mathf.Abs(localEdge.x), Mathf.Abs(localEdge.y), Mathf.Abs(localEdge.z));
+                Vector3 center = localToWorld.MultiplyPoint3x4(bounds.center);
+                float insideEdge = Vector3.Dot(edge, center - eye) - Vector3.Dot(axisLengths, bounds.extents);
+                shift = Mathf.Min(shift, insideEdge);
+            }
+            return (retreat + outward * shift) * Mathf.SmoothStep(0f, 1f, _blindProgress);
         }
 
-        internal static void SampleBlindAim(Camera camera, FpsActorController fps)
+        private static bool BlindMuzzleBlocked(Weapon weapon, FpsActorController fps)
         {
-            var weapon = ActiveSubWeapon(fps.actor);
-            if (!Blind(weapon)) { return; }
             var muzzle = weapon.CurrentMuzzle();
-            if (muzzle == null) { return; }
+            if (muzzle == null) { return false; }
 
             Vector3 origin = RaisedMuzzlePosition(weapon, muzzle.position);
             Vector3 direction = muzzle.forward;
@@ -266,12 +265,8 @@ namespace MissionGunner
             // shot even when the muzzle itself has reached the far side of a wall.
             float initialTravel = parent != null ? Mathf.Max(0f, Vector3.Dot(origin - parent.position, direction)) : 0f;
             Vector3 start = origin - direction * initialTravel;
-            RaycastHit hit;
-            bool hitSurface = Physics.Raycast(start, direction, out hit, initialTravel + 150f, SolidMask,
+            return Physics.Raycast(start, direction, initialTravel + BlindCoverDistance, SolidMask,
                 QueryTriggerInteraction.Ignore);
-            _blindAimBlocked = hitSurface && hit.distance <= initialTravel + BlindCoverDistance;
-            _blindAimScreen = camera.WorldToScreenPoint(hitSurface ? hit.point : origin + direction * 150f);
-            _blindAimFrame = Time.frameCount;
         }
 
         private static Vector3 RaisedMuzzlePosition(Weapon weapon, Vector3 muzzlePosition)
@@ -330,32 +325,17 @@ namespace MissionGunner
             var player = LocalPlayer.actor;
             var weapon = ActiveSubWeapon(player);
             if (!PersonalWeapon(weapon)) { return; }
-            bool blind = Blind(weapon);
-            bool showBlindAim = blind && _blindAimFrame == Time.frameCount;
-            if (showBlindAim) { DrawBlindAim(); }
             string status;
             if (HasJam(weapon))
             {
-                status = _actions.GetValue(weapon, NewAction).ClearsAt > 0f ? "CLEARING MALFUNCTION" : "MALFUNCTION  ·  RELOAD TO CLEAR";
+                status = _actions.GetValue(weapon, NewAction).ClearsAt > 0f ? "CLEARING MALFUNCTION" : "RELOAD TO CLEAR MALFUNCTION";
             }
-            else if (blind) { status = showBlindAim && _blindAimBlocked ? "MUZZLE BLOCKED" : "BLIND FIRE"; }
+            else if (Blind(weapon)) { status = BlindMuzzleBlocked(weapon, LocalPlayer.controller) ? "MUZZLE BLOCKED" : "BLIND FIRE"; }
             else if (_steadyWeapon == weapon) { status = "STEADY AIM"; }
             else if (Braced(weapon)) { status = "WEAPON BRACED"; }
             else { return; }
             if (_label == null || !HudStyle.IsCurrent(_label)) { _label = HudStyle.Label(14f, TextAnchor.MiddleCenter); }
             GUI.Label(new Rect(Screen.width * 0.5f - 180f, Screen.height * 0.54f, 360f, 28f), status, _label);
-        }
-
-        private static void DrawBlindAim()
-        {
-            var point = _blindAimScreen;
-            if (point.z <= 0f || point.x <= 0f || point.x >= Screen.width ||
-                point.y <= 0f || point.y >= Screen.height) { return; }
-
-            float size = _blindAimBlocked ? 8f : 4f;
-            float y = Screen.height - point.y;
-            var color = _blindAimBlocked ? new Color(1f, 0.65f, 0.2f) : Color.white;
-            HudStyle.Bar(new Rect(point.x - size * 0.5f, y - 2f, size, 4f), color, 1f);
         }
 
         [HarmonyPatch(typeof(Weapon), "Shoot")]
