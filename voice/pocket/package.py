@@ -28,6 +28,7 @@ def package(plugin, pocket, output):
             for name in ("server.py", "MissionGunner.VoiceDevices.exe", "model.safetensors", "tokenizer.model", "ready"):
                 archive.write(pocket / name, voice / name)
             add_tree(archive, pocket / "voices", voice / "voices")
+            add_tree(archive, pocket / "languages", voice / "languages")
 
             print("Packaging portable Python and Pocket TTS dependencies...", flush=True)
             for name in ("python.exe", "python3.dll", f"python{sys.version_info.major}{sys.version_info.minor}.dll",

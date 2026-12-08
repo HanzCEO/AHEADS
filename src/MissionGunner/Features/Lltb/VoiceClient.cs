@@ -37,6 +37,7 @@ namespace MissionGunner
         private volatile bool _stopped;
         private volatile bool _ended;
         private int _nextId;
+        private volatile string[] _languages = new string[0];
 
         private VoiceClient(Action<string> log)
         {
@@ -85,7 +86,12 @@ namespace MissionGunner
         /// Asks for one line, as stressed as <paramref name="stress"/> (0 calm, 1 the actor's
         /// stressed recording); returns its id, or -1 when the server is not ready.
         /// </summary>
-        internal int Say(int voice, float stress, string text)
+        internal bool Supports(string language)
+        {
+            return language == "english" || Array.IndexOf(_languages, language) >= 0;
+        }
+
+        internal int Say(int voice, float stress, string text, string language)
         {
             if (!Connected)
             {
@@ -94,7 +100,8 @@ namespace MissionGunner
 
             int id = Interlocked.Increment(ref _nextId);
             text = text.Replace('\r', ' ').Replace('\n', ' ');
-            Send("SAY " + id + " " + voice + " " + stress.ToString("0.00", CultureInfo.InvariantCulture) + " " + text);
+            string request = id + " " + voice + " " + stress.ToString("0.00", CultureInfo.InvariantCulture) + " ";
+            Send(language == "english" ? "SAY " + request + text : "SAYLANG " + request + language + " " + text);
             return id;
         }
 
@@ -250,6 +257,10 @@ namespace MissionGunner
             }
 
             Genders = genders;
+            int start = Math.Min(hello.Length, 2 + count);
+            var languages = new string[hello.Length - start];
+            Array.Copy(hello, start, languages, 0, languages.Length);
+            _languages = languages;
             VoiceCount = count;
             _log("voice: connected on port " + port + ", " + count + " voices");
         }

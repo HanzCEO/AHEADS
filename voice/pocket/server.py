@@ -23,6 +23,15 @@ from pocket_tts import TTSModel, export_model_state
 
 ROOT = Path(__file__).resolve().parent
 VARIANT = "english_18m_refl_2026-10"
+RADIO_LANGUAGES = ("french", "german")
+WARM_LINES = {
+    "english": ("Squad, ready to move. Stay with the team.",
+                "Contact, enemy infantry bearing two eight zero, one hundred meters!"),
+    "french": ("Section prête. Restez groupés.",
+               "Contact, infanterie ennemie, cap deux huit zéro, cent mètres !"),
+    "german": ("Trupp bereit. Bleibt zusammen.",
+               "Feindkontakt, Peilung zwei acht null, einhundert Meter!"),
+}
 MAX_QUEUED = 8
 STALE_SECONDS = 8
 MAX_CACHED_LINES = 64
@@ -33,27 +42,34 @@ def log(message):
     print(f"[voice] {message}", file=sys.stderr, flush=True)
 
 
-def load_model():
-    source = files("pocket_tts").joinpath(f"config/{VARIANT}.yaml")
+def language_root(language):
+    return ROOT if language == "english" else ROOT / "languages" / language
+
+
+def load_model(language="english"):
+    variant = VARIANT if language == "english" else language
+    root = language_root(language)
+    source = files("pocket_tts").joinpath(f"config/{variant}.yaml")
     config = yaml.safe_load(source.read_text(encoding="utf-8"))
-    config["weights_path"] = (ROOT / "model.safetensors").as_posix()
+    config["weights_path"] = (root / "model.safetensors").as_posix()
     config.pop("weights_path_without_voice_cloning", None)
-    config["flow_lm"]["lookup_table"]["tokenizer_path"] = (ROOT / "tokenizer.model").as_posix()
+    config["flow_lm"]["lookup_table"]["tokenizer_path"] = (root / "tokenizer.model").as_posix()
     with tempfile.TemporaryDirectory(prefix="missiongunner-voice-") as directory:
         path = Path(directory) / "model.yaml"
         path.write_text(yaml.safe_dump(config), encoding="utf-8")
         return TTSModel.load_model(config=path)
 
 
-def state_path(voice, stressed):
+def state_path(voice, stressed, language="english"):
     suffix = "_stressed" if stressed else ""
-    return ROOT / "voices" / f"voice_{voice}{suffix}.safetensors"
+    return language_root(language) / "voices" / f"voice_{voice}{suffix}.safetensors"
 
 
-def prepare(references, manifest):
+def prepare(references, manifest, language):
     actors = json.loads(manifest.read_text(encoding="utf-8-sig"))["voices"]
-    model = load_model()
-    (ROOT / "voices").mkdir(exist_ok=True)
+    root = language_root(language)
+    model = load_model(language)
+    (root / "voices").mkdir(exist_ok=True)
     genders = []
     for index, actor in enumerate(actors):
         if actor["id"] != index:
@@ -64,14 +80,14 @@ def prepare(references, manifest):
         for is_stressed in (False, True):
             reference = stressed if is_stressed and stressed.is_file() else calm
             state = model.get_state_for_audio_prompt(reference)
-            export_model_state(state, state_path(index, is_stressed))
+            export_model_state(state, state_path(index, is_stressed, language))
 
     if not genders:
         raise ValueError("no reference voices")
-    ready = ROOT / "ready.tmp"
+    ready = root / "ready.tmp"
     ready.write_text(json.dumps(genders), encoding="utf-8")
-    ready.replace(ROOT / "ready")
-    log(f"prepared {len(genders)} Pocket TTS voices")
+    ready.replace(root / "ready")
+    log(f"prepared {len(genders)} Pocket TTS voices for {language}")
 
 
 def watch_parent(pid):
@@ -105,13 +121,15 @@ class Request:
     voice: int
     stressed: bool
     text: str
+    language: str = "english"
     created: float = field(default_factory=monotonic)
     cancelled: Event = field(default_factory=Event)
 
 
-def serve(connection, model, states, genders):
+def serve(connection, models, genders):
     connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-    connection.sendall(f"VOICES {len(genders)} {' '.join(genders)}\n".encode())
+    languages = " ".join(language for language in models if language != "english")
+    connection.sendall(f"VOICES {len(genders)} {' '.join(genders)} {languages}\n".encode())
     queue = deque()
     changed = Condition()
     active = None
@@ -125,7 +143,8 @@ def serve(connection, model, states, genders):
         connection.sendall(message.encode() + b"\n" + pcm)
 
     def speak(request):
-        key = (request.voice, request.stressed, request.text)
+        model, states = models[request.language]
+        key = (request.language, request.voice, request.stressed, request.text)
         if key in cache:
             cache.move_to_end(key)
             return cache[key]
@@ -150,10 +169,11 @@ def serve(connection, model, states, genders):
         # Convert and copy the complete line once to avoid synchronizing CUDA for each frame.
         pcm = (torch.cat(audio).float().clamp(-1, 1) * 32767).round().short().cpu()
         data = pcm.numpy().astype("<i2", copy=False).tobytes()
-        cache[key] = data
+        result = (model.sample_rate, data)
+        cache[key] = result
         if len(cache) > MAX_CACHED_LINES:
             cache.popitem(last=False)
-        return data
+        return result
 
     def work():
         nonlocal active
@@ -172,13 +192,13 @@ def serve(connection, model, states, genders):
                 if request is None:
                     continue
                 failure = None
-                pcm = None
+                audio = None
                 started = monotonic()
                 if monotonic() - request.created > STALE_SECONDS:
                     failure = "stale"
                 elif not request.cancelled.is_set():
                     try:
-                        pcm = speak(request)
+                        audio = speak(request)
                     except OSError:
                         raise
                     except Exception as error:
@@ -188,13 +208,14 @@ def serve(connection, model, states, genders):
                     active = None
                     if request.cancelled.is_set():
                         failure = "cleared"
-                if failure is None and (pcm is None or monotonic() - request.created > STALE_SECONDS):
+                if failure is None and (audio is None or monotonic() - request.created > STALE_SECONDS):
                     failure = "stale"
                 if failure:
                     send(f"FAIL {request.ident} {failure}")
                 else:
-                    send(f"AUDIO {request.ident} {model.sample_rate} {len(pcm) // 2}", pcm)
-                    log(f"say {request.ident} voice {request.voice}: {len(pcm) * 500 // model.sample_rate} ms audio"
+                    rate, pcm = audio
+                    send(f"AUDIO {request.ident} {rate} {len(pcm) // 2}", pcm)
+                    log(f"say {request.ident} {request.language} voice {request.voice}: {len(pcm) * 500 // rate} ms audio"
                         f" in {round((monotonic() - started) * 1000)} ms")
         except OSError:
             try:
@@ -222,8 +243,12 @@ def serve(connection, model, states, genders):
 
                 try:
                     command, ident, voice, stress, text = line.split(" ", 4)
-                    request = Request(int(ident), int(voice), float(stress) >= 0.5, text)
-                    if command != "SAY" or not 0 <= request.voice < len(states) or not text.strip():
+                    language = "english"
+                    if command == "SAYLANG":
+                        language, text = text.split(" ", 1)
+                    request = Request(int(ident), int(voice), float(stress) >= 0.5, text, language)
+                    if (command not in {"SAY", "SAYLANG"} or language not in models or
+                            not 0 <= request.voice < len(genders) or not text.strip()):
                         raise ValueError()
                 except ValueError:
                     log("invalid voice request")
@@ -247,14 +272,14 @@ def serve(connection, model, states, genders):
         worker.join()
 
 
-def load_and_warm(device, voice_count):
-    model = load_model().to(device).eval()
+def load_and_warm(device, voice_count, language="english"):
+    model = load_model(language).to(device).eval()
     states = [
-        tuple(model.get_state_for_audio_prompt(state_path(voice, stressed)) for stressed in (False, True))
+        tuple(model.get_state_for_audio_prompt(state_path(voice, stressed, language)) for stressed in (False, True))
         for voice in range(voice_count)
     ]
-    model.generate_audio(states[0][False], "Squad, ready to move. Stay with the team.")
-    model.generate_audio(states[0][True], "Contact, enemy infantry bearing two eight zero, one hundred meters!")
+    model.generate_audio(states[0][False], WARM_LINES[language][0])
+    model.generate_audio(states[0][True], WARM_LINES[language][1])
     return model, states
 
 
@@ -287,6 +312,18 @@ def run(device_name):
     genders = json.loads((ROOT / "ready").read_text(encoding="utf-8"))
     device, model, states = warm_for_device(torch.device(device_name), len(genders))
     log(f"Pocket TTS 18.2M ReFL ready on {device}, {len(genders)} voices")
+    models = {"english": (model, states)}
+    for language in RADIO_LANGUAGES:
+        stamp = language_root(language) / "ready"
+        if not stamp.is_file():
+            continue
+        try:
+            if json.loads(stamp.read_text(encoding="utf-8")) != genders:
+                raise ValueError("voice manifest differs from the main pack")
+            models[language] = load_and_warm(torch.device("cpu"), len(genders), language)
+            log(f"Pocket TTS {language} ready on CPU")
+        except (OSError, ValueError, RuntimeError) as error:
+            log(f"could not start {language} radio: {error}")
     if device.type == "cuda":
         log(f"CUDA allocator holding {torch.cuda.memory_reserved(device) // (1024 ** 2)} MiB after warm-up")
     with socket.socket() as listener:
@@ -295,7 +332,7 @@ def run(device_name):
         print(f"READY {listener.getsockname()[1]}", flush=True)
         connection, _ = listener.accept()
         with connection:
-            serve(connection, model, states, genders)
+            serve(connection, models, genders)
 
 
 def main():
@@ -303,10 +340,11 @@ def main():
     parser.add_argument("--parent", type=int)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--prepare", nargs=2, type=Path, metavar=("REFERENCES", "MANIFEST"))
+    parser.add_argument("--language", choices=("english", *RADIO_LANGUAGES), default="english")
     args = parser.parse_args()
     torch.set_num_threads(2)
     if args.prepare:
-        prepare(*args.prepare)
+        prepare(*args.prepare, args.language)
     else:
         if args.parent:
             watch_parent(args.parent)

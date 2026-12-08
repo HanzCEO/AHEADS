@@ -17,6 +17,7 @@
 param(
     [string]$GameDir = $env:RAVENFIELD_DIR,
     [string]$PocketModelRepo = $env:MISSIONGUNNER_POCKET_MODEL_REPO,
+    [ValidateSet('French', 'German')][string[]]$PocketRadioLanguages,
     [switch]$BuildOnly,
     [switch]$Package
 )
@@ -135,7 +136,8 @@ Copy-Item -LiteralPath $Devices -Destination $PocketDir -Force
 Copy-Item -LiteralPath (Join-Path $PocketSource 'server.py') -Destination $PocketDir -Force
 if ($PocketModelRepo) {
     & (Join-Path $PocketSource 'install.ps1') -ModelRepo $PocketModelRepo -Destination $PocketDir `
-        -References (Join-Path $ProjectRoot 'voice\build\references') -Manifest (Join-Path $PocketSource 'voices.json')
+        -References (Join-Path $ProjectRoot 'voice\build\references') -Manifest (Join-Path $PocketSource 'voices.json') `
+        -RadioLanguages $PocketRadioLanguages
 }
 
 if ($Package) {

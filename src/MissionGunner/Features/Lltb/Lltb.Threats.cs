@@ -349,12 +349,17 @@ namespace MissionGunner
                                                 "] " + SpeakerTag(speaker) + ": " + message);
             }
 
+            var radioContact = new RadioLocalization.Contact
+            {
+                Target = what, Direction = direction, Range = range, UnseenFire = threat.Pending == News.TakingFire,
+                Observing = observing, AirAttack = threat.Aircraft && !CalloutContext.IsAircraft(speaker.actor)
+            };
             threat.Reported = true;
             threat.ReportedBearing = observedBearing;
             threat.ReportedPosition = threat.Position;
             threat.Pending = News.None;
             _lastReport = Time.time;
-            PushChat(speaker.actor, message, !observing && StressedVoice);
+            PushChat(speaker.actor, message, !observing && StressedVoice, contact: radioContact);
         }
 
         /// <summary>A living squadmate close enough to the player that what it reports is the player's fight.</summary>

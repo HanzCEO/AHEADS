@@ -703,6 +703,11 @@ namespace MissionGunner
                     // The fire team is heard both where the men are and on the squad radio, in its
                     // own ear; the platoon net is radio only, in the other ear by default.
                     fields.Add(Slider(Lltb.CarryId, "Voice falloff range (m)", order++, Lltb.DefaultCarry, 20f, 500f, true));
+                    fields.Add(Choice(RadioLocalization.Team0Id, "Team 1 radio language", order++, RadioLocalization.Languages, 0));
+                    fields.Add(Choice(RadioLocalization.Team1Id, "Team 2 radio language", order++, RadioLocalization.Languages, 0));
+                    fields.Add(Choice(RadioLocalization.SquadEarId, "Squad radio ear", order++, RadioLocalization.Ears, 0));
+                    fields.Add(Choice(RadioLocalization.PlatoonEarId, "Platoon radio ear", order++, RadioLocalization.Ears, 2));
+                    fields.Add(Checkbox(RadioLocalization.SpatialId, "Squad members hear positional radio", order++, true));
                     fields.Add(new DropdownConfigurationField
                     {
                         id = DeviceField,

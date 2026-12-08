@@ -680,12 +680,13 @@ namespace MissionGunner
         /// in the speaker's team colour; the role stays in the diagnostics log. The line is also
         /// spoken in the speaker's voice, calm or stressed (<paramref name="stressed"/>).
         /// </summary>
-        private static void PushChat(Actor speaker, string message, bool stressed, bool platoon = false)
+        private static void PushChat(Actor speaker, string message, bool stressed, bool platoon = false,
+                                     RadioLocalization.Contact contact = null)
         {
             string name = speaker != null && !string.IsNullOrEmpty(speaker.name) ? speaker.name : "Squadmate";
             int team = speaker != null ? speaker.team : -1;
             PushChat(name, HudStyle.TeamColor(team), message);
-            Speak(speaker, message, stressed, platoon);
+            Speak(speaker, message, stressed, platoon, contact);
         }
 
         private static void PushChat(string speaker, Color speakerColor, string message)

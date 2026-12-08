@@ -4,15 +4,14 @@ param(
     [Parameter(Mandatory = $true)][string]$ModelRepo,
     [Parameter(Mandatory = $true)][string]$References,
     [Parameter(Mandatory = $true)][string]$Manifest,
-    [Parameter(Mandatory = $true)][string]$Destination
+    [Parameter(Mandatory = $true)][string]$Destination,
+    [ValidateSet('French', 'German')][string[]]$RadioLanguages
 )
 
 $ErrorActionPreference = 'Stop'
 $ModelRepo = (Resolve-Path -LiteralPath $ModelRepo).Path
-$Variant = Join-Path $ModelRepo 'languages\english_18m_refl_2026-10'
-
-function Resolve-ModelFile([string]$Name) {
-    $source = Get-Item -LiteralPath (Join-Path $Variant $Name)
+function Resolve-ModelFile([string]$Variant, [string]$Name) {
+    $source = Get-Item -LiteralPath (Join-Path (Join-Path $ModelRepo "languages\$Variant") $Name)
     if ($source.Length -gt 200) { return $source.FullName }
 
     $pointer = Get-Content -LiteralPath $source.FullName -Raw
@@ -31,8 +30,16 @@ function Resolve-ModelFile([string]$Name) {
     return $lfsFile
 }
 
-$weights = Resolve-ModelFile 'model.safetensors'
-$tokenizer = Resolve-ModelFile 'tokenizer.model'
+$weights = Resolve-ModelFile 'english_18m_refl_2026-10' 'model.safetensors'
+$tokenizer = Resolve-ModelFile 'english_18m_refl_2026-10' 'tokenizer.model'
+$packs = @{}
+foreach ($language in $RadioLanguages) {
+    $id = $language.ToLowerInvariant()
+    $packs[$id] = @{
+        Weights = Resolve-ModelFile $id 'model.safetensors'
+        Tokenizer = Resolve-ModelFile $id 'tokenizer.model'
+    }
+}
 if (-not (Test-Path -LiteralPath $References -PathType Container) -or
     -not (Test-Path -LiteralPath $Manifest -PathType Leaf)) {
     throw 'Supply the squad reference recordings and voice manifest before installing Pocket TTS.'
@@ -63,4 +70,15 @@ Copy-Item -LiteralPath $tokenizer -Destination (Join-Path $Destination 'tokenize
 
 & $python $server --prepare $References $Manifest
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $ready)) { throw 'Pocket TTS voice preparation failed.' }
+
+foreach ($id in $packs.Keys) {
+    $packDir = Join-Path $Destination "languages\$id"
+    New-Item -ItemType Directory -Force -Path $packDir | Out-Null
+    $packReady = Join-Path $packDir 'ready'
+    if (Test-Path -LiteralPath $packReady) { Remove-Item -LiteralPath $packReady }
+    Copy-Item -LiteralPath $packs[$id].Weights -Destination (Join-Path $packDir 'model.safetensors') -Force
+    Copy-Item -LiteralPath $packs[$id].Tokenizer -Destination (Join-Path $packDir 'tokenizer.model') -Force
+    & $python $server --prepare $References $Manifest --language $id
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $packReady)) { throw "Pocket TTS $id radio preparation failed." }
+}
 Write-Host "Pocket TTS deployed to $Destination" -ForegroundColor Green

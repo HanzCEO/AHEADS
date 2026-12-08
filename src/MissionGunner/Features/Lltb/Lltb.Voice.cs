@@ -248,7 +248,8 @@ namespace MissionGunner
         }
 
         /// <summary>Asks the server to speak a chat line in the actor's voice.</summary>
-        private static void Speak(Actor speaker, string message, bool stressed, bool platoon = false)
+        private static void Speak(Actor speaker, string message, bool stressed, bool platoon = false,
+                                  RadioLocalization.Contact contact = null)
         {
             if (_voice == null || !_voice.Connected || !VoiceOn || speaker == null ||
                 (!speaker.aiControlled && speaker != LocalPlayer.actor) ||
@@ -259,9 +260,13 @@ namespace MissionGunner
 
             // The chat box shows the line as it is written; the mouth says what a soldier would say
             // - "six niner" rather than "sixty nine", "anti air" rather than a noise. See Speech.
-            string spoken = Speech.Say(message);
+            int language = RadioLocalization.TeamLanguage(speaker.team);
+            string code = RadioLocalization.Code(language);
+            string translated = _voice.Supports(code) ? RadioLocalization.Translate(language, message, contact) : null;
+            string spoken = translated ?? Speech.Say(message);
 
-            int id = _voice.Say(VoiceFor(speaker), stressed && VoiceStressed.Value ? 1f : 0f, spoken);
+            int id = _voice.Say(VoiceFor(speaker), stressed && VoiceStressed.Value ? 1f : 0f, spoken,
+                translated != null ? code : "english");
             if (id >= 0)
             {
                 VoicePending[id] = new VoiceLine
@@ -498,7 +503,7 @@ namespace MissionGunner
         private static PlayingLine Play(VoiceLine line, bool leadsSquad)
         {
             bool radio = line.Speaker != LocalPlayer.actor;
-            bool spatial = radio && !leadsSquad;
+            bool spatial = radio && !leadsSquad && Mutators.Bool(Mutators.Feature.Voices, RadioLocalization.SpatialId, true);
             float[] samples = line.Pcm.Samples(radio);
             var clip = AudioClip.Create("MissionGunner voice", samples.Length, 1, line.Pcm.Rate, false);
             clip.SetData(samples, 0);
@@ -525,7 +530,7 @@ namespace MissionGunner
             }
             else if (radio)
             {
-                source.panStereo = line.Platoon ? 1f : -1f;
+                source.panStereo = RadioLocalization.Pan(line.Platoon);
             }
 
             double start = AudioSettings.dspTime + 0.05;
