@@ -743,13 +743,7 @@ namespace MissionGunner
                     fields.Add(Checkbox(Fx.FlashId, "Screen flash up close", order++, true));
                     break;
 
-                // The two things the player has to decide: which key does it, and how long a dropped
-                // weapon is worth walking back for. The key is a dropdown rather than a key field
-                // because the game's mutator panels have no key field; it saves an index, so
-                // `Inventory.KeyLabels` only ever grows.
                 case Feature.Inventory:
-                    fields.Add(Choice(Inventory.KeyId, "Drop / pick up key", order++, Inventory.KeyLabels, 0));
-                    fields.Add(Choice(Inventory.BackpackKeyId, "Open inventory key", order++, Inventory.KeyLabels, Inventory.DefaultBackpackKey));
                     fields.Add(Slider(Inventory.LifetimeId, "Items last (s)", order++, Inventory.DefaultLifetime, 10f, 300f, true));
                     fields.Add(Checkbox(Inventory.FootprintsId, "Use item dimensions in the backpack", order++, true));
                     break;

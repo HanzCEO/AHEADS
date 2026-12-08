@@ -83,35 +83,47 @@ namespace MissionGunner
                 data => data.strings, value => value ?? entry.Value);
         }
 
-        internal static Setting<KeyboardShortcut> Expose(Feature feature, string id, ConfigEntry<KeyboardShortcut> entry,
-            string label = null)
+        internal static KeyboardShortcut LegacyShortcut(Feature feature, string id, KeyboardShortcut fallback)
         {
-            string previous = null;
-            KeyboardShortcut shortcut = entry.Value;
-            return Expose(feature, entry, id, null,
-                order => TextField(id, label ?? entry.Definition.Key, order, entry.Value.Serialize()),
-                data => data.strings, value =>
-                {
-                    string text = (value ?? "").Trim();
-                    if (text == previous) { return shortcut; }
-                    previous = text;
-                    shortcut = entry.Value;
-                    if (text.Length == 0) { return shortcut; }
+            string text;
+            return _registered && ModManager.instance != null && Configuration(feature).strings.TryGetValue(id, out text)
+                ? AheadsInput.Parse(text, fallback) : fallback;
+        }
 
-                    try
-                    {
-                        var parsed = KeyboardShortcut.Deserialize(text);
-                        if (parsed.MainKey != KeyCode.None || string.Equals(text, "None", StringComparison.OrdinalIgnoreCase))
-                        {
-                            shortcut = parsed;
-                        }
-                    }
-                    catch (ArgumentException)
-                    {
-                        return shortcut;
-                    }
-                    return shortcut;
-                });
+        [HarmonyLib.HarmonyPatch(typeof(ConfigurationData), "Deserialize")]
+        private static class LegacyInputFields
+        {
+            private static bool Prefix(ConfigurationData __instance, string id, string text)
+            {
+                if (!_registered || ModManager.instance == null) { return true; }
+                Feature feature;
+                switch (id)
+                {
+                    case Inventory.KeyId:
+                    case Inventory.BackpackKeyId:
+                        feature = Feature.Inventory;
+                        break;
+                    case "ordersCommandMenuKey":
+                    case "ordersCoverKey":
+                    case "ordersBreakKey":
+                        feature = Feature.Brotherhood;
+                        break;
+                    case "platoonSupportKey": feature = Feature.Platoon; break;
+                    case "visorToggleKey": feature = Feature.HarpVisor; break;
+                    case "freelookKey": feature = Feature.ViewControls; break;
+                    case "blindFireKey":
+                    case "steadyAimKey": feature = Feature.WeaponHandling; break;
+                    default: return true;
+                }
+                if (!ReferenceEquals(__instance, Configuration(feature))) { return true; }
+                if (feature == Feature.Inventory)
+                {
+                    int index;
+                    if (int.TryParse(text, out index)) { __instance.dropdowns.Set(id, index); }
+                }
+                else { __instance.strings.Set(id, text); }
+                return false;
+            }
         }
 
         private static StringConfigurationField TextField(string id, string label, int order, string value)

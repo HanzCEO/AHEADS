@@ -263,9 +263,9 @@ namespace MissionGunner
                 if (CommandsEnabled.Value)
                 {
                     PushChat("Squad", HudStyle.TeamColor(player.team),
-                             "Fire team orders: " + CommandMenuKey.Value + " command menu, " +
-                             CoverKey.Value + " cover me, " +
-                             BreakKey.Value + " break contact. Shift + " + CoverKey.Value +
+                             "Fire team orders  " + AheadsInput.Label(AheadsInput.Action.CommandWheel) + " command menu, " +
+                             AheadsInput.Label(AheadsInput.Action.Cover) + " cover me, " +
+                             AheadsInput.Label(AheadsInput.Action.BreakContact) + " break contact. " + AheadsInput.Label(AheadsInput.Action.SupportGunner) +
                              " assigns the support rifleman to the aimed position.");
                 }
             }

@@ -12,7 +12,6 @@ namespace MissionGunner
         internal const string RescueId = "aiRescue";
         internal const string VarietyId = "damageVariation";
         internal const string ShellShockId = "shellShock";
-        internal const KeyCode AidKey = KeyCode.N;
         private const Mutators.Feature Feature = Mutators.Feature.Injuries;
         private const int Cover = 32769 | (1 << 12);
         private const float AidReach = 2.6f;
@@ -297,7 +296,7 @@ namespace MissionGunner
                 _held = null;
                 return;
             }
-            if (Input.GetKeyDown(AidKey)) { _held = AimedCasualty(player); _holdStarted = Time.time; }
+            if (AheadsInput.Pressed(AheadsInput.Action.Aid)) { _held = AimedCasualty(player); _holdStarted = Time.time; }
             if (_held == null || (!CanDrag(_held) && !HasWound(_held)) ||
                 Vector3.Distance(player.Position(), _held.Position()) > AidReach + 0.7f)
             {
@@ -305,7 +304,7 @@ namespace MissionGunner
                 return;
             }
             bool dragging = Time.time - _holdStarted >= DragDelay;
-            if (Input.GetKeyUp(AidKey))
+            if (!AheadsInput.Held(AheadsInput.Action.Aid))
             {
                 if (!dragging && _held.team == player.team && HasWound(_held) &&
                     (!RequireMedical || Inventory.SpendDressing() || SpendMedipack(player)))
@@ -314,7 +313,7 @@ namespace MissionGunner
                 }
                 _held = null;
             }
-            else if (Input.GetKey(AidKey) && dragging)
+            else if (dragging)
             {
                 Pull(_held, player.Position() - player.transform.forward.ToGround() * 1.05f);
             }

@@ -9,7 +9,6 @@ namespace MissionGunner
     internal static class Visor
     {
         internal static ConfigEntry<bool> Enabled;
-        internal static Mutators.Setting<KeyboardShortcut> ToggleKey;
         internal static Mutators.Setting<float> SpottingRange;
         internal static Mutators.Setting<float> SquadRange;
         internal static Mutators.Setting<bool> Diagnostic;
@@ -67,7 +66,7 @@ namespace MissionGunner
             var fps = LocalPlayer.controller;
             if (Available && GameManager.instance != null && player != null && !player.dead &&
                 fps != null && fps.inputEnabled && !GameManager.IsPaused() && !GameManager.gameplayIsFrozen &&
-                !PlayerView.Spectating() && ToggleKey.Value.IsDown())
+                !PlayerView.Spectating() && AheadsInput.Pressed(AheadsInput.Action.Visor))
             {
                 _wearing = !_wearing;
                 _nextRefresh = 0f;

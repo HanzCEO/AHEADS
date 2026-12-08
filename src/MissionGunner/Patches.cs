@@ -25,6 +25,7 @@ namespace MissionGunner
             private static void Postfix()
             {
                 Mutators.InvalidateActiveState();
+                AheadsInput.Migrate();
                 Lltb.OnVoiceSetupRestored();
             }
         }
@@ -711,10 +712,14 @@ namespace MissionGunner
         {
             private static bool Prefix(ref bool __result)
             {
-                if (!Input.GetKeyDown(KeyCode.Escape) || HudLayers.NativeScreen != HudScreen.Gameplay ||
-                    (!Inventory.CancelBackpackFromPause() && !Lltb.CancelCommandMenuFromPause() && !FieldMap.Cancel())) { return true; }
-                __result = false;
-                return false;
+                if (AheadsInputMenu.BlocksPause || (AheadsInput.Pressed(AheadsInput.Action.Dismiss) &&
+                    HudLayers.NativeScreen == HudScreen.Gameplay &&
+                    (Inventory.CancelBackpackFromPause() || Lltb.CancelCommandMenuFromPause() || FieldMap.Cancel())))
+                {
+                    __result = false;
+                    return false;
+                }
+                return true;
             }
         }
 

@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using BepInEx.Configuration;
 using HarmonyLib;
 using UnityEngine;
 
@@ -8,8 +7,6 @@ namespace MissionGunner
     internal static class WeaponHandling
     {
         internal const string JamId = "weaponJamChance";
-        internal static Mutators.Setting<KeyboardShortcut> BlindKey;
-        internal static Mutators.Setting<KeyboardShortcut> SteadyKey;
         private const Mutators.Feature Feature = Mutators.Feature.WeaponHandling;
         private const int SolidMask = 32769 | (1 << 12);
 
@@ -52,7 +49,7 @@ namespace MissionGunner
             _steadyActor = null;
             var player = LocalPlayer.actor;
             if (!On || player == null || !CanUse(player) || !player.IsAiming() ||
-                !Held(SteadyKey) || !PersonalWeapon(player.activeWeapon)) { return; }
+                !AheadsInput.Held(AheadsInput.Action.SteadyAim) || !PersonalWeapon(player.activeWeapon)) { return; }
             if (!Mutators.Active(Mutators.Feature.Stamina) || Stamina.Spend(player, Time.deltaTime * 0.085f))
             {
                 _steadyActor = player;
@@ -65,18 +62,6 @@ namespace MissionGunner
                 !actor.immersedInWater && Application.isFocused && HudLayers.GameplayInputAvailable;
         }
 
-        internal static bool Held(Mutators.Setting<KeyboardShortcut> setting)
-        {
-            if (setting == null) { return false; }
-            var shortcut = setting.Value;
-            if (shortcut.MainKey == KeyCode.None || !Input.GetKey(shortcut.MainKey)) { return false; }
-            foreach (var modifier in shortcut.Modifiers)
-            {
-                if (!Input.GetKey(modifier)) { return false; }
-            }
-            return true;
-        }
-
         private static bool Blind(Weapon weapon)
         {
             if (!On || !PersonalWeapon(weapon)) { return false; }
@@ -84,7 +69,7 @@ namespace MissionGunner
             if (actor.fallenOver || actor.IsOnLadder() || actor.immersedInWater) { return false; }
             if (!actor.aiControlled)
             {
-                return CanUse(actor) && actor.stance != Actor.Stance.Stand && Held(BlindKey);
+                return CanUse(actor) && actor.stance != Actor.Stance.Stand && AheadsInput.Held(AheadsInput.Action.BlindFire);
             }
             if (actor.stance == Actor.Stance.Stand) { return false; }
             Vector3 forward = actor.controller.FacingDirection().ToGround().normalized;

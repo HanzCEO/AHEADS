@@ -369,22 +369,9 @@ namespace MissionGunner
                 "Enables fire team drills, the squad command wheel, and infantry hold and defend orders."),
                 label: "Fire team orders enabled", header: "Fire Team Orders");
 
-            Lltb.CommandMenuKey = Mutators.Expose(Mutators.Feature.Brotherhood, "ordersCommandMenuKey", Config.Bind("Fire team orders", "Command menu key",
-                new KeyboardShortcut(KeyCode.B), "Open or close the squad command wheel."));
             Lltb.CommandMenuLayout = Mutators.Expose(Mutators.Feature.Brotherhood, "ordersCommandMenuLayout", Config.Bind("Fire team orders", "Command menu layout",
                 "Cover,Support,Break,Regroup,HoldHere,HoldThere",
                 "Six comma-separated actions clockwise from the top. Options: Cover, Support, Break, Regroup, HoldHere, HoldThere."));
-
-            Lltb.CoverKey = Mutators.Expose(Mutators.Feature.Brotherhood, "ordersCoverKey", Config.Bind(
-                "Fire team orders", "Cover me", new KeyboardShortcut(KeyCode.H),
-                "Leaves the squad's riflemen on overwatch where they are and sends them the way the " +
-                "player is going (the spot under the crosshair, or straight ahead). Press again to " +
-                "recall them."), label: "Cover me key");
-
-            Lltb.BreakKey = Mutators.Expose(Mutators.Feature.Brotherhood, "ordersBreakKey", Config.Bind(
-                "Fire team orders", "Break contact", new KeyboardShortcut(KeyCode.J),
-                "Runs the break-contact drill: the squad bounds back away from the enemy, one element " +
-                "covering while the other moves, then rallies on the player."), label: "Break contact key");
 
             Lltb.CoverSeconds = Mutators.Expose(Mutators.Feature.Brotherhood, "ordersCoverSeconds", Config.Bind(
                 "Fire team orders", "Riflemen cover for (seconds)", 120f,
@@ -446,11 +433,6 @@ namespace MissionGunner
                     "Squads in the platoon, your own included: yours and the nearest others. The rest of the " +
                     "team is not on the net. A real platoon is 2 to 4 squads.",
                     new AcceptableValueRange<int>(Platoon.MinSquads, Platoon.MaxSquads))));
-
-            Platoon.SupportKey = Mutators.Expose(Mutators.Feature.Platoon, "platoonSupportKey", Config.Bind(
-                "Platoon coordination", "Call for support", new KeyboardShortcut(KeyCode.N),
-                "Calls in the spot under your crosshair: the nearest free platoon squad answers and moves to " +
-                "flank it, or says it is committed."), label: "Call for support key");
 
             Platoon.Diagnostic = Mutators.Expose(Mutators.Feature.Platoon, "platoonDiagnostic", Config.Bind(
                 "Platoon coordination", "Log diagnostics", false,
@@ -525,9 +507,6 @@ namespace MissionGunner
                     "them. Nothing is marked without line of sight.",
                     new AcceptableValueRange<float>(0f, 2000f))), label: "Spotting range (m)");
 
-            Visor.ToggleKey = Mutators.Expose(Mutators.Feature.HarpVisor, "visorToggleKey", Config.Bind("Harp visor", "Toggle key", new KeyboardShortcut(KeyCode.P),
-                "Toggle visor display during play. Does not change the mutator or bot perception rules."));
-
             Visor.SquadRange = Mutators.Expose(Mutators.Feature.HarpVisor, "visorSquadRange", Config.Bind(
                 "Harp visor", "Squad range (metres)", 400f,
                 new ConfigDescription(
@@ -582,18 +561,9 @@ namespace MissionGunner
             Inventory.Enabled = Config.Bind(
                 "Inventory system", "Enabled", true,
                 "Master switch for the backpack, nearby loot, quick weapon pickup and bot kit drops. " +
-                "Controls and item lifetime are on the AHEADS: Inventory mutator.");
+                "Item lifetime is on the inventory mutator. Key bindings are in Settings > INPUTS > AHEADS.");
             Inventory.RegisterBuiltInItems();
-
-            ViewControls.LookKey = Mutators.Expose(Mutators.Feature.ViewControls, "freelookKey",
-                Config.Bind("View controls", "Freelook key", new KeyboardShortcut(KeyCode.Mouse4),
-                    "Hold while on foot to look around without turning the weapon."));
-            WeaponHandling.BlindKey = Mutators.Expose(Mutators.Feature.WeaponHandling, "blindFireKey",
-                Config.Bind("Weapon handling", "Blind fire key", new KeyboardShortcut(KeyCode.X),
-                    "Hold while crouched or prone to raise the weapon."));
-            WeaponHandling.SteadyKey = Mutators.Expose(Mutators.Feature.WeaponHandling, "steadyAimKey",
-                Config.Bind("Weapon handling", "Steady aim key", new KeyboardShortcut(KeyCode.Mouse3),
-                    "Hold while aiming to steady the weapon. Uses stamina if the stamina mutator is active."));
+            AheadsInput.Bind(Config);
 
             Penetration.Enabled = Config.Bind(
                 "Shoot through walls", "Enabled", true,
@@ -686,6 +656,7 @@ namespace MissionGunner
             SceneManager.sceneLoaded -= OnSceneLoaded;
             Application.quitting -= Lltb.StopVoice;
             Lltb.StopVoice();
+            AheadsInputMenu.DestroyMenu();
             Mutators.RemoveFromPicker();
             ViewControls.Detach();
             EarPro.Reset();

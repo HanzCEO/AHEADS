@@ -25,8 +25,7 @@ namespace MissionGunner
     ///   * <b>Bots leave their kit behind.</b> A bot that dies drops everything it was carrying, at
     ///     the spot it fell.
     ///
-    /// The backpack and vicinity panel share the same ground items and ammo handling. The keys
-    /// and how long the kit stays on the ground are on the mutator's settings button. The
+    /// The backpack and vicinity panel share the same ground items and ammo handling. The mutator controls loot lifetime, and the Inputs menu controls keys. The
     /// config file keeps only the master switch, like every other feature.
     ///
     /// <b>How the items are made.</b> A mod cannot ship a prefab, so the game's own weapon prefab is
@@ -51,36 +50,21 @@ namespace MissionGunner
 
         internal const float DefaultLifetime = 90f;
 
-        /// <summary>
-        /// The keys the one action can be put on, in the order the settings dropdown lists them.
-        ///
-        /// The dropdown saves an index, not a name, so this table may only be appended to: inserting
-        /// or reordering a key would silently move every saved setup's key to a different one.
-        /// </summary>
-        internal static readonly string[] KeyLabels =
-        {
-            "F", "G", "H", "J", "K", "B", "V", "N", "M", "T", "Y", "U", "I", "O", "P", "L",
-            "X", "C", "R", "Z", "Q", "E"
-        };
-
-        private static readonly KeyCode[] KeyValues =
+        // Keep the old dropdown order so saved match indices can be migrated.
+        private static readonly KeyCode[] LegacyKeys =
         {
             KeyCode.F, KeyCode.G, KeyCode.H, KeyCode.J, KeyCode.K, KeyCode.B, KeyCode.V, KeyCode.N,
             KeyCode.M, KeyCode.T, KeyCode.Y, KeyCode.U, KeyCode.I, KeyCode.O, KeyCode.P, KeyCode.L,
             KeyCode.X, KeyCode.C, KeyCode.R, KeyCode.Z, KeyCode.Q, KeyCode.E
         };
 
-        private static int KeyIndex
+        internal static BepInEx.Configuration.KeyboardShortcut LegacyInput(bool backpack)
         {
-            get { return Mathf.Clamp(Mutators.Dropdown(Mutators.Feature.Inventory, KeyId, 0), 0, KeyLabels.Length - 1); }
+            int fallback = backpack ? 9 : 0;
+            int index = Mutators.Dropdown(Mutators.Feature.Inventory, backpack ? BackpackKeyId : KeyId, fallback);
+            return new BepInEx.Configuration.KeyboardShortcut(LegacyKeys[index >= 0 && index < LegacyKeys.Length ? index : fallback]);
         }
 
-        internal static string KeyLabel
-        {
-            get { return KeyLabels[KeyIndex]; }
-        }
-
-        /// <summary>How long a dropped item stays on the ground before it is cleaned up.</summary>
         internal static float ItemSeconds
         {
             get { return Mutators.Range(Mutators.Feature.Inventory, LifetimeId, DefaultLifetime); }
@@ -173,12 +157,13 @@ namespace MissionGunner
                 return;
             }
 
-            if (!Input.GetKeyDown(KeyValues[KeyIndex]))
+            bool takeAmmo = AheadsInput.Pressed(AheadsInput.Action.Scavenge);
+            if (!takeAmmo && !AheadsInput.Pressed(AheadsInput.Action.Pickup))
             {
                 return;
             }
 
-            if (Use(player))
+            if (Use(player, takeAmmo))
             {
                 GameUse.Claim(player);
             }
@@ -220,7 +205,7 @@ namespace MissionGunner
         }
 
         /// <summary>Does what the key means now. True when the press was ours and the game must not also act on it.</summary>
-        private static bool Use(Actor player)
+        private static bool Use(Actor player, bool takeAmmo)
         {
             bool gameUse = GameUse.PressedThisFrame();
 
@@ -231,7 +216,7 @@ namespace MissionGunner
             // An item under the crosshair wins: the prompt has already said what the key will do.
             if (target != null)
             {
-                PickUp(player, target, AmmoModifierHeld());
+                PickUp(player, target, takeAmmo);
                 return gameUse;
             }
 
@@ -242,7 +227,7 @@ namespace MissionGunner
                 return false;
             }
 
-            return !AmmoModifierHeld() && Drop(player, camera) && gameUse;
+            return !takeAmmo && Drop(player, camera) && gameUse;
         }
 
         internal static void OnWeaponUsed(Weapon weapon)
@@ -337,11 +322,6 @@ namespace MissionGunner
         // ------------------------------------------------------------------ pick up
 
         private enum PickupAction { Equip, Store, TakeAmmo, AmmoUnavailable }
-
-        private static bool AmmoModifierHeld()
-        {
-            return Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
-        }
 
         private static PickupAction Intent(Actor player, InventoryItem item, bool takeAmmo, out Weapon receiver)
         {
@@ -1170,13 +1150,13 @@ namespace MissionGunner
             }
 
             Weapon receiver;
-            var intent = Intent(player, item, AmmoModifierHeld(), out receiver);
+            var intent = Intent(player, item, AheadsInput.ModifierActive(AheadsInput.Action.Scavenge), out receiver);
             string name = (item.Definition != null ? item.Definition.Name : NameOf(item.Entry)).ToUpperInvariant();
             string text;
             Color color = new Color(1f, 1f, 1f, 0.9f);
             if (intent == PickupAction.TakeAmmo)
             {
-                text = "ALT + " + KeyLabel + "   TAKE AMMO   " + name;
+                text = AheadsInput.Label(AheadsInput.Action.Scavenge) + "   TAKE AMMO   " + name;
             }
             else if (intent == PickupAction.AmmoUnavailable)
             {
@@ -1193,7 +1173,7 @@ namespace MissionGunner
             }
             else
             {
-                text = KeyLabel + (intent == PickupAction.Store ? "   STOW   " : "   PICK UP   ") + name;
+                text = AheadsInput.Label(AheadsInput.Action.Pickup) + (intent == PickupAction.Store ? "   STOW   " : "   PICK UP   ") + name;
             }
 
             HudStyle.Text(new Rect(0f, Screen.height * 0.5f + 42f * scale, Screen.width, 22f * scale),

@@ -17,7 +17,7 @@ namespace MissionGunner
     ///     reference points, or by bearing and range from the reporting squad when none is near.
     ///   * Support. When <see cref="Tactics"/> sends one squad round the flank of another's contact,
     ///     the pinned squad asks for help and the helper answers. The player can ask too: the
-    ///     <see cref="SupportKey"/> marks the spot under the crosshair, and the nearest free platoon
+    ///     the support shortcut marks the spot under the crosshair, and the nearest free platoon
     ///     squad answers and moves to flank it, or says it cannot.
     ///   * Objectives. A platoon squad near an objective says when the team takes it or loses it.
     ///   * Movement. A platoon squad given a new attack or defend order says where it is going.
@@ -49,7 +49,6 @@ namespace MissionGunner
 
         internal static Mutators.Setting<float> Range;
         internal static Mutators.Setting<int> Squads;
-        internal static Mutators.Setting<KeyboardShortcut> SupportKey;
         internal static Mutators.Setting<bool> Diagnostic;
 
         private const float NetGap = 4f;
@@ -278,7 +277,7 @@ namespace MissionGunner
 
             // The platoon net stays live while the player is dead - they hear it from where they
             // fell - but a dead man does not call for support.
-            if (!player.dead && SupportKey.Value.IsDown())
+            if (!player.dead && AheadsInput.Pressed(AheadsInput.Action.PlatoonSupport))
             {
                 RequestSupport();
             }

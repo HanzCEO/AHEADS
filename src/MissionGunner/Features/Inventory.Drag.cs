@@ -78,7 +78,7 @@ namespace MissionGunner
                     {
                         CancelDrag();
                     }
-                    else if (Input.GetKeyDown(KeyCode.R) && _drag.Shape.CanRotate)
+                    else if (AheadsInput.Pressed(AheadsInput.Action.Rotate) && _drag.Shape.CanRotate)
                     {
                         _drag.Shape.Rotated = !_drag.Shape.Rotated;
                         Vector2 grip = _drag.Grip;
@@ -86,7 +86,16 @@ namespace MissionGunner
                     }
                     MoveDrag(pointer);
                 }
-                else { UpdateTooltip(pointer); }
+                else
+                {
+                    UpdateTooltip(pointer);
+                    if (Application.isFocused && _hover != null && AheadsInput.Pressed(AheadsInput.Action.UseItem))
+                    {
+                        var supply = _hover.Supply ?? _hover.Stored;
+                        if (supply != null && supply.Item != null && supply.Item.OnUse != null &&
+                            !UseSupply(_player, supply, _hover.Slot)) { Notice("Cannot use this item now."); }
+                    }
+                }
 
                 if (_drag == null)
                 {
@@ -264,7 +273,7 @@ namespace MissionGunner
                         }
                         return "Release to equip";
                     case Destination.Ground: return target.Valid ? "Release to drop at your feet" : "Drag loot to your backpack or equipment";
-                    default: return "Drag over a destination     /     R  Rotate";
+                    default: return "Drag over a destination     /     " + AheadsInput.Label(AheadsInput.Action.Rotate) + "  Rotate";
                 }
             }
 
@@ -373,17 +382,6 @@ namespace MissionGunner
             {
                 if (_drag != null || !Application.isFocused || HudLayers.Foreground != HudScreen.Inventory ||
                     !CanAct(_player) || !TileIsLive(tile)) { return; }
-                if (data.button == PointerEventData.InputButton.Right)
-                {
-                    var supply = tile.Supply ?? tile.Stored;
-                    _lastClickItem = null;
-                    if (supply != null && supply.Item != null && supply.Item.OnUse != null &&
-                        !UseSupply(_player, supply, tile.Slot))
-                    {
-                        Notice("Cannot use this item now.");
-                    }
-                    return;
-                }
                 if (data.button != PointerEventData.InputButton.Left) { return; }
                 object item = (object)tile.Ground ?? (object)tile.Weapon ?? tile.Supply ?? tile.Stored;
                 float now = Time.unscaledTime;
@@ -428,7 +426,7 @@ namespace MissionGunner
                 if (definition != null)
                 {
                     _tooltipDetail.text = definition.Category;
-                    _tooltipAction.text = definition.OnUse != null ? "Right-click to use" : "";
+                    _tooltipAction.text = "";
                 }
                 else
                 {
@@ -443,14 +441,16 @@ namespace MissionGunner
                         (pack != null ? "   ·   " + pack.Ready + "/" + (pack.Count - 1) + " spare mags loaded" : "");
                     _tooltipAction.text = "";
                 }
+                string useHint = definition != null && definition.OnUse != null ?
+                    " / " + AheadsInput.Label(AheadsInput.Action.UseItem) + " to use" : "";
                 if (_hover.Ground != null) { _tooltipAction.text = "Double-click to stow"; }
                 else if (_hover.Slot >= 0)
                 {
-                    _tooltipAction.text = definition != null && definition.OnUse != null ? "Double-click to stow / Right-click to use" : "Double-click to stow";
+                    _tooltipAction.text = "Double-click to stow" + useHint;
                 }
                 else
                 {
-                    _tooltipAction.text = definition != null && definition.OnUse != null ? "Double-click to equip / Right-click to use" : "Double-click to equip";
+                    _tooltipAction.text = "Double-click to equip" + useHint;
                 }
 
                 Rect safe = Overlay.Safe;

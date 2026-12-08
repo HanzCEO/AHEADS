@@ -18,13 +18,15 @@ namespace MissionGunner
         private static float _feedbackUntil;
         internal static bool Open { get { return _controller != null; } }
 
+        internal static bool UsesGameMapKey { get { return Mutators.Bool(Feature, ReplaceId, true); } }
+
         private static bool Replace
         {
             get
             {
                 var player = LocalPlayer.actor;
                 return player != null && !player.dead && Mutators.Active(Feature) &&
-                    Mutators.Bool(Feature, ReplaceId, true) && !PlayerView.Spectating();
+                    UsesGameMapKey && AheadsInput.IsBound(AheadsInput.Action.FieldMap) && !PlayerView.Spectating();
             }
         }
 
@@ -64,11 +66,10 @@ namespace MissionGunner
                 return;
             }
 
-            bool pressed = Application.isFocused && (Replace ?
-                SteelInput.GetInput(SteelInput.KeyBinds.Map).GetButtonDown() : Input.GetKeyDown(KeyCode.P));
+            bool pressed = Application.isFocused && AheadsInput.Pressed(AheadsInput.Action.FieldMap);
             if (Open)
             {
-                if (pressed || Input.GetKeyDown(KeyCode.Escape)) { Cancel(); }
+                if (pressed || AheadsInput.Pressed(AheadsInput.Action.Dismiss)) { Cancel(); }
                 return;
             }
             if (!pressed || _closedFrame == Time.frameCount || HudLayers.Foreground != HudScreen.Gameplay ||
@@ -88,9 +89,10 @@ namespace MissionGunner
             if (!Open || minimap == null || player == null) { return; }
             Rect map = MapRect();
             var evt = Event.current;
-            if (evt.type == EventType.MouseDown && map.Contains(evt.mousePosition) && (evt.button == 0 || evt.button == 1))
+            bool support = AheadsInput.MatchesEvent(AheadsInput.Action.MapSupport, evt);
+            if (map.Contains(evt.mousePosition) && (support || AheadsInput.MatchesEvent(AheadsInput.Action.MapHold, evt)))
             {
-                SetMarker(map, evt.mousePosition, evt.button == 1);
+                SetMarker(map, evt.mousePosition, support);
                 evt.Use();
             }
             if (evt.type != EventType.Repaint) { return; }

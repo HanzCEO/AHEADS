@@ -64,12 +64,23 @@ three keep running. That is the difference from unticking a mutator - the featur
 survive, so a later match with it on again has your sliders and dropdowns back.
 
 Use each mutator's settings button in Instant Action to change its gameplay settings and save
-them with your match setup. Vision Pro includes compass width, visor ranges and the visor toggle
-key. Bot Mechanics includes navigation, route variation, concealment, ragdoll stance and milsim
-movement controls. Suppression includes the player effects and the bots' reactions. The Brotherhood
-includes fire team size, order keys and wheel layout, radio timings, voice volume, tactics and
-platoon controls. Use a Unity key name such as `B` or `F6` in a shortcut field, or enter `None`
-to disable it.
+them with your match setup. Vision Pro includes compass width and visor ranges. Bot Mechanics
+includes navigation, route variation, concealment, ragdoll stance and milsim movement controls.
+Suppression includes player effects and bot reactions. The Brotherhood includes fire team size,
+wheel layout, voice volume, tactics and platoon controls.
+
+### AHEADS input bindings
+
+Open **Settings > INPUTS > AHEADS** to change the shortcuts for every AHEADS feature. Select the
+current binding, then press a key or chord. Click the capture area to use a mouse button.
+**Unbind** clears the action and **Default** restores its standard binding. Changes save immediately
+and apply across matches. Shared keys stay assigned, and their rows name the other AHEADS or
+Ravenfield actions using the same key.
+
+AHEADS imports shortcuts from your last saved Instant Action setup and older config entries
+on the first content load. Changes made in Inputs take precedence over those old settings.
+The default ammo shortcut follows the pickup key with Alt. The default support rifleman shortcut
+follows Cover me with Shift. Set either action directly to give it an independent binding.
 
 Where a feature table below lists a BepInEx config section, its gameplay values seed the corresponding
 mutator controls. Saved match values take precedence. Config master switches still gate their
@@ -649,8 +660,8 @@ friendly objective and keeps them there. The fire team HUD shows how many squadm
 deploying and flags anyone who had to hold short. The squad holds until you give a new order
 or regroup. With Squad Voices enabled, the player character speaks the orders.
 
-In **Fire Team Orders** on **The Brotherhood**, change `Command menu key` to rebind the
-wheel. `Command menu layout` lists the six actions clockwise from the top. Use `Cover`, `Support`,
+Change the wheel shortcut under **Settings > INPUTS > AHEADS**. On **The Brotherhood** mutator,
+`Command menu layout` lists the six actions clockwise from the top. Use `Cover`, `Support`,
 `Break`, `Regroup`, `HoldHere` and `HoldThere`, separated by commas. Existing four-entry layouts
 keep their configured actions and gain the two hold orders.
 
@@ -755,14 +766,11 @@ they were told to hold and check it again if fire comes from another direction. 
 cover protects them, they crouch where they are. A new move, attack, defend, regroup or vehicle
 order supersedes the drill from either the field or the commander map.
 
-The two drills live in the config's `[Fire team orders]` section rather than on a mutator - they are
-key binds and a drill length, not a way of playing the match.
+The drill timing and diagnostics use the config's `[Fire team orders]` section.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `Enabled` | `true` | Master switch for both drills. |
-| `Cover me` | `H` | Leaves the riflemen on overwatch. |
-| `Break contact` | `J` | Runs the break drill. |
 | `Riflemen cover for (seconds)` | `120` | The longest the riflemen hold before rejoining. They come back when the move is over, or at once if the key is pressed again. |
 | `Log diagnostics` | `false` | Logs every drill - who holds where, who bounds where, and when it ends. |
 
@@ -1330,7 +1338,6 @@ Under `[Harp visor]`.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `Enabled` | `true` | Master switch. |
-| `Toggle key` | `P` | Switches the visor display on and off during play. |
 | `Spotting range (metres)` | `350` | Enemies further away than this are not marked. Magnified while aiming. |
 | `Squad range (metres)` | `400` | How far away a squadmate is still marked. 0 turns the markers off. |
 | `Log diagnostics` | `false` | Logs the visor finding no camera, which happens while a level loads. |
@@ -1661,8 +1668,6 @@ On the `Inventory` mutator's settings button.
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `Enabled` | on | The feature's box on the mutator. |
-| `Drop / pick up key` | `F` | The one key. `G`, `H`, `J`, `K`, `B`, `V`, `N`, `M`, `T`, `Y`, `U`, `I`, `O`, `P`, `L`, `X`, `C`, `R`, `Z`, `Q`, `E` are the alternatives. |
-| `Open inventory key` | `T` | Opens or closes the inventory panel. Saved key choices still apply. |
 | `Items last (s)` | `90` | How long dropped kit stays on the ground before it is cleaned up. 10 to 300. |
 
 Under `[Inventory system]` in the config.
@@ -1867,7 +1872,7 @@ steady the weapon, which spends stamina when the Stamina mutator is active. Hold
 crouched or prone to blind-fire with the weapon raised. Press Reload to clear a malfunction.
 Hold Mouse 4 while on foot to freelook without turning your weapon. View Controls also offers
 horizon stabilization and an option to hide damage direction and the kill feed. Rebind the held
-controls on their mutator settings panels.
+controls under **Settings > INPUTS > AHEADS**.
 
 **Casualty view and suppression.** Nerve System offers a first-person downed view and vignette
 before its existing death effect. Suppression can apply temporary blast knockdowns and can

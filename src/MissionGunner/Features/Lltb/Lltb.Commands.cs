@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using BepInEx.Configuration;
 using UnityEngine;
 
 namespace MissionGunner
@@ -40,8 +39,6 @@ namespace MissionGunner
     internal static partial class Lltb
     {
         internal static Mutators.Setting<bool> CommandsEnabled;
-        internal static Mutators.Setting<KeyboardShortcut> CoverKey;
-        internal static Mutators.Setting<KeyboardShortcut> BreakKey;
         internal static Mutators.Setting<float> CoverSeconds;
         internal static Mutators.Setting<bool> CommandDiagnostic;
 
@@ -408,18 +405,9 @@ namespace MissionGunner
 
             if (CommandsEnabled.Value && HudLayers.GameplayInputAvailable)
             {
-                // BepInEx's KeyboardShortcut.IsDown is GetKeyDown (this frame), not "held", so one
-                // press runs the drill once.
-                if (CoverKey.Value.IsDown())
-                {
-                    if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) { AssignSupport(); }
-                    else { CoverMe(); }
-                }
-
-                if (BreakKey.Value.IsDown())
-                {
-                    BreakContact();
-                }
+                if (AheadsInput.Pressed(AheadsInput.Action.SupportGunner)) { AssignSupport(); }
+                else if (AheadsInput.Pressed(AheadsInput.Action.Cover)) { CoverMe(); }
+                if (AheadsInput.Pressed(AheadsInput.Action.BreakContact)) { BreakContact(); }
             }
 
             ReleaseExpired();

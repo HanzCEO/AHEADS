@@ -7,7 +7,6 @@ namespace MissionGunner
     internal static partial class Inventory
     {
         internal const string BackpackKeyId = "backpackKey";
-        internal const int DefaultBackpackKey = 9; // T in the existing key dropdown.
         internal const string FootprintsId = "backpackFootprints";
         private static readonly InventoryGrid Backpack = new InventoryGrid();
         private static FpsActorController _backpackController;
@@ -60,15 +59,6 @@ namespace MissionGunner
             InventoryApi.Register(FieldDressing);
         }
 
-        private static int BackpackKeyIndex
-        {
-            get
-            {
-                return Mathf.Clamp(Mutators.Dropdown(Mutators.Feature.Inventory, BackpackKeyId, DefaultBackpackKey),
-                    0, KeyValues.Length - 1);
-            }
-        }
-
         private static void TickBackpack()
         {
             var player = LocalPlayer.actor;
@@ -82,11 +72,11 @@ namespace MissionGunner
                 return;
             }
 
-            bool pressed = Application.isFocused && Input.GetKeyDown(KeyValues[BackpackKeyIndex]);
+            bool pressed = Application.isFocused && AheadsInput.Pressed(AheadsInput.Action.Inventory);
             if (_backpackController != null)
             {
-                if (KeyValues[BackpackKeyIndex] == KeyCode.R && _backpackView.Dragging) { pressed = false; }
-                if (Input.GetKeyDown(KeyCode.Escape) || pressed)
+                if (_backpackView.Dragging && AheadsInput.Pressed(AheadsInput.Action.Rotate)) { pressed = false; }
+                if (AheadsInput.Pressed(AheadsInput.Action.Dismiss) || pressed)
                 {
                     _cancelBackpackFrame = Time.frameCount;
                     CloseBackpack();

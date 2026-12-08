@@ -49,7 +49,14 @@ namespace MissionGunner
         private sealed partial class BackpackView
         {
             private static readonly string[] EquipmentLabels = { "Primary", "Sidearm", "Gear 1", "Gear 2", "Gear 3" };
-            private const string Controls = "Drag to move     /     R  Rotate     /     Double-click  Quick transfer     /     Right-click  Use";
+            private static string Controls
+            {
+                get
+                {
+                    return "Drag to move     /     " + AheadsInput.Label(AheadsInput.Action.Rotate) +
+                        "  Rotate     /     Double-click  Quick transfer     /     " + AheadsInput.Label(AheadsInput.Action.UseItem) + "  Use";
+                }
+            }
 
             internal readonly TacticalOverlay Overlay = new TacticalOverlay("MissionGunner.Inventory", HudLayers.InventoryOrder, true);
             private readonly Panel _vicinity;
@@ -159,7 +166,7 @@ namespace MissionGunner
                 }
                 if (localEvents != null) { localEvents.enabled = EventSystem.current == null || EventSystem.current == localEvents; }
                 Overlay.Open();
-                _close.text = KeyLabels[BackpackKeyIndex] + "   Close";
+                _close.text = AheadsInput.Label(AheadsInput.Action.Inventory) + "   Close";
                 _resetScroll = true;
                 _dirty = true;
                 _noticeUntil = 0f;

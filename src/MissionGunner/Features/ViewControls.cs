@@ -1,4 +1,3 @@
-using BepInEx.Configuration;
 using HarmonyLib;
 using UnityEngine;
 
@@ -9,7 +8,6 @@ namespace MissionGunner
         internal const string HideCombatHudId = "hideCombatHud";
         internal const string HorizonId = "horizonStabilization";
         internal const string CasualtyViewId = "firstPersonCasualty";
-        internal static Mutators.Setting<KeyboardShortcut> LookKey;
         private const Mutators.Feature Feature = Mutators.Feature.ViewControls;
 
         private static FpsActorController _casualtyView;
@@ -52,7 +50,7 @@ namespace MissionGunner
                 var fps = LocalPlayer.controller;
                 return On && actor != null && fps != null && !actor.dead && !actor.fallenOver && !actor.IsSeated() &&
                     !actor.IsOnLadder() && !actor.IsAiming() && fps.fpCamera != null && fps.fpCamera.enabled &&
-                    Application.isFocused && HudLayers.GameplayInputAvailable && WeaponHandling.Held(LookKey);
+                    Application.isFocused && HudLayers.GameplayInputAvailable && AheadsInput.Held(AheadsInput.Action.Freelook);
             }
         }
 

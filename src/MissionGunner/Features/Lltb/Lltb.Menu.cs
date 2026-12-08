@@ -1,6 +1,4 @@
 using System;
-using BepInEx;
-using BepInEx.Configuration;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -8,15 +6,18 @@ namespace MissionGunner
 {
     internal static partial class Lltb
     {
-        internal static Mutators.Setting<KeyboardShortcut> CommandMenuKey;
         internal const string OverrideCommandId = "overrideNativeCommand";
+        internal static bool UsesGameCommandKey
+        {
+            get { return Mutators.Bool(Mutators.Feature.Brotherhood, OverrideCommandId, false); }
+        }
         internal static bool OverrideVanillaCommand
         {
             get
             {
                 var player = LocalPlayer.actor;
                 return player != null && !player.dead && On && CommandsEnabled != null && CommandsEnabled.Value &&
-                    Mutators.Bool(Mutators.Feature.Brotherhood, OverrideCommandId, false) &&
+                    UsesGameCommandKey && AheadsInput.IsBound(AheadsInput.Action.CommandWheel) &&
                     HudLayers.NativeScreen == HudScreen.Gameplay;
             }
         }
@@ -62,15 +63,15 @@ namespace MissionGunner
 
             if (_commandMenuOpen)
             {
-                if (Input.GetKeyDown(KeyCode.Escape) || CommandMenuPressed())
+                if (AheadsInput.Pressed(AheadsInput.Action.Dismiss) || AheadsInput.Pressed(AheadsInput.Action.CommandWheel))
                 {
                     _cancelCommandMenuFrame = Time.frameCount;
                     CloseCommandMenu();
                     return;
                 }
                 _menuHover = _commandView.Update(Input.mousePosition);
-                if (Input.GetMouseButtonDown(0)) { _menuPending = _menuHover; }
-                if (_menuPending >= 0 && !Input.GetMouseButton(0))
+                if (AheadsInput.Pressed(AheadsInput.Action.ConfirmOrder)) { _menuPending = _menuHover; }
+                if (_menuPending >= 0 && !AheadsInput.Held(AheadsInput.Action.ConfirmOrder))
                 {
                     if (_menuHover == _menuPending)
                     {
@@ -83,7 +84,7 @@ namespace MissionGunner
                 return;
             }
 
-            if (!Inventory.BackpackClosedThisFrame && !fps.IsCursorFree() && CommandMenuPressed())
+            if (!Inventory.BackpackClosedThisFrame && !fps.IsCursorFree() && AheadsInput.Pressed(AheadsInput.Action.CommandWheel))
             {
                 ParseMenuLayout();
                 if (_commandView == null || _commandView.Overlay.Root == null) { _commandView = new CommandMenuView(); }
@@ -98,22 +99,6 @@ namespace MissionGunner
                 Cursor.visible = true;
                 _menuHover = _commandView.Update(Input.mousePosition);
             }
-        }
-
-        private static bool CommandMenuPressed()
-        {
-            if (OverrideVanillaCommand && SteelInput.GetInput(SteelInput.KeyBinds.Call).GetButtonDown()) { return true; }
-            if (CommandMenuKey == null) { return false; }
-            var shortcut = CommandMenuKey.Value;
-            var input = UnityInput.Current;
-            if (shortcut.MainKey == KeyCode.None || !input.GetKeyDown(shortcut.MainKey)) { return false; }
-
-            // Require the configured chord while allowing unrelated movement or stance keys.
-            foreach (var modifier in shortcut.Modifiers)
-            {
-                if (!input.GetKey(modifier)) { return false; }
-            }
-            return true;
         }
 
         internal static void CloseCommandMenu()
@@ -218,7 +203,7 @@ namespace MissionGunner
                 _rule = TacticalOverlay.Block(root, "Divider", TacticalOverlay.Hairline);
                 _hint = TacticalOverlay.Label(root, "Description", 14, TacticalOverlay.Muted, TextAnchor.MiddleCenter);
                 _cancel = TacticalOverlay.SingleLine(root, "Close shortcut", 14, TacticalOverlay.Muted, TextAnchor.MiddleCenter);
-                _cancel.text = "ESC  Close";
+                _cancel.text = AheadsInput.Label(AheadsInput.Action.Dismiss) + "  Close";
             }
 
             private RawImage Picture(string name, Texture texture)
