@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
@@ -10,8 +9,6 @@ namespace MissionGunner
     internal static partial class Ammunition
     {
         private const string MagazineAsset = "MissionGunner.MagazineNextgenSilhouette.png";
-        // Magazine Nextgen displays its 128 x 256 texture in a 43 x 51 UI rectangle.
-        private const float NextgenDisplayAspectScale = (43f / 51f) / (128f / 256f);
         private static readonly Color32 SelectedColor = new Color32(62, 146, 255, 255);
         private static readonly Color32 PartialColor = new Color32(255, 219, 54, 255);
         private static readonly Color32 EmptyColor = new Color32(0, 0, 0, 51);
@@ -33,26 +30,11 @@ namespace MissionGunner
             MagazineImages.Clear();
         }
 
-        private static void ShowMagazineHud(MagazinePack pack, int capacity, int startingReserve, int reserve)
+        private static void ShowMagazineHud(MagazinePack pack, int count, int capacity, int reserve)
         {
             if (_magazineCanvas == null) { CreateMagazineHud(); }
 
-            int count = pack != null ? pack.Count : MagazinePack.DisplayCount(capacity, startingReserve, reserve);
-            float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
-            float height = 36f * scale;
-            float width = height * _magazineSilhouette.width / _magazineSilhouette.height * NextgenDisplayAspectScale;
-            float step = width + 5f * scale;
-            Rect safe = Screen.safeArea;
-            if (safe.width <= 0f || safe.height <= 0f) { safe = new Rect(0f, 0f, Screen.width, Screen.height); }
-
-            var nativeHud = IngameUI.instance;
-            bool weaponHudVisible = nativeHud != null && IngameUI.IsVisible() &&
-                nativeHud.loadoutElement != null && nativeHud.loadoutElement.activeInHierarchy;
-            float sideMargin = (weaponHudVisible ? 24f : 4f) * scale;
-            float bottomOffset = weaponHudVisible ? 119f * scale : height + sideMargin;
-            int columns = Mathf.Max(1, Mathf.FloorToInt((safe.width - 2f * sideMargin) / step));
-            float right = safe.xMax - sideMargin;
-            float y = Screen.height - safe.yMin - bottomOffset;
+            var layout = MagazineHudLayout.Current(count);
 
             while (MagazineImages.Count < count)
             {
@@ -66,11 +48,7 @@ namespace MissionGunner
             for (int offset = 0; offset < count; offset++)
             {
                 var icon = MagazineImages[offset];
-                int column = offset % columns;
-                int row = offset / columns;
-                int rowCount = Math.Min(count - row * columns, columns);
-                float x = right - width - (rowCount - 1 - column) * step;
-                TacticalOverlay.Place(icon.rectTransform, new Rect(x, y - row * (height + 5f * scale), width, height));
+                TacticalOverlay.Place(icon.rectTransform, layout.Icon(offset));
 
                 Color color = SelectedColor;
                 if (offset != (pack != null ? pack.Selected : 0))

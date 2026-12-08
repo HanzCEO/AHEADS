@@ -98,10 +98,15 @@ namespace MissionGunner
             var player = LocalPlayer.actor;
             float amount = Available(player);
             if (player == null || player.dead || amount >= 0.995f) { return; }
-            float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 1.6f);
-            if (_label == null || !HudStyle.IsCurrent(_label)) { _label = HudStyle.Label(14f * scale, TextAnchor.MiddleLeft); }
-            Rect safe = Screen.safeArea;
-            var bar = new Rect(safe.x + 28f * scale, Screen.height - safe.y - 105f * scale, 124f * scale, 4f * scale);
+            var layout = MagazineHudLayout.Current(Ammunition.MagazineHudCount(player));
+            float scale = layout.Scale;
+            int fontSize = Mathf.RoundToInt(14f * scale);
+            if (!HudStyle.IsCurrent(_label) || _label.fontSize != fontSize)
+            {
+                _label = HudStyle.Label(fontSize, TextAnchor.MiddleRight);
+            }
+            float width = Mathf.Min(124f * scale, Mathf.Max(0f, layout.Right - layout.Left));
+            var bar = new Rect(layout.Right - width, layout.Top - 12f * scale, width, 4f * scale);
             Color old = GUI.color;
             GUI.color = new Color(0.06f, 0.08f, 0.08f, 0.85f);
             GUI.DrawTexture(bar, Texture2D.whiteTexture);
@@ -109,7 +114,7 @@ namespace MissionGunner
             GUI.color = new Color(0.68f, 0.79f, 0.54f, 1f);
             GUI.DrawTexture(bar, Texture2D.whiteTexture);
             GUI.color = old;
-            GUI.Label(new Rect(bar.x, bar.y - 21f * scale, 124f * scale, 19f * scale), "STAMINA", _label);
+            GUI.Label(new Rect(bar.x, bar.y - 21f * scale, width, 19f * scale), "STAMINA", _label);
         }
 
         [HarmonyPatch]

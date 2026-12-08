@@ -245,22 +245,41 @@ namespace MissionGunner
         internal static void UpdateHud()
         {
             var actor = LocalPlayer.actor;
-            if (!On || !Mutators.Bool(Feature, HudId, true) || actor == null || actor.dead || actor.activeWeapon == null)
+            if (!On || !Mutators.Bool(Feature, HudId, true))
             {
                 HideHud();
                 return;
             }
 
-            var root = actor.activeWeapon;
-            var weapon = root.GetActiveSubWeapon();
-            if (weapon == null || !HasMagazine(weapon) || weapon.ammo < 0 || weapon.spareAmmo < 0)
+            var weapon = MagazineHudWeapon(actor);
+            if (weapon == null)
             {
                 HideHud();
                 return;
             }
 
-            var pack = GetPack(weapon, root);
-            ShowMagazineHud(pack, weapon.configuration.ammo, weapon.configuration.spareAmmo, weapon.spareAmmo);
+            var pack = GetPack(weapon, actor.activeWeapon);
+            ShowMagazineHud(pack, MagazineHudCount(weapon, pack), weapon.configuration.ammo, weapon.spareAmmo);
+        }
+
+        internal static int MagazineHudCount(Actor actor)
+        {
+            var weapon = MagazineHudWeapon(actor);
+            if (weapon == null) { return 1; }
+            return MagazineHudCount(weapon, GetPack(weapon, actor.activeWeapon));
+        }
+
+        private static int MagazineHudCount(Weapon weapon, MagazinePack pack)
+        {
+            return pack != null ? pack.Count :
+                MagazinePack.DisplayCount(weapon.configuration.ammo, weapon.configuration.spareAmmo, weapon.spareAmmo);
+        }
+
+        private static Weapon MagazineHudWeapon(Actor actor)
+        {
+            if (actor == null || actor.dead || actor.activeWeapon == null) { return null; }
+            var weapon = actor.activeWeapon.GetActiveSubWeapon();
+            return weapon != null && HasMagazine(weapon) && weapon.ammo >= 0 && weapon.spareAmmo >= 0 ? weapon : null;
         }
     }
 }
