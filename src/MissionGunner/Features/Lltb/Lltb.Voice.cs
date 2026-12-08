@@ -39,7 +39,6 @@ namespace MissionGunner
         internal const float DefaultCarry = 120f;
         private const float NearMetres = 3f;
         private const float DistanceFloorDb = -5f;
-        private const float SpatialMix = 0.25f;
 
         private const bool StressedVoice = true;
         private const bool CalmVoice = false;
@@ -376,6 +375,7 @@ namespace MissionGunner
             {
                 var playing = VoicePlaying[i];
                 if (!CanHearVoice(playing.Speaker, playing.Platoon, hearsPlatoon) ||
+                    (playing.Speaker != LocalPlayer.actor && playing.Spatial == hearsPlatoon) ||
                     dspNow >= playing.StartDsp + playing.Pcm.Duration(playing.Radio != null) + TransmissionGap)
                 {
                     StopVoiceSource(playing.Source);
@@ -403,7 +403,7 @@ namespace MissionGunner
                     continue;
                 }
 
-                source.volume = VoiceVolume.Value * (playing.Spatial ? SpatialMix * RadioGain : 1f);
+                source.volume = VoiceVolume.Value * (playing.Spatial ? RadioGain : 1f);
 
                 if (playing.Spatial && playing.Speaker != null)
                 {
@@ -429,7 +429,7 @@ namespace MissionGunner
 
                 VoiceReady.RemoveAt(i--);
                 line.Started = true;
-                VoicePlaying.Add(Play(line));
+                VoicePlaying.Add(Play(line, hearsPlatoon));
             }
         }
 
@@ -493,14 +493,11 @@ namespace MissionGunner
             return Roster.Contains(speaker.actorIndex);
         }
 
-        private static PlayingLine Play(VoiceLine line)
+        private static PlayingLine Play(VoiceLine line, bool leadsSquad)
         {
             bool own = line.Speaker == LocalPlayer.actor;
-            var squad = PlayerSquad();
-            var leader = squad != null ? squad.Leader() : null;
-            bool leaderTransmission = !own && !line.Platoon && leader != null && leader.actor == line.Speaker;
-            bool spatial = !own && !line.Platoon && !leaderTransmission;
-            bool useRadio = !own;
+            bool spatial = !own && !leadsSquad;
+            bool useRadio = !own && leadsSquad;
             var playing = new PlayingLine
             {
                 Speaker = line.Speaker,
@@ -516,7 +513,7 @@ namespace MissionGunner
                 source.spatialBlend = spatial ? 1f : 0f;
                 if (spatial)
                 {
-                    source.volume = VoiceVolume.Value * SpatialMix * RadioGain;
+                    source.volume = VoiceVolume.Value * RadioGain;
                     source.rolloffMode = AudioRolloffMode.Custom;
                     source.minDistance = NearMetres;
                     source.maxDistance = CarryMetres;
@@ -534,8 +531,7 @@ namespace MissionGunner
             if (useRadio)
             {
                 playing.Radio = MakeVoiceSource(line.Pcm, true, false);
-                playing.Radio.panStereo = Mutators.CommsEar(
-                    line.Platoon ? Mutators.PlatoonCommsField : Mutators.SquadCommsField, line.Platoon ? 1 : 0);
+                playing.Radio.panStereo = line.Platoon ? 1f : -1f;
                 playing.Radio.bypassListenerEffects = EarPro.RadioBypasses;
             }
 

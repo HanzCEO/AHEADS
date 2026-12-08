@@ -59,7 +59,7 @@ namespace MissionGunner
     /// how hard rounds hit cover, how many surfaces one round may cross, how much damage is left
     /// after each, and whether every crossing is logged.
     /// The feature groups also hold the controls seeded from the BepInEx config. Squad Voices
-    /// includes the squad and platoon radio channels (<see cref="CommsEar"/>) and the voice server
+    /// includes the voice server
     /// device. The device dropdown lists every GPU
     /// this machine has, as GPU A, GPU B, GPU C... in the order Windows (DXGI) lists them, each with
     /// its name, then the CPU. The list is made afresh at each game start, so a GPU added or removed
@@ -109,10 +109,6 @@ namespace MissionGunner
         }
 
         private const string DeviceField = "device";
-
-        internal const string PlatoonCommsField = "platoonComms";
-        internal const string SquadCommsField = "squadComms";
-        private static readonly string[] Ears = { "Left ear", "Right ear", "Both ears" };
 
         /// <summary>
         /// A feature's place in the picker: which mutator it lives on, the tick box that switches it
@@ -525,29 +521,6 @@ namespace MissionGunner
             }
         }
 
-        /// <summary>
-        /// The stereo pan for a radio net on the Squad voices group: -1 the left ear, 1 the right,
-        /// 0 both. The squad net and the platoon net each have their own, so the fire team's radio
-        /// is told apart from another squad's transmission.
-        /// </summary>
-        internal static float CommsEar(string field, int fallback)
-        {
-            int index = fallback;
-            try
-            {
-                if (_registered)
-                {
-                    index = Configuration(Feature.Voices).GetDropdown(field);
-                }
-            }
-            catch (Exception)
-            {
-                index = fallback;
-            }
-
-            return index == 0 ? -1f : index == 1 ? 1f : 0f;
-        }
-
         /// <summary>The voice server's --device argument from the voice device setting: an adapter index or "cpu".</summary>
         internal static string VoiceDevice(bool pocket = false)
         {
@@ -698,8 +671,6 @@ namespace MissionGunner
                     // The fire team is heard both where the men are and on the squad radio, in its
                     // own ear; the platoon net is radio only, in the other ear by default.
                     fields.Add(Slider(Lltb.CarryId, "Voice falloff range (m)", order++, Lltb.DefaultCarry, 20f, 500f, true));
-                    fields.Add(Ear(SquadCommsField, "Squad comms", order++, 0));
-                    fields.Add(Ear(PlatoonCommsField, "Platoon comms", order++, 1));
                     fields.Add(new DropdownConfigurationField
                     {
                         id = DeviceField,
@@ -781,11 +752,6 @@ namespace MissionGunner
                 orderPriority = order,
                 value = value
             };
-        }
-
-        private static DropdownConfigurationField Ear(string id, string label, int order, int ear)
-        {
-            return Choice(id, label, order, Ears, ear);
         }
 
         /// <summary>A dropdown over a fixed list of labels. The saved value is the index.</summary>

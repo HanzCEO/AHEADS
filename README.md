@@ -1,4 +1,4 @@
-﻿# Mission Gunner
+ï»¿# Mission Gunner
 
 A BepInEx mod for Ravenfield.
 
@@ -352,15 +352,15 @@ The facing comes from the controller rather than `actor.transform.eulerAngles.y`
 only writes the actor transform's yaw when the body turns to walk. A player standing still and
 looking around never rotates it, which made the strip look frozen.
 
-Unity's world axes are used directly: `+Z` is north (`0Â°`), `+X` is east (`90Â°`). The strip shows
-`Â±60Â°` around the tracked heading, with a hairline tick every `1Â°`, a taller tick every `5Â°` and
-`15Â°`, a label every `45Â°`, and a red centre marker for the exact facing. It is drawn with IMGUI, so
+Unity's world axes are used directly: `+Z` is north (`0Ã‚Â°`), `+X` is east (`90Ã‚Â°`). The strip shows
+`Ã‚Â±60Ã‚Â°` around the tracked heading, with a hairline tick every `1Ã‚Â°`, a taller tick every `5Ã‚Â°` and
+`15Ã‚Â°`, a label every `45Ã‚Â°`, and a red centre marker for the exact facing. It is drawn with IMGUI, so
 it needs no prefab, canvas or camera reference and works on maps that replace the stock HUD.
 
 **Where the squad is going.** Whenever your own squad has an order with a single destination -
 attack, defend, move or patrol-base - a gold triangle under the strip points up at that bearing,
 with the order and the distance under it: "ATTACK Hilltop 320m". When the objective is outside the
-visible `Â±60Â°` the triangle holds at the strip's edge, still saying which way to turn. The order is
+visible `Ã‚Â±60Ã‚Â°` the triangle holds at the strip's edge, still saying which way to turn. The order is
 read live from the squad itself, so a re-planned order moves the marker the moment the game
 re-tasks the squad, and the same order is marked on the platoon map (feature 10). Roam, repair and
 waypoint-patrol orders name no one place and are not pointed at.
@@ -784,24 +784,14 @@ Kokoro uses DirectML for the selected GPU and sends completed clips. Its benchma
 through `MissionGunner.Voice.exe --bench 12`.
 
 Each bot keeps one voice for the whole level, and no two members of the fire team share one.
-Squadmates have a quieter 3D voice alongside their radio transmission. The 3D voice follows
+When you are a squad member, squadmates are heard in positional 3D through both ears. The 3D voice follows
 the speaker and begins falling off after 3 m. It fades by 5 dB at the distance set in
 `Voice falloff range (m)` (120 by default), then hold that level while keeping their direction.
 These voices go through ear protection with the rest of the world audio. Squadmates can talk over
 each other, up to the limit set in `Overlapping voices` (3 by default).
 
-You hear every squadmate over the squad radio with the same radio effect and volume as platoon
-transmissions. Squad comms default to the left ear. When you lead, you also hear the platoon net
-in the right ear by default. Both nets use the ear protection radio settings.
-The `Squad Voices` group on the `AHEADS: The Brotherhood` mutator controls the ear for each net.
-
-| Setting | Default | Net |
-| --- | --- | --- |
-| `Voice falloff range (m)` | `120` | Distance at which spoken squad voices reach their minimum volume. |
-| `Squad comms` | Left ear | Radio transmissions from your squadmates. |
-| `Platoon comms` | Right ear | Other squads' leaders on the platoon net, audible to the squad leader. |
-
-Each radio ear can be set to `Left ear`, `Right ear` or `Both ears`. Nobody talks over
+When you lead, squad radio plays in the left ear and platoon radio plays in the right.
+Squad members hear only their squad's 3D voices. Nobody talks over
 themselves; a squadmate's next line waits until their last one ends. A line that has waited more
 than 8 seconds is dropped. A new deployment clears the previous life's voice queue.
 
@@ -1045,7 +1035,7 @@ Membership is sticky: a squad already in the platoon keeps its place while it is
 `Platoon range`, so squads walking past each other do not swap the net over every second.
 
 Their leaders talk on the platoon net, which is shown in the squad chat box. When you lead your
-squad, the net is voiced in the `Platoon comms` ear (right by default). Squads are called by
+squad, the net is voiced in the right ear. Squads are called by
 a callsign made of the NATO phonetic alphabet and their platoon number: "Alpha-One", "Bravo-One",
 "Charlie-Two". The letter is the squad's place within its platoon, the number is the platoon. Squads
 on a team are grouped four to a platoon in the order they are given a callsign, so the first four are
@@ -1668,7 +1658,7 @@ Under `[Inventory system]` in the config:
 
 Reference `MissionGunner.dll` and declare `[BepInDependency("local.missiongunner")]` on your BepInEx
 plugin. Register each definition once in `Awake` using a namespaced ID. An optional `Sprite` supplies
-the inventory icon. Item footprints range from 1 × 1 to 6 × 6 cells, and `maxStack` caps each stack.
+the inventory icon. Item footprints range from 1 Ã— 1 to 6 Ã— 6 cells, and `maxStack` caps each stack.
 Pass rows such as `new[] { "##", "#." }` in place of the width and height to define an irregular
 footprint. A period leaves that cell available for another item. Supply a sprite with transparent
 artwork in any empty cells.
@@ -2443,7 +2433,7 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 - A lone capital is not a letter to any synthesiser: `A` is the article and comes out as a schwa. An
   abbreviation that has to be spelled out is written as letter *names* - `ay pee see` - not as capitals
   with spaces between them. And "niner" is not in the lexicon either, but the neural G2P reads it the
-  way a CMUdict-trained model reads `-iner`: /ˈnaɪnər/, which is what is wanted, so it needs no help.
+  way a CMUdict-trained model reads `-iner`: /ËˆnaÉªnÉ™r/, which is what is wanted, so it needs no help.
 - The game's own `piercing` path is not penetration: it disables the piercable collider for exactly one
   raycast, finds what is behind it, damages that instead, and then spends the round anyway. A fence
   therefore does not protect the man behind it in vanilla, but it does eat the bullet - which is why
