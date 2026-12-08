@@ -635,6 +635,7 @@ namespace MissionGunner
             Injuries.Reset();
             Stamina.Reset();
             Inventory.Reset();
+            FieldMap.Close();
             HudRunner.Destroy();
             VegetationRunner.Destroy();
             Application.quitting -= Lltb.StopVoice;
@@ -693,6 +694,7 @@ namespace MissionGunner
             Penetration.Reset();
             BotDirector.Reset();
             SquadMap.Reset();
+            FieldMap.Close();
 
             // Squad callsigns are handed out per squad object; the squads belong to the old level.
             Callsigns.Reset();

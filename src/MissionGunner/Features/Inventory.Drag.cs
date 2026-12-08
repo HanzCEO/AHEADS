@@ -74,8 +74,7 @@ namespace MissionGunner
                     {
                         CancelDrag();
                     }
-                    else if (Input.GetKeyDown(KeyCode.R) &&
-                        (_drag.Shape.Width != _drag.Shape.Height || (_drag.Shape.Item != null && _drag.Shape.Item.IsIrregular)))
+                    else if (Input.GetKeyDown(KeyCode.R) && _drag.Shape.CanRotate)
                     {
                         _drag.Shape.Rotated = !_drag.Shape.Rotated;
                         Vector2 grip = _drag.Grip;

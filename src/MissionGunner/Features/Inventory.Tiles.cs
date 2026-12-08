@@ -112,7 +112,7 @@ namespace MissionGunner
                     _cell = cell;
                     _rotated = rotated;
                     TacticalOverlay.Place(Root, bounds);
-                    _irregular = Footprint.Item != null && Footprint.Item.IsIrregular;
+                    _irregular = Footprint.Irregular;
                     Surface.color = _irregular ? Color.clear : _tone;
                     Surface.raycastTarget = _input && !_irregular;
 

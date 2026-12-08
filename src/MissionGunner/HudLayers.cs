@@ -9,6 +9,7 @@ namespace MissionGunner
         AwaitingDeployment,
         CommandPalette,
         Inventory,
+        FieldMap,
         ExpandedMap,
         CommanderMap,
         CommanderPopup,
@@ -30,6 +31,7 @@ namespace MissionGunner
                 HudScreen native = NativeScreen;
                 if (native != HudScreen.Gameplay) { return native; }
                 if (Inventory.BackpackOpen) { return HudScreen.Inventory; }
+                if (MissionGunner.FieldMap.Open) { return HudScreen.FieldMap; }
                 return Lltb.CommandPaletteOpen ? HudScreen.CommandPalette : HudScreen.Gameplay;
             }
         }

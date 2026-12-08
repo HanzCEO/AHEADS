@@ -671,6 +671,7 @@ namespace MissionGunner
                     fields.Add(Slider(Suppression.ConcussionId, "Concussion strength", order++, Suppression.DefaultConcussion, 0f, 1f, false));
                     fields.Add(Slider(Suppression.ConcussionSecondsId, "Afterimage (s)", order++, Suppression.DefaultConcussionSeconds, 0.5f, 8f, false));
                     fields.Add(Checkbox(Injuries.ShellShockId, "Shell shock knocks actors down", order++, false));
+                    fields.Add(Checkbox(Suppression.RetreatId, "Suppressed AI squads fall back to friendly objectives", order++, false));
                     break;
 
                 // Movement doctrine is part of Bot Navigation: BotDirector resolves the navigation
@@ -688,6 +689,14 @@ namespace MissionGunner
                 case Feature.ViewControls:
                     fields.Add(Checkbox(ViewControls.HideCombatHudId, "Hide damage direction and kill feed", order++, false));
                     fields.Add(Slider(ViewControls.HorizonId, "Horizon stabilization", order++, 0.65f, 0f, 1f, false));
+                    break;
+
+                case Feature.FieldMap:
+                    fields.Add(Checkbox(FieldMap.ReplaceId, "Use the field map on the vanilla map key", order++, true));
+                    break;
+
+                case Feature.Brotherhood:
+                    fields.Add(Checkbox(Lltb.OverrideCommandId, "Open the command wheel on the vanilla squad key", order++, false));
                     break;
 
                 case Feature.Voices:
@@ -726,6 +735,7 @@ namespace MissionGunner
                     fields.Add(Choice(Inventory.KeyId, "Drop / pick up key", order++, Inventory.KeyLabels, 0));
                     fields.Add(Choice(Inventory.BackpackKeyId, "Open inventory key", order++, Inventory.KeyLabels, Inventory.DefaultBackpackKey));
                     fields.Add(Slider(Inventory.LifetimeId, "Items last (s)", order++, Inventory.DefaultLifetime, 10f, 300f, true));
+                    fields.Add(Checkbox(Inventory.FootprintsId, "Use item dimensions in the backpack", order++, true));
                     break;
 
                 // How hard rounds hit the world, and what is left of them afterwards.

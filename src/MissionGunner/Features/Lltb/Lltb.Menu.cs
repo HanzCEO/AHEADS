@@ -9,6 +9,17 @@ namespace MissionGunner
     internal static partial class Lltb
     {
         internal static Mutators.Setting<KeyboardShortcut> CommandMenuKey;
+        internal const string OverrideCommandId = "overrideNativeCommand";
+        internal static bool OverrideVanillaCommand
+        {
+            get
+            {
+                var player = LocalPlayer.actor;
+                return player != null && !player.dead && On && CommandsEnabled != null && CommandsEnabled.Value &&
+                    Mutators.Bool(Mutators.Feature.Brotherhood, OverrideCommandId, false) &&
+                    HudLayers.NativeScreen == HudScreen.Gameplay;
+            }
+        }
         internal static Mutators.Setting<string> CommandMenuLayout;
 
         private enum MenuAction { Cover, Support, Break, Regroup, HoldHere, HoldThere }
@@ -91,6 +102,7 @@ namespace MissionGunner
 
         private static bool CommandMenuPressed()
         {
+            if (OverrideVanillaCommand && SteelInput.GetInput(SteelInput.KeyBinds.Call).GetButtonDown()) { return true; }
             if (CommandMenuKey == null) { return false; }
             var shortcut = CommandMenuKey.Value;
             var input = UnityInput.Current;

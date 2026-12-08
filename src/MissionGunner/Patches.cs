@@ -711,7 +711,7 @@ namespace MissionGunner
             private static bool Prefix(ref bool __result)
             {
                 if (!Input.GetKeyDown(KeyCode.Escape) || HudLayers.NativeScreen != HudScreen.Gameplay ||
-                    (!Inventory.CancelBackpackFromPause() && !Lltb.CancelCommandMenuFromPause())) { return true; }
+                    (!Inventory.CancelBackpackFromPause() && !Lltb.CancelCommandMenuFromPause() && !FieldMap.Cancel())) { return true; }
                 __result = false;
                 return false;
             }

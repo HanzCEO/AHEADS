@@ -111,6 +111,7 @@ namespace MissionGunner
 
         internal static void Reset()
         {
+            ResetRetreats();
             _running = false;
             ResetFire();
             ClearPlayerEffects();
@@ -159,6 +160,7 @@ namespace MissionGunner
 
             _running = true;
             UpdateBots(now);
+            CheckRetreats(now);
 
             var player = LocalPlayer.actor;
             if (player == null || player.dead)

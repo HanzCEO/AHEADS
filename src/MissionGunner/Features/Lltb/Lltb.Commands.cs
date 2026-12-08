@@ -565,7 +565,7 @@ namespace MissionGunner
         {
             var player = LocalPlayer.actor;
             var squad = PlayerSquad();
-            return On && CommandsEnabled.Value && SquadMap.CommanderMapOpen &&
+            return On && CommandsEnabled.Value && (SquadMap.CommanderMapOpen || FieldMap.Open) &&
                 !GameManager.IsPaused() && !GameManager.gameplayIsFrozen && !PlayerView.Spectating() &&
                 player != null && !player.dead && squad != null && !squad.disbanded &&
                 squad.HasPlayerLeader() && squad.aiMembers.Count > 0;

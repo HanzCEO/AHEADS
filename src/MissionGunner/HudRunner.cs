@@ -61,6 +61,7 @@ namespace MissionGunner
             ViewControls.Tick,
             WeaponHandling.Tick,
             Inventory.Tick,
+            FieldMap.Tick,
             Lltb.Tick,
             Platoon.Tick,
             EarPro.Tick,
@@ -121,6 +122,11 @@ namespace MissionGunner
             {
                 Draw(MapDraws);
             }
+            else if (screen == HudScreen.FieldMap)
+            {
+                Guard(FieldMap.Draw);
+                Draw(MapDraws);
+            }
             else if (screen == HudScreen.AwaitingDeployment && Event.current.type == EventType.Repaint)
             {
                 Guard(Lltb.DrawDeploymentNotice);
@@ -143,6 +149,7 @@ namespace MissionGunner
             HudScreen screen = HudLayers.Foreground;
             if (screen != HudScreen.Inventory && Inventory.BackpackOpen) { Guard(Inventory.CloseBackpack); }
             if (screen != HudScreen.CommandPalette && Lltb.CommandPaletteOpen) { Guard(Lltb.CloseCommandMenu); }
+            if (screen != HudScreen.FieldMap && FieldMap.Open) { Guard(FieldMap.Close); }
             if (screen == HudScreen.Gameplay) { Guard(Ammunition.UpdateHud); }
             else { Ammunition.HideHud(); }
 

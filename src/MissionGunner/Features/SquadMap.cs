@@ -92,7 +92,7 @@ namespace MissionGunner
         {
             get
             {
-                return HasMapImage && (CommanderMapOpen || (SteelInput.GetButton(SteelInput.KeyBinds.Map) &&
+                return FieldMap.Open || HasMapImage && (CommanderMapOpen || (SteelInput.GetButton(SteelInput.KeyBinds.Map) &&
                     (MapOpenness == null || MapAtLeast(OpenEnough))));
             }
         }
@@ -176,7 +176,7 @@ namespace MissionGunner
             if (player == null || player.dead || squad == null) { return; }
             Rect map = MapRect();
             var evt = Event.current;
-            if (!CommanderMapOpen && evt.type == EventType.MouseDown && evt.button == 1 && evt.shift &&
+            if (!FieldMap.Open && !CommanderMapOpen && evt.type == EventType.MouseDown && evt.button == 1 && evt.shift &&
                 squad.HasPlayerLeader() && map.Contains(evt.mousePosition))
             {
                 float x = (evt.mousePosition.x - map.x) / map.width;
@@ -196,7 +196,7 @@ namespace MissionGunner
                 _style = HudStyle.Label(15f * scale, TextAnchor.MiddleCenter);
                 _style.clipping = TextClipping.Clip;
             }
-            if (squad.HasPlayerLeader() && !CommanderMapOpen)
+            if (squad.HasPlayerLeader() && !FieldMap.Open && !CommanderMapOpen)
             {
                 HudStyle.Text(new Rect(map.x + 10f * scale, map.y + 8f * scale, 280f * scale, 20f * scale),
                     "Shift + right click: squad marker", _style, Color.white, 1f);
@@ -299,6 +299,7 @@ namespace MissionGunner
         /// </summary>
         private static Rect MapRect()
         {
+            if (FieldMap.Open) { return FieldMap.MapRect(); }
             var image = MinimapUi.instance != null ? MinimapUi.instance.minimap : null;
             var rect = image != null ? image.rectTransform : null;
             if (rect == null)

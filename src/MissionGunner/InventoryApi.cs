@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 
 namespace MissionGunner
 {
-    /// <summary>A custom item type shared by all stacks of that item.</summary>
+    /// <summary>The identity and footprint shared by all copies of an item.</summary>
     public sealed class InventoryItemDefinition
     {
         public string Id { get; private set; }
@@ -14,8 +15,16 @@ namespace MissionGunner
         public int Height { get; private set; }
         public int MaxStack { get; private set; }
         public Sprite Icon { get; private set; }
+        public WeaponManager.WeaponEntry NativeWeapon { get; private set; }
         internal Func<Actor, bool> OnUse { get; private set; }
         private readonly string[] _footprint;
+
+        internal InventoryItemDefinition(string id, WeaponManager.WeaponEntry weapon)
+            : this(id, string.IsNullOrWhiteSpace(weapon.name) ? "Weapon" : weapon.name, weapon.slot.ToString(),
+                  InventoryStack.WeaponWidth(weapon), InventoryStack.WeaponHeight(weapon), icon: weapon.uiSprite)
+        {
+            NativeWeapon = weapon;
+        }
 
         /// <param name="onUse">Runs on the game thread. Return true to consume one unit.</param>
         public InventoryItemDefinition(string id, string name, string category, int width, int height,
@@ -88,6 +97,9 @@ namespace MissionGunner
     {
         private static readonly Dictionary<string, InventoryItemDefinition> Definitions =
             new Dictionary<string, InventoryItemDefinition>(StringComparer.Ordinal);
+        private static readonly ConditionalWeakTable<WeaponManager.WeaponEntry, InventoryItemDefinition> Weapons =
+            new ConditionalWeakTable<WeaponManager.WeaponEntry, InventoryItemDefinition>();
+        private static int _nextWeapon;
 
         public static bool IsActive { get { return Inventory.Enabled != null && Inventory.On; } }
 
@@ -95,6 +107,7 @@ namespace MissionGunner
         public static bool Register(InventoryItemDefinition definition)
         {
             if (definition == null) { throw new ArgumentNullException("definition"); }
+            if (definition.NativeWeapon != null) { return false; }
             if (Definitions.ContainsKey(definition.Id)) { return false; }
             Definitions.Add(definition.Id, definition);
             return true;
@@ -104,6 +117,23 @@ namespace MissionGunner
         {
             InventoryItemDefinition item;
             return id != null && Definitions.TryGetValue(id, out item) ? item : null;
+        }
+
+        /// <summary>Gets the same metadata shape for a native weapon. Native IDs are session-local.</summary>
+        public static InventoryItemDefinition DescribeWeapon(WeaponManager.WeaponEntry weapon)
+        {
+            return weapon != null ? Weapons.GetValue(weapon, CreateWeaponDefinition) : null;
+        }
+
+        /// <summary>Describes the weapon occupying a local player's equipment slot.</summary>
+        public static InventoryItemDefinition DescribeEquipped(int slot)
+        {
+            return IsActive ? DescribeWeapon(Inventory.EquippedEntry(slot)) : null;
+        }
+
+        private static InventoryItemDefinition CreateWeaponDefinition(WeaponManager.WeaponEntry weapon)
+        {
+            return new InventoryItemDefinition("ravenfield.weapon." + ++_nextWeapon, weapon);
         }
 
         /// <summary>Adds the full quantity to the living local player's backpack if it fits.</summary>

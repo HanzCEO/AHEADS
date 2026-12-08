@@ -1305,6 +1305,7 @@ namespace MissionGunner
             ReleaseBackpackCursor();
             DestroyBackpackView();
             Backpack.Stacks.Clear();
+            _useFootprints = null;
             SpentConsumables.Clear();
             Vicinity.Clear();
             _nextVicinityScan = 0f;

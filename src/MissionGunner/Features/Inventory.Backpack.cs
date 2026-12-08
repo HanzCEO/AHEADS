@@ -8,14 +8,28 @@ namespace MissionGunner
     {
         internal const string BackpackKeyId = "backpackKey";
         internal const int DefaultBackpackKey = 9; // T in the existing key dropdown.
+        internal const string FootprintsId = "backpackFootprints";
         private static readonly InventoryGrid Backpack = new InventoryGrid();
         private static FpsActorController _backpackController;
         private static bool _savedBackpackCursor;
         private static int _cancelBackpackFrame = -1;
         private static bool _usingBackpackItem;
+        private static bool? _useFootprints;
 
         internal static bool BackpackOpen { get { return _backpackController != null; } }
         internal static bool BackpackClosedThisFrame { get { return _cancelBackpackFrame == Time.frameCount; } }
+        internal static bool UseFootprints
+        {
+            get
+            {
+                // Every item in a match uses the same layout, including supplies created by add-ons.
+                if (!_useFootprints.HasValue && Enabled != null && On && GameManager.instance != null)
+                {
+                    _useFootprints = Mutators.Bool(Mutators.Feature.Inventory, FootprintsId, true);
+                }
+                return _useFootprints ?? true;
+            }
+        }
 
         private static readonly InventoryItemDefinition FieldDressing = new InventoryItemDefinition(
             "local.missiongunner.field-dressing", "Field dressing", "Medical", 1, 1, 3, onUse: player =>
@@ -213,6 +227,12 @@ namespace MissionGunner
         {
             return player != null && player.weapons != null && slot >= 0 && slot < player.weapons.Length
                 ? player.weapons[slot] : null;
+        }
+
+        internal static WeaponManager.WeaponEntry EquippedEntry(int slot)
+        {
+            var weapon = WeaponAt(LocalPlayer.actor, slot);
+            return weapon != null ? weapon.weaponEntry : null;
         }
 
         private static InventoryStack GroundStack(InventoryItem item)

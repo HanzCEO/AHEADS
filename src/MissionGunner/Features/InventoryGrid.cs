@@ -12,8 +12,11 @@ namespace MissionGunner
         internal int Y;
         internal bool Rotated;
 
-        internal int Width { get { return Item != null ? Item.Width : WeaponWidth(Weapon); } }
-        internal int Height { get { return Item != null ? Item.Height : WeaponHeight(Weapon); } }
+        internal InventoryItemDefinition Definition { get { return Item ?? InventoryApi.DescribeWeapon(Weapon); } }
+        internal int Width { get { return Inventory.UseFootprints && Definition != null ? Definition.Width : 1; } }
+        internal int Height { get { return Inventory.UseFootprints && Definition != null ? Definition.Height : 1; } }
+        internal bool Irregular { get { return Inventory.UseFootprints && Definition != null && Definition.IsIrregular; } }
+        internal bool CanRotate { get { return Width != Height || Irregular; } }
         internal int Columns { get { return Rotated ? Height : Width; } }
         internal int Rows { get { return Rotated ? Width : Height; } }
 
@@ -31,7 +34,8 @@ namespace MissionGunner
 
         internal bool Occupies(int x, int y, bool rotated)
         {
-            return Item == null || (rotated ? Item.OccupiesCell(y, Height - 1 - x) : Item.OccupiesCell(x, y));
+            if (!Irregular) { return true; }
+            return rotated ? Definition.OccupiesCell(y, Height - 1 - x) : Definition.OccupiesCell(x, y);
         }
     }
 
@@ -84,7 +88,7 @@ namespace MissionGunner
                         if (TryPlace(stack, x, y, orientation == 1)) { return true; }
                     }
                 }
-                if (stack.Width == stack.Height && (stack.Item == null || !stack.Item.IsIrregular)) { break; }
+                if (!stack.CanRotate) { break; }
             }
             return false;
         }

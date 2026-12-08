@@ -31,7 +31,7 @@ namespace MissionGunner
 
         internal static bool AssignMapPosition(Vector3 point)
         {
-            return SquadMap.CommanderMapOpen && AssignPosition(point, null, false);
+            return (SquadMap.CommanderMapOpen || FieldMap.Open) && AssignPosition(point, null, false);
         }
 
         internal static bool AssignDefense(SpawnPoint objective)
