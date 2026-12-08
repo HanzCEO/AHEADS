@@ -10,10 +10,10 @@ using System.Threading;
 namespace MissionGunner
 {
     /// <summary>
-    /// Connects to a prewarmed Pocket TTS server or starts a voice server. PCM responses wait in
+    /// Starts the local voice server in the background. PCM responses wait in
     /// <see cref="TryTake"/> for the main thread.
     ///
-    /// A server started by the game gets --parent. A prewarmed server exits when its client disconnects.
+    /// The server gets --parent so it shuts down with the game.
     /// See voice\server\VoiceServer.cs for the protocol.
     /// </summary>
     internal sealed class VoiceClient
@@ -75,7 +75,7 @@ namespace MissionGunner
 
             client.Background("voice connect", () =>
             {
-                try { client.ConnectAndRead(info, script, device); }
+                try { client.ConnectAndRead(info); }
                 finally { client._ended = true; }
             });
             return client;
@@ -177,14 +177,8 @@ namespace MissionGunner
             }
         }
 
-        private void ConnectAndRead(ProcessStartInfo info, string script, string device)
+        private void ConnectAndRead(ProcessStartInfo info)
         {
-            if (script != null && TryAttach(script, device))
-            {
-                ReadResults();
-                return;
-            }
-
             Process process;
             lock (_lock)
             {
@@ -198,42 +192,6 @@ namespace MissionGunner
             OpenSocket(port);
             ReadGreeting(port);
             ReadResults();
-        }
-
-        private bool TryAttach(string script, string device)
-        {
-            string marker = Path.Combine(Path.GetDirectoryName(script), "prewarmed");
-            if (!File.Exists(marker)) { return false; }
-
-            try
-            {
-                string[] fields = File.ReadAllText(marker).Trim().Split(' ');
-                int port;
-                if (fields.Length != 3 || fields[0] != device || fields[2].Length != 48 ||
-                    !int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out port) ||
-                    port <= 0 || port > 65535)
-                {
-                    return false;
-                }
-
-                var stream = OpenSocket(port);
-                stream.ReadTimeout = 3000;
-                byte[] hello = Encoding.ASCII.GetBytes("ATTACH " + fields[2] + "\n");
-                stream.Write(hello, 0, hello.Length);
-                ReadGreeting(port);
-                stream.ReadTimeout = Timeout.Infinite;
-                _log("voice: using prewarmed Pocket TTS on " + device);
-                return true;
-            }
-            catch (Exception e)
-            {
-                lock (_lock) { CloseSocket(); }
-                if (!_stopped)
-                {
-                    _log("voice: prewarm handoff failed: " + e.Message + "; starting Pocket TTS");
-                }
-                return false;
-            }
         }
 
         private int ReadReadyPort(Process process)
@@ -257,7 +215,7 @@ namespace MissionGunner
             return port;
         }
 
-        private NetworkStream OpenSocket(int port)
+        private void OpenSocket(int port)
         {
             lock (_lock)
             {
@@ -266,7 +224,6 @@ namespace MissionGunner
                 _client.NoDelay = true;
                 _client.Connect("127.0.0.1", port);
                 _stream = _client.GetStream();
-                return _stream;
             }
         }
 

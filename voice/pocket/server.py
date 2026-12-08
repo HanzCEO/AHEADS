@@ -8,10 +8,8 @@ from ctypes import wintypes
 from dataclasses import dataclass, field
 from importlib.resources import files
 import json
-import msvcrt
 import os
 from pathlib import Path
-import secrets
 import socket
 import sys
 import tempfile
@@ -29,7 +27,6 @@ MAX_QUEUED = 8
 STALE_SECONDS = 8
 MAX_CACHED_LINES = 64
 MAX_AUDIO_SECONDS = 30
-PREWARM_TIMEOUT = 15 * 60
 
 
 def log(message):
@@ -250,12 +247,10 @@ def serve(connection, model, states, genders):
         worker.join()
 
 
-def run(device_name, prewarm):
+def run(device_name):
     device = torch.device(device_name)
     if device.type == "cuda":
         cuda_available = torch.cuda.is_available() and (device.index or 0) < torch.cuda.device_count()
-        if prewarm and not cuda_available:
-            raise RuntimeError(f"CUDA device {device} is unavailable")
         if cuda_available:
             torch.set_float32_matmul_precision("high")
         else:
@@ -275,72 +270,25 @@ def run(device_name, prewarm):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
-        port = listener.getsockname()[1]
-        if prewarm:
-            connection = accept_prewarmed(listener, device_name, port)
-        else:
-            print(f"READY {port}", flush=True)
-            connection, _ = listener.accept()
-        if connection is None:
-            return
+        print(f"READY {listener.getsockname()[1]}", flush=True)
+        connection, _ = listener.accept()
         with connection:
             serve(connection, model, states, genders)
-
-
-def accept_prewarmed(listener, device, port):
-    token = secrets.token_hex(24)
-    marker = ROOT / "prewarmed"
-    temporary = marker.with_suffix(".tmp")
-    temporary.write_text(f"{device} {port} {token}\n", encoding="ascii")
-    temporary.replace(marker)
-    log(f"Ready for Ravenfield on {device}. Waiting up to {PREWARM_TIMEOUT // 60} minutes for Squad Voices.")
-    try:
-        deadline = monotonic() + PREWARM_TIMEOUT
-        while monotonic() < deadline:
-            listener.settimeout(max(0.001, deadline - monotonic()))
-            try:
-                connection, _ = listener.accept()
-            except TimeoutError:
-                break
-            try:
-                connection.settimeout(2)
-                with connection.makefile("rb") as reader:
-                    authenticated = secrets.compare_digest(reader.readline(128), f"ATTACH {token}\n".encode("ascii"))
-                if authenticated:
-                    connection.settimeout(None)
-                    log("Ravenfield connected to the prewarmed voice server")
-                    return connection
-            except OSError:
-                pass
-            connection.close()
-        log("Prewarm timed out waiting for Squad Voices")
-    finally:
-        marker.unlink(missing_ok=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--parent", type=int)
     parser.add_argument("--device", default="cpu")
-    parser.add_argument("--prewarm", action="store_true")
     parser.add_argument("--prepare", nargs=2, type=Path, metavar=("REFERENCES", "MANIFEST"))
     args = parser.parse_args()
     torch.set_num_threads(2)
     if args.prepare:
         prepare(*args.prepare)
-    elif args.prewarm:
-        # Hold the lock through the game session so a second warm-up cannot replace our marker.
-        with (ROOT / "prewarm.lock").open("a+b") as lock:
-            lock.seek(0)
-            try:
-                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-            except OSError:
-                parser.error("a prewarmed voice server is already running")
-            run(args.device, prewarm=True)
     else:
         if args.parent:
             watch_parent(args.parent)
-        run(args.device, prewarm=False)
+        run(args.device)
 
 
 if __name__ == "__main__":

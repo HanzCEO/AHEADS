@@ -391,6 +391,11 @@ namespace MissionGunner
             return On[(int)feature];
         }
 
+        internal static void InvalidateActiveState()
+        {
+            _frame = -1;
+        }
+
         /// <summary>
         /// Reads the ticked mutators and the boxes once a frame, which is all a match needs: both are
         /// only changed between matches.

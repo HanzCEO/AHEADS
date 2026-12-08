@@ -769,22 +769,17 @@ key binds and a drill length, not a way of playing the match.
 
 ### Squad voices
 
-Squadmates also say their callouts and orders out loud. Ticking `Squad Voices` on the
-`AHEADS: The Brotherhood` mutator starts loading the local voice server in the menu. Changing the
-`Voice device` setting restarts the server, and the server exits with the game.
+Squadmates also say their callouts and orders out loud. Enable `Squad Voices` on the
+`AHEADS: The Brotherhood` mutator. The mod warms up the voice engine automatically in the
+background. On later launches it starts warming up as soon as Mission Gunner loads, using the
+last active voice device. Changing `Voice device` restarts the server, and the server exits with
+the game.
 
 Pocket TTS 18.2M ReFL is selected when installed. Contact and incoming-fire reports use the actor's
 stressed recording, and orders use the calm recording. The mod plays each line as a complete clip so
 synthesis delays cannot interrupt it once it starts. Pocket reuses recently generated lines for the
 same voice and stress level. It uses one synthesis worker on the selected NVIDIA GPU through CUDA,
 or on the CPU when selected or when CUDA is unavailable.
-
-Run `.\prewarm-voice.ps1` in PowerShell before starting Ravenfield to load Pocket TTS and hold its
-CUDA working set in VRAM. When it prints `Ready for Ravenfield`, open the game with `Squad Voices`
-enabled and leave the PowerShell window open. The command defaults to `cuda:0`, the first NVIDIA GPU.
-Use `-Device cuda:1` for the second NVIDIA GPU or `-Device cpu` for CPU warm-up and select the
-corresponding device in the mutator. The sidecar exits when the game disconnects or after 15 minutes
-without a connection. Use `-GameDir` for a non-default Steam library.
 
 The Kokoro + OpenVoice server remains available when Pocket is missing or exits unexpectedly.
 Kokoro uses DirectML for the selected GPU and sends completed clips. Its benchmark is available
@@ -1936,9 +1931,13 @@ NuGet packages into `voice\build\packages`. The server and the exported models i
 changed files are copied. Without Visual Studio or the models the script warns and skips the voice
 server, and the mod still builds.
 
+For a player install with squad voices, include `MissionGunner.dll`, the built files under
+`voice`, and `voice\models` in `BepInEx\plugins\MissionGunner`. This includes the Kokoro engine
+and its models. Players launch Ravenfield normally and enable `Squad Voices` in the mutator.
+
 ### Install Pocket TTS
 
-Install `uv` and provide a local checkout of Kyutai's `kyutai/pocket-tts` model repository with
+For optional local Pocket TTS development, install `uv` and provide a local checkout of Kyutai's `kyutai/pocket-tts` model repository with
 access to the cloning weights for `languages/english_18m_refl_2026-10`. The installer accepts
 checked-out files or objects already in the checkout's Git LFS cache. The existing voice export
 must have produced `voice\build\references` and `voice\build\models\voices.json`.
@@ -1949,7 +1948,8 @@ must have produced `voice\build\references` and `voice\build\models\voices.json`
 
 The build installs a Python 3.12 environment in `BepInEx\plugins\MissionGunner\voice\pocket`,
 copies the weights and tokenizer, and exports the actor voice states. The game uses those local
-files at runtime. Subsequent builds refresh the server script. Pass `-PocketModelRepo` again
+files at runtime. Keep the machine-specific `voice\pocket` environment out of player packages.
+Subsequent builds refresh the server script. Pass `-PocketModelRepo` again
 after changing the actor recordings or model checkout.
 
 ## Investigating the game code

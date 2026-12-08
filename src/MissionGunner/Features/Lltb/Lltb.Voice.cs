@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using BepInEx.Configuration;
 using UnityEngine;
@@ -22,9 +23,8 @@ namespace MissionGunner
     /// reports use the stressed one, orders the calm one. Turning off <see cref="VoiceStressed"/>
     /// keeps every line calm.
     ///
-    /// The server runs while the "Squad Voices" box on the "AHEADS: The Brotherhood" mutator is
-    /// ticked, on the device picked in its settings (<see cref="SyncVoice"/>); ticking it in the menu
-    /// starts loading the models before the match does.
+    /// The server starts warming up with the last active voice device when the plugin loads.
+    /// Once Ravenfield restores the match setup, the Squad Voices mutator controls the server.
     /// </summary>
     internal static partial class Lltb
     {
@@ -57,6 +57,8 @@ namespace MissionGunner
         private static string _voiceDevice;
         private static bool _usingPocket;
         private static string _wantedDevice;
+        private static ConfigEntry<string> _lastVoiceDevice;
+        private static bool _voiceSetupRestored;
         private static float _nextVoiceSync;
         private static bool _lastLivingVoiceLeader;
         private sealed class PlayingLine
@@ -101,6 +103,39 @@ namespace MissionGunner
             }
         }
 
+        internal static void BeginVoiceWarmup(ConfigFile config)
+        {
+            _lastVoiceDevice = config.Bind("Squad voices", "Last active device", "",
+                "Managed by Mission Gunner. Used to warm up squad voices while the game starts.");
+            _voiceSetupRestored = false;
+            _nextVoiceSync = 0f;
+
+            // Only launch with well-formed device arguments from the previous session.
+            string selection = _lastVoiceDevice.Value;
+            string[] devices = selection.Split('|');
+            int index;
+            if (VoiceEnabled.Value && devices.Length == 2 &&
+                (devices[0] == "cpu" || int.TryParse(devices[0], NumberStyles.None, CultureInfo.InvariantCulture, out index)) &&
+                (devices[1] == "cpu" || (devices[1].StartsWith("cuda:", StringComparison.Ordinal) &&
+                    int.TryParse(devices[1].Substring(5), NumberStyles.None, CultureInfo.InvariantCulture, out index))))
+            {
+                StartVoice(selection);
+            }
+        }
+
+        internal static void OnVoiceSetupRestored()
+        {
+            _voiceSetupRestored = true;
+            _wantedDevice = CurrentVoiceDevice();
+            _nextVoiceSync = Time.realtimeSinceStartup + 1f;
+            MatchVoiceDevice(_wantedDevice);
+        }
+
+        private static string CurrentVoiceDevice()
+        {
+            return VoiceOn ? Mutators.VoiceDevice() + "|" + Mutators.VoiceDevice(true) : null;
+        }
+
         /// <summary>
         /// Every second, from <see cref="HudRunner.Update"/>: starts, stops or moves the voice server
         /// to match the Squad Voices mutator and its device. A change has to hold for two checks in a
@@ -108,22 +143,27 @@ namespace MissionGunner
         /// </summary>
         internal static void SyncVoice()
         {
-            if (Time.realtimeSinceStartup < _nextVoiceSync)
+            if (!_voiceSetupRestored || Time.realtimeSinceStartup < _nextVoiceSync)
             {
                 return;
             }
 
             _nextVoiceSync = Time.realtimeSinceStartup + 1f;
-            string wanted = VoiceOn ? Mutators.VoiceDevice() : null;
+            string wanted = CurrentVoiceDevice();
             if (wanted != _wantedDevice)
             {
                 _wantedDevice = wanted;
                 return;
             }
 
+            MatchVoiceDevice(wanted);
+        }
+
+        private static void MatchVoiceDevice(string wanted)
+        {
             if (wanted == _voiceDevice)
             {
-                if (_usingPocket && _voice.Ended)
+                if (_usingPocket && _voice != null && _voice.Ended)
                 {
                     MissionGunnerPlugin.Log.LogWarning("voice: Pocket TTS stopped; switching to Kokoro");
                     StopVoice();
@@ -137,15 +177,30 @@ namespace MissionGunner
 
             StopVoice();
             ClearVoice();
+            VoiceOf.Clear();
             if (wanted != null)
             {
                 StartVoice(wanted);
             }
+
+            string saved = wanted ?? "";
+            if (_lastVoiceDevice.Value != saved)
+            {
+                try
+                {
+                    _lastVoiceDevice.Value = saved;
+                }
+                catch (Exception e)
+                {
+                    MissionGunnerPlugin.Log.LogWarning("voice: could not save the warm-up device: " + e.Message);
+                }
+            }
         }
 
-        private static void StartVoice(string device, bool preferPocket = true)
+        private static void StartVoice(string selection, bool preferPocket = true)
         {
-            _voiceDevice = device;
+            _voiceDevice = selection;
+            string[] devices = selection.Split('|');
             string pocket = Path.Combine(Path.GetDirectoryName(VoiceExe), "pocket");
             string script = Path.Combine(pocket, "server.py");
             string python = Path.Combine(Path.Combine(Path.Combine(pocket, "runtime"), "Scripts"), "python.exe");
@@ -153,7 +208,7 @@ namespace MissionGunner
             {
                 try
                 {
-                    string pocketDevice = Mutators.VoiceDevice(true);
+                    string pocketDevice = devices[1];
                     MissionGunnerPlugin.Log.LogInfo("voice: preparing Pocket TTS on " + pocketDevice);
                     _voice = VoiceClient.Start(python, script, pocketDevice, LogVoice);
                     _usingPocket = true;
@@ -174,6 +229,7 @@ namespace MissionGunner
 
             try
             {
+                string device = devices[0];
                 MissionGunnerPlugin.Log.LogInfo("voice: starting Kokoro on device " + device);
                 _voice = VoiceClient.Start(exe, null, device, LogVoice);
             }

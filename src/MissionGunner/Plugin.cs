@@ -399,6 +399,7 @@ namespace MissionGunner
                 "Squad voices", "Enabled", true,
                 "Squadmates speak their chat lines through the local voice server while Squad Voices " +
                 "is enabled on the AHEADS: The Brotherhood mutator.");
+            Lltb.BeginVoiceWarmup(Config);
 
             Lltb.VoiceVolume = Mutators.Expose(Mutators.Feature.Voices, "voicesVoiceVolume", Config.Bind(
                 "Squad voices", "Volume", 1f,

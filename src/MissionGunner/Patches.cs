@@ -21,6 +21,12 @@ namespace MissionGunner
             {
                 Mutators.Register();
             }
+
+            private static void Postfix()
+            {
+                Mutators.InvalidateActiveState();
+                Lltb.OnVoiceSetupRestored();
+            }
         }
 
         // Options.Apply(bool isLevelStart): the game scales grass distance and density down here,

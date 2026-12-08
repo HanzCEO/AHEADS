@@ -74,6 +74,11 @@ namespace MissionGunner.Voice
 
             try
             {
+                if (parent != null)
+                {
+                    WatchParent(int.Parse(parent, CultureInfo.InvariantCulture));
+                }
+
                 var load = Stopwatch.StartNew();
                 using (var synth = new Synthesizer(models, threads, device, lanes))
                 {
@@ -97,11 +102,6 @@ namespace MissionGunner.Voice
                     string timing;
                     synth.Say(0, "Ready.", 0f, out timing);
                     Log("warm-up: " + timing);
-
-                    if (parent != null)
-                    {
-                        WatchParent(int.Parse(parent, CultureInfo.InvariantCulture));
-                    }
 
                     var listener = new TcpListener(IPAddress.Loopback, port);
                     listener.Start();
