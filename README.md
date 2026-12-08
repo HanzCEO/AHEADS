@@ -42,6 +42,7 @@ Related features share a mutator.
 | `AHEADS: Inventory` | 16 - backpack, equipped gear, nearby loot, and custom items |
 | `AHEADS: Shoot Through Walls` | 17 - what a round does to the cover it hits |
 | `AHEADS: Ammunition` | 18 - individual magazines, inventory transfers, and ammo supply API |
+| `AHEADS: VehicleSense` | 19 - friendly vehicle avoidance, ground navigation, and mounted gunnery |
 
 Ticking a mutator does not switch its features on by itself. Each feature has its own tick box on
 the mutator's settings button, under a header naming it, and every box starts on: tick `AHEADS: Bot
@@ -789,14 +790,15 @@ volume within 3 m. They fade to 5 dB below nearby speech at the distance set in
 These voices go through ear protection with the rest of the world audio. Squadmates can talk over
 each other, up to the limit set in `Overlapping voices` (3 by default).
 
-The squad leader also hears squad transmissions in the left ear and platoon transmissions in the
-right by default. The radio copies carry over distance and use the ear protection radio settings.
+When a bot leads your squad, you hear that leader over the squad radio with the same radio effect
+and volume as platoon transmissions. When you lead, you hear squad transmissions in the left ear
+and platoon transmissions in the right by default. Both nets use the ear protection radio settings.
 The `Squad Voices` group on the `AHEADS: The Brotherhood` mutator controls the ear for each net.
 
 | Setting | Default | Net |
 | --- | --- | --- |
 | `Voice falloff range (m)` | `120` | Distance at which spoken squad voices reach their minimum volume. |
-| `Squad comms` | Left ear | The squad radio for the squad leader. |
+| `Squad comms` | Left ear | Your AI leader's radio, or your squad's radio when you lead. |
 | `Platoon comms` | Right ear | Other squads' leaders on the platoon net, audible to the squad leader. |
 
 Each radio ear can be set to `Left ear`, `Right ear` or `Both ears`. Nobody talks over
@@ -1805,13 +1807,25 @@ InventoryApi.Register(new InventoryItemDefinition(
     onUse: actor => AmmunitionApi.TrySupplyRounds(actor.activeWeapon?.GetActiveSubWeapon(), AmmoType, 30)));
 ```
 
+## Feature 19 - VehicleSense
+
+Enable **AHEADS: VehicleSense** in the mutator picker. **Predictive friendly infantry avoidance**
+defaults to on. AI ground drivers use teammates' current movement, including the player's, to slow,
+yield, or steer clear of a predicted crossing. Friendly collision damage protection is a backstop.
+Turning off predictive avoidance keeps the original bot collision protection and the navigation and
+gunnery improvements. Leaving the mutator unticked uses Ravenfield's vehicle behavior.
+
+Ground vehicles use ground controls. A driver that stops making progress can try a short escape
+turn, then request a new path to the same destination. Mounted gunners can pick up visible enemies
+in front of them and fire when the gun is ready, aligned, and clear of friendly units and cover.
+
 ## Layout
 
 `
 src\MissionGunner\
   Plugin.cs                         entry point: config binding, Harmony, scene hooks, feature 1
   Patches.cs                        every Harmony patch, each forwarding to its feature
-  Mutators.cs                       the ten AHEADS mutators, their groups, and the voice device list
+  Mutators.cs                       the AHEADS mutators, their groups, and the voice device list
   HudRunner.cs                      per-frame driver for the overlays
   HudStyle.cs                       shared Ravenfield-style look: game font, outlines, team colours
   Phrases.cs                        the wordings of one radio line: 56 kinds, 485 lines between them

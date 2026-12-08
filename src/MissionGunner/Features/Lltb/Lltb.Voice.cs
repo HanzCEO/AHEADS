@@ -12,8 +12,8 @@ namespace MissionGunner
     /// members of the fire team share one while there are voices to spare.
     ///
     /// Squad members hear their teammates in 3D, from where each voice originates, with distance
-    /// falloff and ear protection. The squad leader also hears a copy on the squad net (left by
-    /// default) and the platoon net (right by default). The Squad Voices mutator sets those radio
+    /// falloff and ear protection. The leader's transmissions reach the squad over the radio.
+    /// The player also hears the squad and platoon nets when leading. Squad Voices sets those radio
     /// ears. Squadmates talk over each other the way they would in a firefight: up
     /// to <see cref="VoiceOverlap"/> lines play at once. Nobody talks over themselves - a squadmate's
     /// next line waits until their last one is finished - and a line that waited too long to be
@@ -71,6 +71,7 @@ namespace MissionGunner
             internal VoicePcmBuffer Pcm;
             internal double StartDsp;
             internal bool StartedWithRadio;
+            internal bool LeaderTransmission;
         }
 
         private static readonly Dictionary<int, VoiceLine> VoicePending = new Dictionary<int, VoiceLine>();
@@ -382,7 +383,7 @@ namespace MissionGunner
                     StopVoiceSource(playing.Radio);
                     VoicePlaying.RemoveAt(i);
                 }
-                else if (!hearsRadio && playing.Radio != null)
+                else if (!hearsRadio && !playing.LeaderTransmission && playing.Radio != null)
                 {
                     StopVoiceSource(playing.Radio);
                     playing.Radio = null;
@@ -501,18 +502,22 @@ namespace MissionGunner
         private static PlayingLine Play(VoiceLine line, bool hearsRadio)
         {
             bool own = line.Speaker == LocalPlayer.actor;
-            bool spatial = !own && !line.Platoon;
-            bool useRadio = !own && (line.Platoon || hearsRadio);
+            var squad = PlayerSquad();
+            var leader = squad != null ? squad.Leader() : null;
+            bool leaderTransmission = !own && !line.Platoon && leader != null && leader.actor == line.Speaker;
+            bool spatial = !own && !line.Platoon && !leaderTransmission;
+            bool useRadio = !own && (line.Platoon || hearsRadio || leaderTransmission);
             var playing = new PlayingLine
             {
                 Speaker = line.Speaker,
                 Spatial = spatial,
                 Platoon = line.Platoon,
                 Pcm = line.Pcm,
-                StartedWithRadio = useRadio
+                StartedWithRadio = useRadio,
+                LeaderTransmission = leaderTransmission
             };
 
-            if (!line.Platoon || own)
+            if (spatial || own)
             {
                 var source = MakeVoiceSource(line.Pcm, false, !useRadio);
                 playing.Source = source;

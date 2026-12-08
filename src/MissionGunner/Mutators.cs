@@ -87,7 +87,8 @@ namespace MissionGunner
             Explosions,
             Inventory,
             ShootThroughWalls,
-            Ammunition
+            Ammunition,
+            VehicleSense
         }
 
         /// <summary>The mutators in the picker. <see cref="Names"/> is in this order.</summary>
@@ -103,7 +104,8 @@ namespace MissionGunner
             Fx,
             Inventory,
             ShootThroughWalls,
-            Ammunition
+            Ammunition,
+            VehicleSense
         }
 
         private const string DeviceField = "device";
@@ -155,7 +157,8 @@ namespace MissionGunner
             Row(Feature.Inventory, Picker.Inventory, "inventory", null),
 
             Row(Feature.ShootThroughWalls, Picker.ShootThroughWalls, "shootThroughWalls", null),
-            Row(Feature.Ammunition, Picker.Ammunition, "ammunition", null)
+            Row(Feature.Ammunition, Picker.Ammunition, "ammunition", null),
+            Row(Feature.VehicleSense, Picker.VehicleSense, "vehicleSense", null)
         };
 
         private static readonly string[] Names =
@@ -170,7 +173,8 @@ namespace MissionGunner
             "AHEADS: FX",
             "AHEADS: Inventory",
             "AHEADS: Shoot Through Walls",
-            "AHEADS: Ammunition"
+            "AHEADS: Ammunition",
+            "AHEADS: VehicleSense"
         };
 
         private static readonly string[] Descriptions =
@@ -203,7 +207,9 @@ namespace MissionGunner
                 "almost nothing, plasterboard and planks cost it some of its energy, and a concrete " +
                 "wall still stops it. A rocket goes through a fence and detonates on the wall behind it.",
             "Reload by swapping magazines. Each weapon keeps its own loaded rounds and partial magazines " +
-                "when stowed, dropped or picked up through AHEADS Inventory."
+                "when stowed, dropped or picked up through AHEADS Inventory.",
+            "AI drivers predict friendly foot traffic, recover when blocked, and use their mounted weapons " +
+                "when they have a clear shot."
         };
 
         private static readonly Color32[] Accents =
@@ -218,7 +224,8 @@ namespace MissionGunner
             new Color32(112, 66, 30, 255),
             new Color32(86, 84, 60, 255),
             new Color32(58, 66, 74, 255),
-            new Color32(108, 87, 58, 255)
+            new Color32(108, 87, 58, 255),
+            new Color32(85, 100, 71, 255)
         };
 
         private static readonly MethodInfo RegisterMutator = AccessTools.Method(typeof(ModManager), "RegisterMutator");
@@ -746,6 +753,10 @@ namespace MissionGunner
                         fields.Add(Slider(Ammunition.CountIds[slot], slots[slot] + " magazines (custom loadout)",
                             order++, Ammunition.DefaultCounts[slot], 1f, Ammunition.MaxStartingCount, true));
                     }
+                    break;
+
+                case Feature.VehicleSense:
+                    fields.Add(Checkbox(VehicleSense.NaturalId, "Predictive friendly infantry avoidance", order++, true));
                     break;
             }
             return order;

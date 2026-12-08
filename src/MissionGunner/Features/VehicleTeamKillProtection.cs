@@ -31,13 +31,13 @@ namespace MissionGunner
 
         internal static bool IsFriendlyRam(Vehicle vehicle, Actor victim)
         {
-            return victim != null && victim.aiControlled && victim.team >= 0 &&
+            return VehicleSense.On && victim != null && (victim.aiControlled || VehicleSense.Natural) && victim.team >= 0 &&
                    victim.team == BotDriverTeam(vehicle);
         }
 
         internal static bool IsFriendlyCrash(Vehicle vehicle, Collider otherCollider)
         {
-            if (otherCollider == null)
+            if (!VehicleSense.On || otherCollider == null)
             {
                 return false;
             }
