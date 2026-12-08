@@ -12,19 +12,20 @@ namespace MissionGunner
     /// <summary>
     /// Runs the squad voice server (voice\MissionGunner.Voice.exe next to the plugin) and talks to
     /// it over its localhost socket. Plain .NET, no Unity: everything here runs on background
-    /// threads, and finished lines wait in <see cref="TryTake"/> for the main thread.
+    /// threads, and PCM chunks wait in <see cref="TryTake"/> for the main thread.
     ///
     /// The server is started with --parent, so it exits with the game even when the game crashes.
     /// See voice\server\VoiceServer.cs for the protocol.
     /// </summary>
     internal sealed class VoiceClient
     {
-        /// <summary>One finished line; Samples is null when the server could not speak it.</summary>
+        /// <summary>One block of PCM, an end-of-line marker, or a failure.</summary>
         internal sealed class Result
         {
             internal int Id;
             internal int SampleRate;
             internal float[] Samples;
+            internal bool Complete;
             internal string Error;
         }
 
@@ -35,6 +36,7 @@ namespace MissionGunner
         private TcpClient _client;
         private NetworkStream _stream;
         private volatile bool _stopped;
+        private volatile bool _ended;
         private int _nextId;
 
         private VoiceClient(Action<string> log)
@@ -50,27 +52,35 @@ namespace MissionGunner
 
         internal bool Connected
         {
-            get { return VoiceCount > 0 && !_stopped; }
+            get { return VoiceCount > 0 && !_stopped && !_ended; }
         }
 
+        internal bool Ended { get { return _ended; } }
+
         /// <summary>Starts the server at <paramref name="exe"/>; connection happens in the background.</summary>
-        internal static VoiceClient Start(string exe, string device, Action<string> log)
+        internal static VoiceClient Start(string exe, string script, string device, Action<string> log)
         {
             var client = new VoiceClient(log);
             var info = new ProcessStartInfo
             {
                 FileName = exe,
-                Arguments = "--device " + device + " --parent " + Process.GetCurrentProcess().Id,
+                Arguments = (script == null ? "" : "-u \"" + script + "\" ") +
+                            "--device " + device + " --parent " + Process.GetCurrentProcess().Id,
                 WorkingDirectory = Path.GetDirectoryName(exe),
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
-                RedirectStandardError = true
+                RedirectStandardError = true,
+                RedirectStandardInput = script != null
             };
 
             client._process = Process.Start(info);
             client.Background("voice log", client.ForwardLog);
-            client.Background("voice connect", client.ConnectAndRead);
+            client.Background("voice connect", () =>
+            {
+                try { client.ConnectAndRead(); }
+                finally { client._ended = true; }
+            });
             return client;
         }
 
@@ -127,6 +137,11 @@ namespace MissionGunner
 
                 if (_process != null && !_process.HasExited)
                 {
+                    if (_process.StartInfo.RedirectStandardInput)
+                    {
+                        _process.StandardInput.Close();
+                    }
+
                     _process.Kill();
                 }
             }
@@ -216,10 +231,16 @@ namespace MissionGunner
                 string[] header = ReadLine().Split(new[] { ' ' }, 4);
                 var result = new Result { Id = int.Parse(header[1], CultureInfo.InvariantCulture) };
 
-                if (header[0] == "AUDIO")
+                result.Complete = header[0] != "CHUNK";
+                if (header[0] == "AUDIO" || header[0] == "CHUNK")
                 {
                     result.SampleRate = int.Parse(header[2], CultureInfo.InvariantCulture);
                     int samples = int.Parse(header[3], CultureInfo.InvariantCulture);
+                    if (result.SampleRate < 8000 || result.SampleRate > 48000 ||
+                        samples < 0 || samples > result.SampleRate * 30)
+                    {
+                        throw new IOException("invalid voice PCM block");
+                    }
                     byte[] pcm = ReadExactly(samples * 2);
                     result.Samples = new float[samples];
                     for (int i = 0; i < samples; i++)
@@ -227,7 +248,7 @@ namespace MissionGunner
                         result.Samples[i] = (short)(pcm[2 * i] | (pcm[2 * i + 1] << 8)) / 32768f;
                     }
                 }
-                else
+                else if (header[0] != "END")
                 {
                     result.Error = header.Length > 2 ? header[2] + (header.Length > 3 ? " " + header[3] : "") : header[0];
                 }
@@ -252,7 +273,7 @@ namespace MissionGunner
             catch (Exception e)
             {
                 _log("voice: lost the server: " + e.Message);
-                VoiceCount = 0;
+                _ended = true;
             }
         }
 

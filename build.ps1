@@ -16,6 +16,7 @@
 [CmdletBinding()]
 param(
     [string]$GameDir = $env:RAVENFIELD_DIR,
+    [string]$PocketModelRepo = $env:MISSIONGUNNER_POCKET_MODEL_REPO,
     [switch]$BuildOnly
 )
 
@@ -233,6 +234,16 @@ if ($VoiceBuilt) {
         $changed = (Sync-Directory $VoiceOutDir $VoiceDir) + (Sync-Directory $VoiceModels (Join-Path $VoiceDir 'models') -Prune)
         Write-Host "Voice server deployed to $VoiceDir ($changed files updated)" -ForegroundColor Green
     }
+}
+
+$PocketDir = Join-Path $PluginDir 'voice\pocket'
+$PocketSource = Join-Path $ProjectRoot 'voice\pocket'
+if ($PocketModelRepo) {
+    & (Join-Path $PocketSource 'install.ps1') -ModelRepo $PocketModelRepo -Destination $PocketDir `
+        -References (Join-Path $ProjectRoot 'voice\build\references') -Manifest (Join-Path $VoiceModels 'voices.json')
+}
+elseif (Test-Path (Join-Path $PocketDir 'ready')) {
+    Copy-Item (Join-Path $PocketSource 'server.py') (Join-Path $PocketDir 'server.py') -Force
 }
 
 Write-Host "Deployed to $PluginDir" -ForegroundColor Green

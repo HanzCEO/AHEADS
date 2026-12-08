@@ -399,10 +399,8 @@ namespace MissionGunner
 
             Lltb.VoiceEnabled = Config.Bind(
                 "Squad voices", "Enabled", true,
-                "Squadmates speak their chat lines out loud. The voices are made on this machine by " +
-                "the voice server next to the plugin (voice\\MissionGunner.Voice.exe), which runs while " +
-                "the Squad Voices box on the AHEADS: The Brotherhood mutator is ticked, on the device " +
-                "picked in its settings.");
+                "Squadmates speak their chat lines through the local voice server while Squad Voices " +
+                "is enabled on the AHEADS: The Brotherhood mutator.");
 
             Lltb.VoiceVolume = Mutators.Expose(Mutators.Feature.Voices, "voicesVoiceVolume", Config.Bind(
                 "Squad voices", "Volume", 1f,

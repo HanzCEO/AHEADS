@@ -768,33 +768,19 @@ key binds and a drill length, not a way of playing the match.
 
 ### Squad voices
 
-Squadmates also say their callouts and orders out loud. The mod runs the voice server
-(`voice\MissionGunner.Voice.exe` in the plugin folder) while the `Squad Voices` box on the `AHEADS:
-The Brotherhood` mutator is on, so ticking it in the menu starts loading the models before the match
-does. Picking another
-device in the group's settings restarts the server there, and the server exits with the game. The voices are made on this machine:
-- Kokoro speaks the line;
-- OpenVoice gives it the timbre of one of ten actors.
+Squadmates also say their callouts and orders out loud. Ticking `Squad Voices` on the
+`AHEADS: The Brotherhood` mutator starts loading the local voice server in the menu. Changing the
+`Voice device` setting restarts the server, and the server exits with the game.
 
-Each actor was recorded calm and stressed, and has a voice for each. Contact and incoming-fire
-reports use the stressed voice, orders the calm one, with nothing in between. The stressed voice is
-the stressed clip's strained timbre at the faster pace and higher pitch measured from it when the
-voices are built (`voice\export\voices.py --pair`). Kokoro generates the line that way; nothing is
-pitch-shifted afterwards.
+Pocket TTS 18.2M ReFL is selected when installed. Contact and incoming-fire reports use the actor's
+stressed recording, and orders use the calm recording. The server streams PCM to the mod, which
+starts playback once it has buffered 250 ms of speech or received the end of a short line. The
+radio and 3D copies play on the same timeline. Pocket uses one synthesis worker and runs on the
+selected NVIDIA GPU through CUDA, or on the CPU when CUDA is unavailable.
 
-Building the voices runs on the CPU: the export venv has a CPU-only torch and onnxruntime, and the
-pitch calibration has to measure the same chain the server runs. The 27 candidate Kokoro base voices
-are measured once and kept in `voice\build\models\bases.json`, and that is most of a run, so adding
-a recording takes about two minutes instead of ten. `--rebuild-bases` measures them again. Each
-recording is used whole, so pass `--seconds` past the longest take: the default cuts at 10 s, and
-cutting a longer take short changes both the measured pitch and the reference embedding.
-
-The server runs on the device picked in the mutator, by default the GPU with the most dedicated
-memory; a GPU that is no longer there falls back to that one too. The LSTMs in Kokoro run on the CPU,
-where they are faster than on DirectML. On a GPU it makes two lines at once (`--lanes`, each lane its
-own copy of Kokoro, about 300 MB more GPU memory), so a burst of reports comes out about 25-30%
-faster: 12 lines in 4.0 s instead of 5.4 s on an RTX 3050 laptop GPU. A third lane adds nothing; the
-GPU is then the limit. `MissionGunner.Voice.exe --bench 12` measures it.
+The Kokoro + OpenVoice server remains available when Pocket is missing or exits unexpectedly.
+Kokoro uses DirectML for the selected GPU and sends completed clips. Its benchmark is available
+through `MissionGunner.Voice.exe --bench 12`.
 
 Each bot keeps one voice for the whole level, and no two members of the fire team share one.
 Squad members hear their own squad in 3D stereo. Voices follow the speakers and play at full
@@ -1932,6 +1918,22 @@ NuGet packages into `voice\build\packages`. The server and the exported models i
 `voice\build\models` (made by `voice\export`) deploy to `BepInEx\plugins\MissionGunner\voice`; only
 changed files are copied. Without Visual Studio or the models the script warns and skips the voice
 server, and the mod still builds.
+
+### Install Pocket TTS
+
+Install `uv` and provide a local checkout of Kyutai's `kyutai/pocket-tts` model repository with
+access to the cloning weights for `languages/english_18m_refl_2026-10`. The installer accepts
+checked-out files or objects already in the checkout's Git LFS cache. The existing voice export
+must have produced `voice\build\references` and `voice\build\models\voices.json`.
+
+```powershell
+.\build.ps1 -PocketModelRepo "D:\Models\pocket-tts"
+```
+
+The build installs a Python 3.12 environment in `BepInEx\plugins\MissionGunner\voice\pocket`,
+copies the weights and tokenizer, and exports the actor voice states. The game uses those local
+files at runtime. Subsequent builds refresh the server script. Pass `-PocketModelRepo` again
+after changing the actor recordings or model checkout.
 
 ## Investigating the game code
 

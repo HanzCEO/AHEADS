@@ -540,7 +540,7 @@ namespace MissionGunner
         }
 
         /// <summary>The voice server's --device argument from the voice device setting: an adapter index or "cpu".</summary>
-        internal static string VoiceDevice()
+        internal static string VoiceDevice(bool pocket = false)
         {
             if (!_registered)
             {
@@ -560,9 +560,18 @@ namespace MissionGunner
             lock (Gpus)
             {
                 // The last entry, and anything past the GPUs this machine has now, is the CPU.
-                return index >= 0 && index < Gpus.Count
-                    ? Gpus[index].Index.ToString(CultureInfo.InvariantCulture)
-                    : "cpu";
+                if (index < 0 || index >= Gpus.Count) { return "cpu"; }
+                if (!pocket) { return Gpus[index].Index.ToString(CultureInfo.InvariantCulture); }
+                if (!Gpus[index].Name.StartsWith("NVIDIA", StringComparison.OrdinalIgnoreCase)) { return "cpu"; }
+
+                // CUDA enumerates NVIDIA devices separately from the DirectML adapter list.
+                int cudaIndex = 0;
+                for (int i = 0; i < index; i++)
+                {
+                    if (Gpus[i].Name.StartsWith("NVIDIA", StringComparison.OrdinalIgnoreCase)) { cudaIndex++; }
+                }
+
+                return "cuda:" + cudaIndex.ToString(CultureInfo.InvariantCulture);
             }
         }
 
@@ -825,7 +834,7 @@ namespace MissionGunner
                     labels[i] = "GPU " + Letter(i) + ": " + Gpus[i].Name;
                 }
 
-                labels[Gpus.Count] = "CPU (slowest)";
+                labels[Gpus.Count] = "CPU";
                 return labels;
             }
         }
