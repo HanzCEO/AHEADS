@@ -36,6 +36,7 @@ namespace MissionGunner
         private static GUIStyle _cardinalStyle;
         private static GUIStyle _objectiveStyle;
         private static float _styleScale = -1f;
+        private static Texture2D _objectiveTriangle;
 
         private static readonly string[] Cardinals =
         {
@@ -257,24 +258,45 @@ namespace MissionGunner
                 text, _objectiveStyle, gold, outline);
         }
 
-        /// <summary>Half-widths of the triangle's rows, top to bottom, in HUD units before scale.</summary>
-        private static readonly float[] TriangleRows = { 2f, 5f, 8f, 11f, 14f };
-
-        /// <summary>An upward-pointing triangle as stacked bars, black pass behind the coloured one.</summary>
         private static void TriangleUp(float x, float top, float scale, Color colour, float outline)
         {
-            float rowHeight = 2f * scale;
-            for (int pass = 0; pass < 2; pass++)
+            if (Event.current.type != EventType.Repaint) { return; }
+            if (_objectiveTriangle == null)
             {
-                bool border = pass == 0;
-                var draw = border ? new Color(0f, 0f, 0f, 0.8f) : colour;
-                float grow = border ? outline : 0f;
-                for (int i = 0; i < TriangleRows.Length; i++)
+                const int size = 64;
+                var pixels = new Color32[size * size];
+                for (int row = 0; row < size; row++)
                 {
-                    float half = TriangleRows[i] * scale + grow;
-                    HudStyle.Bar(new Rect(x - half, top + i * rowHeight - grow, half * 2f, rowHeight), draw, 0f);
+                    // Unity textures start at the bottom. The straight sides meet at the top centre.
+                    float halfWidth = (size - row - 0.5f) * 0.5f;
+                    for (int column = 0; column < size; column++)
+                    {
+                        float distance = Mathf.Abs(column + 0.5f - size * 0.5f);
+                        byte alpha = (byte)Mathf.RoundToInt(255f * Mathf.Clamp01(halfWidth - distance + 0.5f));
+                        pixels[row * size + column] = new Color32(255, 255, 255, alpha);
+                    }
                 }
+
+                _objectiveTriangle = new Texture2D(size, size, TextureFormat.RGBA32, true)
+                {
+                    name = "Mission Gunner Objective Triangle",
+                    hideFlags = HideFlags.HideAndDontSave,
+                    filterMode = FilterMode.Trilinear,
+                    wrapMode = TextureWrapMode.Clamp
+                };
+                _objectiveTriangle.SetPixels32(pixels);
+                _objectiveTriangle.Apply(true, true);
             }
+
+            float half = 10f * scale;
+            float height = 12f * scale;
+            var previous = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.8f);
+            GUI.DrawTexture(new Rect(x - half - outline, top - outline, (half + outline) * 2f,
+                height + outline * 2f), _objectiveTriangle);
+            GUI.color = colour;
+            GUI.DrawTexture(new Rect(x - half, top, half * 2f, height), _objectiveTriangle);
+            GUI.color = previous;
         }
 
         private static void EnsureStyles(float scale)
