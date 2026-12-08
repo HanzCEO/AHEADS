@@ -1,4 +1,4 @@
-ï»¿# Mission Gunner
+﻿# Mission Gunner
 
 A BepInEx mod for Ravenfield.
 
@@ -352,15 +352,15 @@ The facing comes from the controller rather than `actor.transform.eulerAngles.y`
 only writes the actor transform's yaw when the body turns to walk. A player standing still and
 looking around never rotates it, which made the strip look frozen.
 
-Unity's world axes are used directly: `+Z` is north (`0Ã‚Â°`), `+X` is east (`90Ã‚Â°`). The strip shows
-`Ã‚Â±60Ã‚Â°` around the tracked heading, with a hairline tick every `1Ã‚Â°`, a taller tick every `5Ã‚Â°` and
-`15Ã‚Â°`, a label every `45Ã‚Â°`, and a red centre marker for the exact facing. It is drawn with IMGUI, so
+Unity's world axes are used directly: `+Z` is north (`0Â°`), `+X` is east (`90Â°`). The strip shows
+`Â±60Â°` around the tracked heading, with a hairline tick every `1Â°`, a taller tick every `5Â°` and
+`15Â°`, a label every `45Â°`, and a red centre marker for the exact facing. It is drawn with IMGUI, so
 it needs no prefab, canvas or camera reference and works on maps that replace the stock HUD.
 
 **Where the squad is going.** Whenever your own squad has an order with a single destination -
 attack, defend, move or patrol-base - a gold triangle under the strip points up at that bearing,
 with the order and the distance under it: "ATTACK Hilltop 320m". When the objective is outside the
-visible `Ã‚Â±60Ã‚Â°` the triangle holds at the strip's edge, still saying which way to turn. The order is
+visible `Â±60Â°` the triangle holds at the strip's edge, still saying which way to turn. The order is
 read live from the squad itself, so a re-planned order moves the marker the moment the game
 re-tasks the squad, and the same order is marked on the platoon map (feature 10). Roam, repair and
 waypoint-patrol orders name no one place and are not pointed at.
@@ -1658,7 +1658,7 @@ Under `[Inventory system]` in the config:
 
 Reference `MissionGunner.dll` and declare `[BepInDependency("local.missiongunner")]` on your BepInEx
 plugin. Register each definition once in `Awake` using a namespaced ID. An optional `Sprite` supplies
-the inventory icon. Item footprints range from 1 Ã— 1 to 6 Ã— 6 cells, and `maxStack` caps each stack.
+the inventory icon. Item footprints range from 1 × 1 to 6 × 6 cells, and `maxStack` caps each stack.
 Pass rows such as `new[] { "##", "#." }` in place of the width and height to define an irregular
 footprint. A period leaves that cell available for another item. Supply a sprite with transparent
 artwork in any empty cells.
@@ -2433,7 +2433,7 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 - A lone capital is not a letter to any synthesiser: `A` is the article and comes out as a schwa. An
   abbreviation that has to be spelled out is written as letter *names* - `ay pee see` - not as capitals
   with spaces between them. And "niner" is not in the lexicon either, but the neural G2P reads it the
-  way a CMUdict-trained model reads `-iner`: /ËˆnaÉªnÉ™r/, which is what is wanted, so it needs no help.
+  way a CMUdict-trained model reads `-iner`: /ˈnaɪnər/, which is what is wanted, so it needs no help.
 - The game's own `piercing` path is not penetration: it disables the piercable collider for exactly one
   raycast, finds what is behind it, damages that instead, and then spends the round anyway. A fence
   therefore does not protect the man behind it in vanilla, but it does eat the bullet - which is why

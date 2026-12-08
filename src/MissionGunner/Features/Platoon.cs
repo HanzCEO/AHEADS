@@ -9,7 +9,7 @@ namespace MissionGunner
     /// Feature 10: platoon coordination. The friendly squads near the player form a platoon with
     /// the player's own squad - a platoon of <see cref="Squads"/> squads, never the whole team - and
     /// their leaders talk on the platoon net, the second radio of a dual-net headset, heard in the
-    /// Platoon comms ear (<see cref="Mutators.PlatoonCommsField"/>). Squads are called by their
+    /// right ear. Squads are called by their
     /// phonetic callsign, "Squad Alpha" for squad 1 (<see cref="Callsigns"/>).
     ///
     ///   * Contact. A platoon squad that comes into contact after a quiet spell reports it, placed

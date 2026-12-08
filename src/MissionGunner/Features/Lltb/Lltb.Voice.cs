@@ -12,9 +12,8 @@ namespace MissionGunner
     /// members of the fire team share one while there are voices to spare.
     ///
     /// Squad members hear their teammates in 3D, from where each voice originates, with distance
-    /// falloff and ear protection. Squad transmissions also come through the squad radio.
-    /// The player hears the platoon net when leading. Squad Voices sets those radio
-    /// ears. Squadmates talk over each other the way they would in a firefight: up
+    /// falloff and ear protection. The squad leader hears squad radio on the left and platoon radio
+    /// on the right. Squadmates talk over each other the way they would in a firefight: up
     /// to <see cref="VoiceOverlap"/> lines play at once. Nobody talks over themselves - a squadmate's
     /// next line waits until their last one is finished - and a line that waited too long to be
     /// spoken is dropped as stale. Pocket TTS sends PCM as it synthesizes each line.
