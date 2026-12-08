@@ -12,6 +12,7 @@ namespace MissionGunner
         private const string MagazineAsset = "MissionGunner.MagazineNextgenSilhouette.png";
         private static readonly Color32 SelectedColor = new Color32(62, 146, 255, 255);
         private static readonly Color32 PartialColor = new Color32(255, 219, 54, 255);
+        private static readonly Color32 EmptyColor = new Color32(0, 0, 0, 51);
         private static readonly List<RawImage> MagazineImages = new List<RawImage>();
         private static RectTransform _magazineCanvas;
         private static Texture2D _magazineSilhouette;
@@ -67,7 +68,7 @@ namespace MissionGunner
                 if (offset > 0)
                 {
                     int rounds = pack.RoundsAt((pack.Selected + offset) % count);
-                    if (rounds == 0) { color = Color.black; }
+                    if (rounds == 0) { color = EmptyColor; }
                     else if (rounds >= pack.Capacity) { color = Color.white; }
                     else { color = PartialColor; }
                 }
