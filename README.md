@@ -1869,8 +1869,9 @@ baseline rate. Sprinting becomes available again after recovering from exhaustio
 Movement increases sway, and crouching or going prone reduces it. Aim over a nearby surface to
 brace your weapon and tighten its spread. View Controls also reduces sway while braced. Hold
 Mouse 3 while aiming to greatly reduce sway, which spends stamina when the Stamina mutator is
-active. Hold `X` and use your usual fire control to blind-fire with the weapon raised while
-standing, crouching, or prone. Press Reload to clear a malfunction.
+active. Hold `X` and use your usual fire control to blind-fire while standing, crouching, or prone.
+The weapon rises and tilts to the firing-hand side to leave the center of the view clearer.
+Release `X` to lower the weapon. Press Reload to clear a malfunction.
 Hold Mouse 4 while on foot to freelook without turning your weapon. View Controls also offers
 horizon stabilization and an option to hide damage direction and the kill feed. Rebind the held
 controls in the **AHEADS** section of **Settings > INPUTS**.

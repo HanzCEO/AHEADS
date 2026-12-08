@@ -14,6 +14,7 @@ namespace MissionGunner
         private static Camera _viewCamera;
         private static Quaternion _baseRotation;
         private static Vector3 _basePosition;
+        private static float? _baseFov;
         private static Vector2 _look;
         private static bool _readingAxis;
         private static Texture2D _casualtyMask;
@@ -113,11 +114,22 @@ namespace MissionGunner
                 return;
             }
 
-            if (!On || fps.actor.IsSeated() || fps.actor.IsOnLadder() || fps.actor.fallenOver || fps.IsUsingOverrideCamera()) { return; }
-            float stabilization = fps.actor.IsAiming() ? 0f : Mutators.Range(Feature, HorizonId, 0.65f);
-            if (stabilization <= 0f && _look.sqrMagnitude < 0.001f) { return; }
+            if (fps.actor.IsSeated() || fps.actor.IsOnLadder() || fps.actor.fallenOver || fps.IsUsingOverrideCamera()) { return; }
+            float fovOffset = camera == fps.fpViewModelCamera && camera != fps.fpCamera
+                ? WeaponHandling.BlindViewModelFovOffset(fps) : 0f;
+            float stabilization = !On || fps.actor.IsAiming() ? 0f : Mutators.Range(Feature, HorizonId, 0.65f);
+            Vector2 look = On ? _look : Vector2.zero;
+            bool rotate = stabilization > 0f || look.sqrMagnitude >= 0.001f;
+            if (!rotate && fovOffset <= 0f) { return; }
             SaveCamera(camera);
-            Quaternion view = _baseRotation * Quaternion.Euler(_look.y, _look.x, 0f);
+            if (fovOffset > 0f)
+            {
+                // Extra framing for the hands and weapon only. The world camera keeps its normal field of view.
+                _baseFov = camera.fieldOfView;
+                camera.fieldOfView = Mathf.Min(_baseFov.Value + fovOffset, 179f);
+            }
+            if (!rotate) { return; }
+            Quaternion view = _baseRotation * Quaternion.Euler(look.y, look.x, 0f);
             Vector3 forward = view * Vector3.forward;
             if (stabilization > 0f && Mathf.Abs(forward.y) < 0.997f)
             {
@@ -140,8 +152,12 @@ namespace MissionGunner
 
         private static void RestoreCamera()
         {
-            if (_viewCamera == null) { return; }
-            _viewCamera.transform.SetPositionAndRotation(_basePosition, _baseRotation);
+            if (_viewCamera != null)
+            {
+                _viewCamera.transform.SetPositionAndRotation(_basePosition, _baseRotation);
+                if (_baseFov.HasValue) { _viewCamera.fieldOfView = _baseFov.Value; }
+            }
+            _baseFov = null;
             _viewCamera = null;
         }
 

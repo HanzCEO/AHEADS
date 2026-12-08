@@ -20,6 +20,9 @@ namespace MissionGunner
 
         private static ConditionalWeakTable<Weapon, ActionState> _actions = new ConditionalWeakTable<Weapon, ActionState>();
         private static Weapon _steadyWeapon;
+        private static Weapon _blindWeapon;
+        private static float _blindProgress;
+        private static int _blindFrame = -1;
         private static Weapon _posed;
         private static Transform _poseParent;
         private static Vector3 _poseOrigin;
@@ -51,6 +54,7 @@ namespace MissionGunner
         internal static void Reset()
         {
             RestorePose();
+            ResetBlindPose();
             _steadyWeapon = null;
             _swayScale = 1f;
             _swayFrame = -1;
@@ -83,8 +87,8 @@ namespace MissionGunner
             if (actor.fallenOver || actor.IsOnLadder() || actor.immersedInWater) { return false; }
             if (!actor.aiControlled)
             {
-                return weapon.unholstered && actor == LocalPlayer.actor && weapon == ActiveSubWeapon(actor) &&
-                    CanUse(actor) && AheadsInput.Held(AheadsInput.Action.BlindFire);
+                return actor == LocalPlayer.actor && weapon == ActiveSubWeapon(actor) &&
+                    CanPose(actor.activeWeapon, weapon, LocalPlayer.controller) && AheadsInput.Held(AheadsInput.Action.BlindFire);
             }
             if (actor.stance == Actor.Stance.Stand) { return false; }
             Vector3 forward = actor.controller.FacingDirection().ToGround().normalized;
@@ -136,13 +140,13 @@ namespace MissionGunner
             var player = LocalPlayer.actor;
             var weapon = player != null && !player.dead && !player.fallenOver && !player.IsSeated() ?
                 player.activeWeapon : null;
-            if (weapon == null) { return; }
-
             var active = ActiveSubWeapon(player);
             var fps = LocalPlayer.controller;
+            bool handling = CanPose(weapon, active, fps);
+            if (!handling) { ResetBlindPose(); }
+            if (weapon == null) { return; }
+
             bool mirror = Injuries.LeftHanded(player);
-            bool handling = On && !weapon.isHidden && PersonalWeapon(active) && active.unholstered && CanUse(player) &&
-                fps != null && fps.fpCamera != null && fps.fpCamera.enabled && !fps.IsUsingOverrideCamera();
             if (!mirror && !handling) { return; }
 
             var transform = weapon.transform;
@@ -158,15 +162,36 @@ namespace MissionGunner
             {
                 var camera = fps.fpCamera;
                 var view = camera.transform;
-                bool raised = Blind(active);
-                if (raised)
+                bool raising = AheadsInput.Held(AheadsInput.Action.BlindFire);
+                float raised = UpdateBlindPose(active, raising);
+                if (raised > 0f)
                 {
-                    // Lift toward the middle of the view so the raised model stays in frame.
-                    Vector3 lift = view.up * 0.18f + view.right * (mirror ? 0.06f : -0.06f);
+                    float side = mirror ? -1f : 1f;
+                    Vector3 lift = view.TransformDirection(new Vector3(0.10f * side, 0.25f, 0.05f)) * raised;
                     position += _poseParent != null ? _poseParent.InverseTransformVector(lift) : lift;
+
+                    // Cant around the barrel so the roll leaves the muzzle's position and direction intact.
+                    Transform muzzle = active.CurrentMuzzle();
+                    if (muzzle != null)
+                    {
+                        Quaternion cant = Quaternion.AngleAxis(-22f * side * raised, muzzle.forward);
+                        Quaternion parent = _poseParent != null ? _poseParent.rotation : Quaternion.identity;
+                        Vector3 pivot = muzzle.position;
+                        // Scale is mirrored after the pose is calculated, so use the mirrored pivot as well.
+                        if (mirror)
+                        {
+                            Vector3 localPivot = transform.InverseTransformPoint(pivot);
+                            localPivot.x = -localPivot.x;
+                            pivot = transform.TransformPoint(localPivot);
+                        }
+                        Vector3 pivotOffset = transform.position - pivot;
+                        Vector3 cantShift = cant * pivotOffset - pivotOffset;
+                        position += _poseParent != null ? _poseParent.InverseTransformVector(cantShift) : cantShift;
+                        rotation = Quaternion.Inverse(parent) * cant * parent * rotation;
+                    }
                 }
 
-                Quaternion sway = Sway(player, active, !raised && player.IsAiming(), camera.fieldOfView);
+                Quaternion sway = Sway(player, active, !raising && raised <= 0f && player.IsAiming(), camera.fieldOfView);
                 Quaternion worldSway = view.rotation * sway * Quaternion.Inverse(view.rotation);
                 Quaternion parentRotation = _poseParent != null ? _poseParent.rotation : Quaternion.identity;
                 rotation = Quaternion.Inverse(parentRotation) * worldSway * parentRotation * rotation;
@@ -181,6 +206,45 @@ namespace MissionGunner
             transform.localRotation = rotation;
             _appliedRotation = transform.localRotation;
             transform.localScale = _appliedScale = new Vector3(mirror ? -_poseScale.x : _poseScale.x, _poseScale.y, _poseScale.z);
+        }
+
+        private static bool CanPose(Weapon root, Weapon active, FpsActorController fps)
+        {
+            return On && root != null && !root.isHidden && PersonalWeapon(active) && active.unholstered &&
+                CanUse(active.user) && fps != null && fps.fpCamera != null && fps.fpCamera.enabled &&
+                !fps.IsUsingOverrideCamera();
+        }
+
+        private static void ResetBlindPose()
+        {
+            _blindWeapon = null;
+            _blindProgress = 0f;
+            _blindFrame = -1;
+        }
+
+        private static float UpdateBlindPose(Weapon weapon, bool raising)
+        {
+            if (_blindWeapon != weapon)
+            {
+                ResetBlindPose();
+                _blindWeapon = weapon;
+            }
+            // Shoot and LateUpdate can sample the pose in the same frame.
+            if (_blindFrame != Time.frameCount)
+            {
+                float duration = raising ? 0.22f : 0.16f;
+                _blindProgress = Mathf.MoveTowards(_blindProgress, raising ? 1f : 0f, Time.deltaTime / duration);
+                _blindFrame = Time.frameCount;
+            }
+            return Mathf.SmoothStep(0f, 1f, _blindProgress);
+        }
+
+        internal static float BlindViewModelFovOffset(FpsActorController fps)
+        {
+            var player = LocalPlayer.actor;
+            var active = ActiveSubWeapon(player);
+            return _blindProgress > 0f && active != null && _blindWeapon == active && CanPose(player.activeWeapon, active, fps)
+                ? 8f * Mathf.SmoothStep(0f, 1f, _blindProgress) : 0f;
         }
 
         private static Quaternion Sway(Actor player, Weapon weapon, bool aiming, float verticalFov)
@@ -325,7 +389,11 @@ namespace MissionGunner
             private static void Postfix(Weapon __instance, ref bool __result)
             {
                 // Let the normal hip-fire transition restore weapon renderers on scoped weapons.
-                if (__result && __instance.user == LocalPlayer.actor && Blind(ActiveSubWeapon(__instance.user)))
+                var player = __instance.user;
+                if (!__result || player == null || player != LocalPlayer.actor) { return; }
+                var active = ActiveSubWeapon(player);
+                if (CanPose(player.activeWeapon, active, LocalPlayer.controller) &&
+                    (AheadsInput.Held(AheadsInput.Action.BlindFire) || (_blindWeapon == active && _blindProgress > 0f)))
                 {
                     __result = false;
                 }
