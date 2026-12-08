@@ -1550,6 +1550,10 @@ stack count. Drag between **Vicinity**, **Backpack**, and **Equipped** to take, 
 an item. The preview shows whether the footprint or slot fits before release. Compatible stacks
 combine when dropped on each other. Hold the item and press `R` to rotate its footprint.
 
+Drag a nearby weapon or piece of gear onto a compatible equipment slot to equip it directly. Gear
+displaced by this move goes into the backpack if its footprint fits and drops nearby otherwise.
+Drag equipped gear into **Vicinity** to drop it at your feet.
+
 Double-click ground loot to take it, carried weapons to equip them, or equipped items to stow
 them. Right-click a consumable in the backpack to use one unit. Equipped grenades, medipacks,
 and ammo bags free their slot when you use the last charge. Some dead bots drop a field dressing

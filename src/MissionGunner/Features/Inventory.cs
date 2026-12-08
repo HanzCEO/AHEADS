@@ -474,6 +474,20 @@ namespace MissionGunner
             }
         }
 
+        private struct DisplacedGear
+        {
+            internal InventoryStack Stowed;
+            internal InventoryItem Dropped;
+
+            internal bool Ready { get { return Stowed != null || Dropped != null; } }
+
+            internal void Cancel()
+            {
+                if (Stowed != null) { Backpack.Stacks.Remove(Stowed); }
+                if (Dropped != null) { Dropped.Consume(); }
+            }
+        }
+
         private static bool EquipLoot(Actor player, InventoryStack payload, InventoryItem source = null,
                                       int targetSlot = -1)
         {
@@ -494,8 +508,9 @@ namespace MissionGunner
             int extraSlot = placement.Evict;
             var extra = WeaponAt(player, extraSlot);
             bool moveExtra = extra != null && WeaponAt(player, 2) == null && !IsLarge(extra);
-            InventoryItem replacedDrop = null;
-            InventoryItem extraDrop = null;
+            bool stowDisplaced = source != null && targetSlot >= 0;
+            var replaced = new DisplacedGear();
+            var overflow = new DisplacedGear();
             bool equipped = false;
 
             try
@@ -503,14 +518,14 @@ namespace MissionGunner
                 // Reserve both destinations before changing the equipment slots or consuming the loot.
                 if (held != null)
                 {
-                    replacedDrop = PrepareSwapDrop(player, source, held);
-                    if (replacedDrop == null) { return false; }
+                    replaced = PrepareDisplacedGear(player, source, held, stowDisplaced);
+                    if (!replaced.Ready) { return false; }
                 }
 
                 if (extra != null && !moveExtra)
                 {
-                    extraDrop = PrepareSwapDrop(player, source, extra);
-                    if (extraDrop == null) { return false; }
+                    overflow = PrepareDisplacedGear(player, source, extra, stowDisplaced);
+                    if (!overflow.Ready) { return false; }
                 }
 
                 var weapon = PrepareEquipped(player, slot, entry, held, payload.Ammo);
@@ -529,7 +544,7 @@ namespace MissionGunner
 
                 if (source != null) { source.Consume(); }
                 else { Backpack.Stacks.Remove(payload); }
-                PublishPlayerDrops(replacedDrop, extraDrop);
+                PublishPlayerDrops(replaced.Dropped, overflow.Dropped);
                 equipped = true;
 
                 FinishEquipmentChange(player, !toggleable ? slot : -1);
@@ -540,8 +555,8 @@ namespace MissionGunner
             {
                 if (!equipped)
                 {
-                    if (replacedDrop != null) { replacedDrop.Consume(); }
-                    if (extraDrop != null) { extraDrop.Consume(); }
+                    replaced.Cancel();
+                    overflow.Cancel();
                 }
             }
         }
@@ -574,9 +589,16 @@ namespace MissionGunner
             return null;
         }
 
-        private static InventoryItem PrepareSwapDrop(Actor player, InventoryItem source, Weapon weapon)
+        private static DisplacedGear PrepareDisplacedGear(Actor player, InventoryItem source, Weapon weapon, bool stowFirst)
         {
+            if (weapon.weaponEntry == null) { return new DisplacedGear(); }
             var payload = new InventoryStack { Weapon = weapon.weaponEntry, Ammo = Ammo.Read(weapon) };
+            if (stowFirst && Backpack.TryAdd(payload)) { return new DisplacedGear { Stowed = payload }; }
+            return new DisplacedGear { Dropped = PrepareSwapDrop(player, source, payload) };
+        }
+
+        private static InventoryItem PrepareSwapDrop(Actor player, InventoryItem source, InventoryStack payload)
+        {
             if (source == null)
             {
                 return PreparePlayerDrop(player, player.transform.forward.ToGround(), payload);

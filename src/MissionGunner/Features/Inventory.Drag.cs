@@ -246,8 +246,12 @@ namespace MissionGunner
                         target.Merge != null ? "Release to combine stacks" : "Release to place in backpack";
                     case Destination.Equipment:
                         if (!target.Valid) { return "Choose a compatible equipment slot."; }
-                        return _drag.Slot < 0 && WeaponAt(_player, target.Slot) != null ?
-                            "Release to equip. Replaced gear drops nearby." : "Release to equip";
+                        if (_drag.Slot < 0 && WeaponAt(_player, target.Slot) != null)
+                        {
+                            return _drag.Ground != null ? "Release to equip. Replaced gear goes to your backpack if it fits." :
+                                "Release to equip. Replaced gear drops nearby.";
+                        }
+                        return "Release to equip";
                     case Destination.Ground: return target.Valid ? "Release to drop at your feet" : "Drag loot to your backpack or equipment";
                     default: return "Drag over a destination     /     R  Rotate";
                 }
