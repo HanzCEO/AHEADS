@@ -50,6 +50,15 @@ namespace MissionGunner
             get { return Enabled.Value && Mutators.Active(Mutators.Feature.NerveSystem); }
         }
 
+        internal static bool BlocksDeathViews
+        {
+            get
+            {
+                var player = LocalPlayer.actor;
+                return player != null && player.dead && On && !DeathIsOver(player);
+            }
+        }
+
         // The feel settings live on the mutator's settings button; these are their ids and defaults.
         internal const string BlackoutSecondsId = "blackoutSeconds";
         internal const string StayBlackId = "stayBlack";
@@ -96,9 +105,7 @@ namespace MissionGunner
         }
 
         /// <summary>
-        /// Hold the black until the next spawn, or lift it after a moment and let the death camera
-        /// through. On by default: the black is the death, and it has no business lifting while the
-        /// player is still waiting to respawn.
+        /// Hold the black until the next spawn, or lift it after a moment to show the scene again.
         /// </summary>
         internal static bool StayBlack
         {
@@ -270,7 +277,7 @@ namespace MissionGunner
                     }
                     else if (!StayBlack && now - _phaseStart >= HoldSeconds)
                     {
-                        // Turned off deliberately: the death camera is shown instead of held.
+                        // The player opted to reveal the scene while waiting for deployment.
                         Begin(Phase.Opening, now);
                     }
 
@@ -320,7 +327,7 @@ namespace MissionGunner
                 return true;
             }
 
-            return GameManager.gameOver || GameManager.IsSpectating();
+            return !GameManager.instance.ingame || GameManager.gameOver || PlayerView.Spectating();
         }
 
         // ------------------------------------------------------------------ the sound of dying

@@ -447,15 +447,15 @@ The prefix also **reserves** up to three bots out of that same wave. Those reser
 bots the fire team may be built from, so the player deploys with fresh spawns rather than with
 whoever happens to be alive on the far side of the map.
 
-The squad spawns **only when it is full**. While fewer bots than the squad needs have been reserved,
+The squad normally waits until it is full. While fewer bots than the squad needs have been reserved,
 the reserved bots are taken out of the wave as well, so they stay dead. A bot that is dead and ready
 turns up in every wave, so each later wave adds more reservations until the squad is full. That wave
 then spawns all of them together, put at the front of the list so the active-soldier cap trims other
 bots first. The target is lowered only when the team has fewer bots than the squad size.
 
-By default nothing cuts the wait short, not even a wiped team: every dead bot is in the next wave,
-so that wave fills the roster. `Give up waiting for squad after` can set a limit. When it expires the
-player deploys alone, and the squadmates still being held respawn with the AI squads.
+When progress stalls for about two waves or `Give up waiting for squad after` expires, the team can
+deploy with fewer members. The mod releases held squadmates and can draft living teammates. If the
+team has eligible bots, the player waits for at least one to be available before deploying.
 
 A `Squad.AddMember` prefix caps the player's squad at the configured size. The vanilla squad-call
 key can therefore never grow the fire team past four.
@@ -758,7 +758,7 @@ key binds and a drill length, not a way of playing the match.
 | --- | --- | --- |
 | `Enabled` | `true` | Master switch for the held spawn, fire team and callouts. |
 | `Squad size` | `4` | Actors in the fire team, including the player. |
-| `Give up waiting for squad after (seconds)` | `0` | `0` holds the spawn until the squad is full. Otherwise, how long the spawn may be held before the player deploys alone. |
+| `Give up waiting for squad after (seconds)` | `0` | Time before a partial squad can deploy. `0` uses the automatic stall detection. |
 | `Threat memory (seconds)` | `45` | How long the squad remembers an enemy it has not seen or been shot by. |
 | `Radio gap (seconds)` | `4` | At least this many seconds between two reports. |
 | `Callout range (metres)` | `300` | Maximum range for infantry and ground vehicle reports. Aircraft need evidence of a nearby attack. |
@@ -1402,8 +1402,9 @@ feature the world closes in instead: the edges of the screen darken first, the c
 until only what is straight ahead is left, and then that goes too. The fade is **exponential-out** -
 most of the change in the first third and then a settle - so the lights go out rather than a wipe
 crossing the screen. It stays black until you are back in the world, and then the view opens again on
-the same curve. `Hold the black until you respawn` is on by default; turning it off lifts the black
-after a moment instead and lets the death camera through.
+the same curve. `Hold the black until you respawn` is on by default. Turning it off reveals the
+scene after a moment. The tactical map and killer view are disabled while dead. The deployment
+screen stays available for picking a spawn point.
 
 **The black is held until the respawn, with no timer at all.** It used to open on a timer about a
 second after the fade finished, which is a fraction of the wait: Ravenfield takes at least six seconds
@@ -1478,7 +1479,7 @@ On the `AHEADS: Nerve System` mutator's settings button:
 | --- | --- | --- |
 | `Enabled` | on | The feature's box on the mutator. |
 | `Blackout (s)` | `1` | How long the view takes to close in to black. 0.2 to 3. |
-| `Hold the black until you respawn` | on | On holds it until you are back in the world. Off lifts the black after a moment, leaving the death camera visible while you wait. |
+| `Hold the black until you respawn` | on | On holds it until you are back in the world. Off reveals the scene after a moment. |
 | `Silence after death (s)` | `3` | How long you still hear the world and the radio after being killed, before it all fades out. 0 deafens as soon as the game's own death mix has been got past - a seventh of a second. 10 is a long last few seconds. |
 
 Under `[Nerve system]` in the config:

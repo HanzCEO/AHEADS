@@ -887,7 +887,7 @@ namespace MissionGunner
             for (int i = 0; i < alive.Count; i++)
             {
                 var actor = alive[i];
-                if (actor == null || actor == player || actor.dead || !actor.aiControlled)
+                if (actor == null || actor == player || actor.dead || actor.isDeactivated || !actor.aiControlled)
                 {
                     continue;
                 }

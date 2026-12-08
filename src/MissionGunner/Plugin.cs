@@ -317,11 +317,9 @@ namespace MissionGunner
             Lltb.MaxWait = Mutators.Expose(Mutators.Feature.Brotherhood, "fireTeamMaxWait", Config.Bind(
                 "Long Live The Brotherhood", "Give up waiting for squad after (seconds)", 0f,
                 new ConfigDescription(
-                    "0 holds the player's spawn until the fire team is full, unless the wait stops making " +
-                    "progress for about two respawn waves - then the player deploys and the team is drafted " +
-                    "from living bots instead. " +
-                    "Any other value is how long the spawn may be held before the player deploys alone; " +
-                    "the squadmates still being held then respawn with the AI squads instead.",
+                    "By default the player waits for a full squad. If the wait stalls for about two waves " +
+                    "or this time limit expires, the fire team can deploy with fewer members and draft " +
+                    "living teammates. Deployment waits until a teammate is available when the team has eligible bots.",
                     new AcceptableValueRange<float>(0f, 600f))));
 
             Lltb.ThreatMemory = Mutators.Expose(Mutators.Feature.Brotherhood, "fireTeamThreatMemory", Config.Bind(

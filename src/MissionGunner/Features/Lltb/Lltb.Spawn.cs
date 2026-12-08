@@ -27,12 +27,10 @@ namespace MissionGunner
                 return;
             }
 
-            if (!actorsToSpawn.Contains(player))
+            if (!actorsToSpawn.Remove(player) && !_deployPending)
             {
                 return;
             }
-
-            actorsToSpawn.Remove(player);
 
             // The first wave the player is part of starts a fresh fire team; later waves only top
             // it up. Bots from the previous life are still alive somewhere else on the map and must
@@ -59,7 +57,7 @@ namespace MissionGunner
         /// </summary>
         private static void HoldUntilSquadFull(List<Actor> actorsToSpawn)
         {
-            bool full = Roster.Count >= _deployNeed;
+            bool release = Roster.Count >= _deployNeed || _deployDraft;
             var squadmates = new List<Actor>();
 
             for (int i = actorsToSpawn.Count - 1; i >= 0; i--)
@@ -72,15 +70,15 @@ namespace MissionGunner
                 }
             }
 
-            if (full)
+            if (release)
             {
                 actorsToSpawn.InsertRange(0, squadmates);
             }
 
             if (Diagnostic.Value && squadmates.Count > 0)
             {
-                MissionGunnerPlugin.Log.LogInfo(full
-                    ? "lltb: squad full; spawning " + squadmates.Count + " squadmates with this wave"
+                MissionGunnerPlugin.Log.LogInfo(release
+                    ? "lltb: releasing " + squadmates.Count + " squadmates with this wave"
                     : "lltb: holding " + squadmates.Count + " squadmates until the squad is full (" +
                       Roster.Count + "/" + _deployNeed + ")");
             }
@@ -103,7 +101,7 @@ namespace MissionGunner
 
             foreach (var actor in manager.actors)
             {
-                if (actor == null || actor == player || !actor.aiControlled || actor.team != player.team)
+                if (actor == null || actor == player || actor.isDeactivated || !actor.aiControlled || actor.team != player.team)
                 {
                     continue;
                 }
@@ -164,7 +162,6 @@ namespace MissionGunner
             }
 
             _deployPending = true;
-            _deployTimedOut = false;
             _deployDraft = false;
             _deployStarted = Time.time;
             _deployProgressAt = Time.time;
@@ -189,14 +186,14 @@ namespace MissionGunner
             {
                 if (!On)
                 {
-                    _deployTimedOut = true;
                     break;
                 }
 
                 if (player == null || !player.dead || player.isScheduledToSpawn ||
-                    GameModeBase.activeGameMode == null || ActorManager.instance == null)
+                    GameModeBase.activeGameMode == null || ActorManager.instance == null || GameManager.gameOver)
                 {
                     _deployPending = false;
+                    _deployDraft = false;
                     _deployRoutine = null;
                     yield break;
                 }
@@ -224,16 +221,22 @@ namespace MissionGunner
                         _deployProgressKey = key;
                         _deployProgressAt = Time.time;
                     }
-                    else if (Time.time - _deployProgressAt >= StallSeconds())
+                    bool stalled = Time.time - _deployProgressAt >= StallSeconds();
+                    bool expired = MaxWait.Value > 0f && Time.time - _deployStarted >= MaxWait.Value;
+                    if (!_deployDraft && (stalled || expired))
                     {
-                        _deployTimedOut = true;
                         _deployDraft = true;
                         if (Diagnostic.Value)
                         {
                             MissionGunnerPlugin.Log.LogInfo(
                                 "lltb: squad wait stalled at " + _deployHave + "/" + _deployNeed +
-                                "; deploying and drafting living bots into the fire team");
+                                "; allowing a partial wave and looking for living squadmates");
                         }
+                    }
+
+                    // The fallback can field a partial squad, but waits when no teammate is ready.
+                    if (_deployDraft && FindCandidates(player, spawn.transform.position, false, true).Count > 0)
+                    {
                         break;
                     }
                 }
@@ -245,20 +248,6 @@ namespace MissionGunner
                     _deployProgressAt = Time.time;
                 }
 
-                // A wiped team is no reason to deploy early: every dead bot is in the next wave,
-                // so that wave fills the roster. Only an explicit give-up time ends the wait.
-                if (MaxWait.Value > 0f && Time.time - _deployStarted >= MaxWait.Value)
-                {
-                    _deployTimedOut = true;
-                    if (Diagnostic.Value)
-                    {
-                        MissionGunnerPlugin.Log.LogInfo(
-                            "lltb: squad wait expired with " + _deployHave + "/" + _deployNeed +
-                            " squadmates; deploying anyway");
-                    }
-                    break;
-                }
-
                 yield return new WaitForSeconds(0.5f);
             }
 
@@ -267,7 +256,7 @@ namespace MissionGunner
             {
                 // Land on the same transform the squad was spawned at, not a new random one from
                 // the same capture point.
-                _placeOnSpawn = true;
+                _placeOnSpawn = On;
                 player.SpawnAt(SquadSpawnPosition(finalSpawn, false), Quaternion.identity, null);
             }
 
@@ -393,9 +382,6 @@ namespace MissionGunner
             _playerRole = DetectRole(actor);
             Compass.Track(actor);
 
-            bool allowPartial = _deployTimedOut;
-            _deployTimedOut = false;
-
             // Only a real deployment moves the team onto the player's spawn transform. A bot
             // take-over also calls SpawnAt, but from wherever that bot happened to stand.
             bool place = _placeOnSpawn;
@@ -417,10 +403,11 @@ namespace MissionGunner
                          "No squadmates could reach your spawn - pulling men off the line to join you.");
             }
 
-            if (!FormSquad(actor, _playerRole, allowPartial, true, place, rosterOnly, draft))
+            if (draft || !FormSquad(actor, _playerRole, false, true, place, rosterOnly))
             {
-                _nextFormAttempt = Time.time + 1f;
+                FormSquad(actor, _playerRole, true, true, place, false, true);
             }
+            _nextFormAttempt = Time.time + 1f;
         }
 
         /// <summary>

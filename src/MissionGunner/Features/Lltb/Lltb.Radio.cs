@@ -251,7 +251,8 @@ namespace MissionGunner
 
                 _playerRole = DetectRole(player);
 
-                if (FormSquad(player, _playerRole, true, false, false, true))
+                bool forming = !_announced;
+                if (FormSquad(player, _playerRole, true, false, false, !forming, forming))
                 {
                     squad = fps.playerSquad;
                 }

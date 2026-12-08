@@ -99,7 +99,6 @@ namespace MissionGunner
         private static bool _active;
         private static bool _announced;
         private static bool _deployPending;
-        private static bool _deployTimedOut;
 
         /// <summary>
         /// The squad wait stalled - the waves could not deliver the fire team - so the player
@@ -153,7 +152,6 @@ namespace MissionGunner
 
             _deployRoutine = null;
             _deployPending = false;
-            _deployTimedOut = false;
             _deployDraft = false;
             _deployProgressAt = 0f;
             _deployProgressKey = 0;

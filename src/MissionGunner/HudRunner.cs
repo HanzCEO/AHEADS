@@ -139,10 +139,7 @@ namespace MissionGunner
 
             Guard(Suppression.UpdatePostFx);
             Guard(Fx.LateUpdate);
-            if (screen == HudScreen.Gameplay || screen == HudScreen.AwaitingDeployment || screen == HudScreen.Loadout)
-            {
-                Guard(NerveSystem.LateUpdate);
-            }
+            Guard(NerveSystem.LateUpdate);
         }
 
         /// <summary>
