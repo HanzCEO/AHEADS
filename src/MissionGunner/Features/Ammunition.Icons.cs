@@ -44,9 +44,15 @@ namespace MissionGunner
             float step = width + 5f * scale;
             Rect safe = Screen.safeArea;
             if (safe.width <= 0f || safe.height <= 0f) { safe = new Rect(0f, 0f, Screen.width, Screen.height); }
-            int columns = Mathf.Max(1, Mathf.FloorToInt((safe.width - 48f * scale) / step));
-            float right = safe.xMax - 24f * scale;
-            float y = Screen.height - safe.yMin - 119f * scale;
+
+            var nativeHud = IngameUI.instance;
+            bool weaponHudVisible = nativeHud != null && IngameUI.IsVisible() &&
+                nativeHud.loadoutElement != null && nativeHud.loadoutElement.activeInHierarchy;
+            float sideMargin = (weaponHudVisible ? 24f : 4f) * scale;
+            float bottomOffset = weaponHudVisible ? 119f * scale : height + sideMargin;
+            int columns = Mathf.Max(1, Mathf.FloorToInt((safe.width - 2f * sideMargin) / step));
+            float right = safe.xMax - sideMargin;
+            float y = Screen.height - safe.yMin - bottomOffset;
 
             while (MagazineImages.Count < count)
             {
