@@ -40,6 +40,11 @@ internal static class AheadsInputTests
             "A duplicate binding is saved and identifies the other action.");
         Require(AheadsInput.Conflicts(Action.BlindFire).Contains("Game Horizontal"),
             "Check both directions of the game's keyboard axes.");
+        Require(AheadsInput.Conflicts(Action.BlindFire, action => action == SteelInput.KeyBinds.Horizontal ?
+            "Move Left/Right" : null).Contains("Game Move Left/Right"),
+            "The Inputs tab should identify a shared key with the native row's label.");
+        Require(AheadsInput.Label(Action.UseItem, nativeStyle: true) == "Mouse1",
+            "Binding rows should use the same key names as SteelInput.");
         Require(AheadsInput.Conflicts(Action.Visor).Contains("Game Map") &&
             AheadsInput.Conflicts(Action.Visor).Contains("Toggle field map"),
             "Check native and linked AHEADS mappings.");

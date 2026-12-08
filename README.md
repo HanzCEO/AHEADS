@@ -71,11 +71,10 @@ wheel layout, voice volume, tactics and platoon controls.
 
 ### AHEADS input bindings
 
-Open **Settings > INPUTS > AHEADS** to change the shortcuts for every AHEADS feature. Select the
-current binding, then press a key or chord. Click the capture area to use a mouse button.
-**Unbind** clears the action and **Default** restores its standard binding. Changes save immediately
-and apply across matches. Shared keys stay assigned, and their rows name the other AHEADS or
-Ravenfield actions using the same key.
+Scroll to the **AHEADS** section in **Settings > INPUTS**. Select a binding and press a key or chord.
+Click the active binding to assign a mouse button. Escape cancels. Right-click a binding to clear it
+or middle-click to restore its default. Changes save immediately and apply across matches. Shared
+bindings display an inline warning naming the other AHEADS or Ravenfield actions using the key.
 
 AHEADS imports shortcuts from your last saved Instant Action setup and older config entries
 on the first content load. Changes made in Inputs take precedence over those old settings.
@@ -660,7 +659,7 @@ friendly objective and keeps them there. The fire team HUD shows how many squadm
 deploying and flags anyone who had to hold short. The squad holds until you give a new order
 or regroup. With Squad Voices enabled, the player character speaks the orders.
 
-Change the wheel shortcut under **Settings > INPUTS > AHEADS**. On **The Brotherhood** mutator,
+Change the wheel shortcut in the **AHEADS** section of **Settings > INPUTS**. On **The Brotherhood** mutator,
 `Command menu layout` lists the six actions clockwise from the top. Use `Cover`, `Support`,
 `Break`, `Regroup`, `HoldHere` and `HoldThere`, separated by commas. Existing four-entry layouts
 keep their configured actions and gain the two hold orders.
@@ -1872,7 +1871,7 @@ steady the weapon, which spends stamina when the Stamina mutator is active. Hold
 crouched or prone to blind-fire with the weapon raised. Press Reload to clear a malfunction.
 Hold Mouse 4 while on foot to freelook without turning your weapon. View Controls also offers
 horizon stabilization and an option to hide damage direction and the kill feed. Rebind the held
-controls under **Settings > INPUTS > AHEADS**.
+controls in the **AHEADS** section of **Settings > INPUTS**.
 
 **Casualty view and suppression.** Nerve System offers a first-person downed view and vignette
 before its existing death effect. Suppression can apply temporary blast knockdowns and can

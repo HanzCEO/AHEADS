@@ -561,7 +561,7 @@ namespace MissionGunner
             Inventory.Enabled = Config.Bind(
                 "Inventory system", "Enabled", true,
                 "Master switch for the backpack, nearby loot, quick weapon pickup and bot kit drops. " +
-                "Item lifetime is on the inventory mutator. Key bindings are in Settings > INPUTS > AHEADS.");
+                "Item lifetime is on the inventory mutator. Key bindings are in the AHEADS section of Settings > INPUTS.");
             Inventory.RegisterBuiltInItems();
             AheadsInput.Bind(Config);
 
@@ -656,7 +656,7 @@ namespace MissionGunner
             SceneManager.sceneLoaded -= OnSceneLoaded;
             Application.quitting -= Lltb.StopVoice;
             Lltb.StopVoice();
-            AheadsInputMenu.DestroyMenu();
+            AheadsInputSection.RemoveSection();
             Mutators.RemoveFromPicker();
             ViewControls.Detach();
             EarPro.Reset();

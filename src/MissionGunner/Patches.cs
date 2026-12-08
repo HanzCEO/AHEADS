@@ -712,7 +712,7 @@ namespace MissionGunner
         {
             private static bool Prefix(ref bool __result)
             {
-                if (AheadsInputMenu.BlocksPause || (AheadsInput.Pressed(AheadsInput.Action.Dismiss) &&
+                if (AheadsInputSection.BlocksPause || (AheadsInput.Pressed(AheadsInput.Action.Dismiss) &&
                     HudLayers.NativeScreen == HudScreen.Gameplay &&
                     (Inventory.CancelBackpackFromPause() || Lltb.CancelCommandMenuFromPause() || FieldMap.Cancel())))
                 {

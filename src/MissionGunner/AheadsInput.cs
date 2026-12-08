@@ -107,7 +107,7 @@ namespace MissionGunner
             var mapping = new Mapping
             {
                 Action = action, Label = label, Default = factory, Legacy = legacy,
-                Saved = config.Bind(Section, label, "", "Set through Settings > INPUTS > AHEADS. Default restores the standard binding.")
+                Saved = config.Bind(Section, label, "", "Set in the AHEADS section of Settings > INPUTS.")
             };
             Items.Add(mapping);
             ByAction.Add(action, mapping);
@@ -231,7 +231,7 @@ namespace MissionGunner
             }
         }
 
-        internal static string Label(Action action)
+        internal static string Label(Action action, bool nativeStyle = false)
         {
             var link = Linked(action, true);
             if (link.HasValue && action == Action.FieldMap)
@@ -239,10 +239,11 @@ namespace MissionGunner
                 return SteelInput.IsInitialized() ? "Game Map / " + SteelInput.GetInput(link.Value).PositiveLabel() : "Game Map";
             }
             var key = ByAction[action].Shortcut;
-            var main = ModifierGroup(key.MainKey) == KeyCode.None ? KeyLabel(key.MainKey) :
+            var main = nativeStyle ? key.MainKey.ToString() : ModifierGroup(key.MainKey) == KeyCode.None ? KeyLabel(key.MainKey) :
                 WordBoundary.Replace(key.MainKey.ToString(), " ");
-            string label = key.MainKey == KeyCode.None ? "Unbound" :
-                string.Join(" + ", key.Modifiers.Select(KeyLabel).Concat(new[] { main }).ToArray());
+            string label = key.MainKey == KeyCode.None ? (nativeStyle ? "" : "Unbound") :
+                string.Join(" + ", key.Modifiers.Select(modifier => nativeStyle ? modifier.ToString() : KeyLabel(modifier))
+                    .Concat(new[] { main }).ToArray());
             if (!link.HasValue) { return label; }
             return key.MainKey == KeyCode.None ? "Game squad command" : label + " / Game squad command";
         }
@@ -269,7 +270,7 @@ namespace MissionGunner
             yield return axis.negKeyCode;
         }
 
-        internal static string Conflicts(Action action)
+        internal static string Conflicts(Action action, Func<SteelInput.KeyBinds, string> nativeLabel = null)
         {
             var keys = new HashSet<KeyCode>(Keys(action).Where(key => key != KeyCode.None));
             if (keys.Count == 0) { return ""; }
@@ -288,11 +289,12 @@ namespace MissionGunner
                     var axis = SteelInput.GetInput(native);
                     if (keys.Contains(axis.posKeyCode) || keys.Contains(axis.negKeyCode))
                     {
-                        matches.Add("Game " + WordBoundary.Replace(native.ToString(), " "));
+                        string label = nativeLabel != null ? nativeLabel(native) : null;
+                        matches.Add("Game " + (label ?? WordBoundary.Replace(native.ToString(), " ")));
                     }
                 }
             }
-            return matches.Count == 0 ? "" : "Also uses this key  " + string.Join(", ", matches.ToArray());
+            return matches.Count == 0 ? "" : "Shared with " + string.Join(", ", matches.ToArray());
         }
     }
 }
