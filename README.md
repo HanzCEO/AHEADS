@@ -784,7 +784,7 @@ through `MissionGunner.Voice.exe --bench 12`.
 
 Each bot keeps one voice for the whole level, and no two members of the fire team share one.
 Squad members hear their own squad in 3D stereo. Voices follow the speakers and play at full
-volume within 3 m. They fade to 10 dB below nearby speech at the distance set in
+volume within 3 m. They fade to 5 dB below nearby speech at the distance set in
 `Voice falloff range (m)` (120 by default), then hold that level while keeping their direction.
 These voices go through ear protection with the rest of the world audio. Squadmates can talk over
 each other, up to the limit set in `Overlapping voices` (3 by default).

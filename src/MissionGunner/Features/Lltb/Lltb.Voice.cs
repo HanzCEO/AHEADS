@@ -38,7 +38,7 @@ namespace MissionGunner
         internal const string CarryId = "voiceCarry";
         internal const float DefaultCarry = 120f;
         private const float NearMetres = 3f;
-        private const float DistanceFloorDb = -10f;
+        private const float DistanceFloorDb = -5f;
 
         private const bool StressedVoice = true;
         private const bool CalmVoice = false;
