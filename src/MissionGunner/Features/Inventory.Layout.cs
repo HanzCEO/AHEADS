@@ -56,7 +56,7 @@ namespace MissionGunner
             return new Rect(x * Cell, y * Cell, width * Cell - 2f, height * Cell - 2f);
         }
 
-        internal Rect EquipmentSlot(int slot, bool large)
+        internal Rect EquipmentSlot(int slot)
         {
             float width = _wide ? 4f * Cell : 6f * Cell;
             if (_wide && slot == 0) { return new Rect(Padding, PanelHead, width, 1.92f * Cell); }
@@ -65,7 +65,7 @@ namespace MissionGunner
             if (!_wide && slot == 1) { return new Rect(Padding + 3.75f * Cell + 3f, PanelHead, 2.25f * Cell - 3f, Cell - 2f); }
             float third = width / 3f;
             float top = PanelHead + (_wide ? 3.46f : 1.03f) * Cell;
-            return new Rect(Padding + (slot - 2) * third, top, (large && slot == 3 ? 2f : 1f) * third - 3f,
+            return new Rect(Padding + (slot - 2) * third, top, third - 3f,
                 (_wide ? 1.52f : 1.15f) * Cell);
         }
 

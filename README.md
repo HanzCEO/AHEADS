@@ -1569,48 +1569,36 @@ ammunition details. Drag between **Vicinity**, **Backpack**, and **Equipped** to
 drop an item. Each item needs its own space, including duplicates. The preview shows whether the
 footprint or slot fits before release. Hold the item and press `R` to rotate its footprint.
 
-Drag a nearby weapon or piece of gear onto a compatible equipment slot to equip it directly. Gear
-displaced by this move goes into the backpack if its footprint fits and drops nearby otherwise.
-Drag equipped gear into **Vicinity** to drop it at your feet.
+Drag any item into any equipment slot. The primary and sidearm slots each hold one item of any
+size. In the gear row, an item uses adjacent slots based on the larger of its width and height, up
+to all three gear slots. The preview highlights every slot it will occupy. Displaced items go into
+the backpack if they fit and drop nearby otherwise. Drag equipped items into **Vicinity** to drop
+them at your feet. In the backpack, drag one item onto another to exchange their positions when
+both footprints fit.
 
-Double-click ground loot to take it, carried weapons to equip them, or equipped items to stow
-them. Right-click a consumable in the backpack to use one unit. Equipped grenades, medipacks,
-and ammo bags free their slot when you use the last charge. Some dead bots drop a field dressing
-that restores up to 25 health. The backpack drops on a normal death and resets between matches.
+Double-click ground loot to stow it, a carried item to equip it, or an equipped item to stow it.
+Right-click a consumable in the backpack or equipment panel to use it. Equipped grenades,
+medipacks, and ammo bags free their slots when you spend their last charge. The backpack and
+equipped supplies drop on a normal death and reset between matches.
 
 Quick interaction still uses `F` by default.
 
 | Action | How | What happens |
 | --- | --- | --- |
 | **Drop** | the key (`F`), with nothing pickable under the crosshair | The weapon, gear or equipment in your hands goes on the ground in front of you, with the ammunition it has left, and the slot is freed. |
-| **Pick up** | the key (`F`), with a dropped item under the crosshair | The item goes into the slot it belongs in - primary, secondary, or a gear slot - with the ammunition it went down with, and whatever was already in that slot takes its place on the ground. |
+| **Pick up** | the key (`F`), with a dropped item under the crosshair | The item goes into its preferred slot or another free position. If it displaces equipment, the old items go into the backpack or drop nearby. |
 | **Stow a duplicate** | the key (`F`), aiming at gear already equipped or in your backpack | The whole item goes into a separate backpack slot with its own ammunition or charges. If it cannot fit, it stays on the ground. |
-| **Take ammo** | hold `Alt` and press the key (`F`) while aiming at a weapon that matches one you have equipped | Its loaded and spare rounds go into the equipped copy's reserve. Rounds that do not fit stay in the item. An item emptied by scavenging is removed. |
+| **Take ammo** | hold `Alt` and press the key (`F`) while aiming at a weapon that matches one you have equipped | Its loaded and spare rounds go into the equipped copy's reserve. Rounds that do not fit stay in the weapon. The weapon stays on the ground even if emptied. |
 | **Take a custom item** | the key (`F`), aiming at a custom item | The item goes into the backpack if it fits. If there is no space, it stays on the ground. |
 | **Loot the dead** | nothing - it happens by itself | A bot that dies leaves everything it was carrying where it fell, spread over about a metre. |
 
 The quick-interaction prompt appears when your hands are free. **Vicinity** and quick pickup both
 respect walls and reach.
 
-**A pickup is not "replace what is in my hands".** The slot a weapon belongs in is a property of the
-weapon, and the game's own cycling and HUD read from that slot. Picking a rifle up while holding the
-pistol used to put the rifle in the pistol slot, leave the primary slot empty, and leave the game
-unable to cycle to it - and a weapon dropped from the primary slot could never be replaced, because
-the game skips an empty slot when the player switches. Pickups now go to.
-
-| Weapon | Slot |
-| --- | --- |
-| Primary | 0 |
-| Secondary | 1 |
-| Large gear | 3 - and it takes 4 as well, as on the loadout screen - what was in 4 moves to 2 if 2 is free, and goes on the ground if not |
-| Small gear | the first free one of 2, 3 and 4 (not 4 behind large gear). With all full, it swaps with the gear in your hands, or with 2 |
-
-So a primary picked up while holding a pistol goes to the primary slot and the pistol stays where it
-is. Picking up a primary when you already have one swaps that one, and the weapon you were holding is
-untouched. The weapon is also put in the hands, with the active slot index moved to match - the game
-unholsters a weapon without touching that index, which is what made switching misbehave. Toggleable
-gear (a flashlight) is the exception - it goes in its slot and is never put in the hands, and dropping
-your last gun does not leave you holding one.
+Quick pickup prefers the primary slot for rifles, the sidearm slot for secondary weapons, and
+the gear row for gear. It checks the other slots before displacing anything. Quick pickup draws
+the weapon. Inventory drag and double-click preserve the weapon in your hands when it stays
+equipped. Toggleable gear such as a flashlight stays in its slot until you activate it.
 
 Ammunition is kept for the whole weapon, an underbarrel launcher's included, and the game's "carries
 an ammo bag / medkit / repair tool / smoke" flags are re-read from the slots after every change - the
@@ -1626,7 +1614,7 @@ The rules that keep the key from fighting the game.
 - **An item under the crosshair wins.** The prompt has already said what the key does, so a pickup
   takes the press, and the game's own use of that press is cancelled the way the game cancels its own
   (a pickup beside a jeep used to put you in the driver's seat as well). The decision is made at the
-  start of the game's `FpsActorController.UpdateUse`, before the game acts on the key.
+  start of the game's `FpsActorController.UpdateInput`, before the game acts on the key.
 - **Hands busy, the key does nothing.** Seated, on a ladder, swimming or knocked down, the game will
   not put a weapon in your hands. A pickup there used to destroy what you held without handing over
   the new one, and a drop pulled your next weapon out on the ladder. Only what is really in your hands

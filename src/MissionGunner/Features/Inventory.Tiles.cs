@@ -17,6 +17,7 @@ namespace MissionGunner
                 internal InventoryEntry Stored;
                 internal InventoryItem Ground;
                 internal Weapon Weapon;
+                internal InventoryEntry Supply;
                 internal int Slot = -1;
                 internal InventoryEntry Footprint;
                 private readonly bool _input;
@@ -77,10 +78,13 @@ namespace MissionGunner
                     SetArt();
                 }
 
-                internal void SetWeapon(Weapon weapon)
+                internal void SetEquipment(Weapon weapon, InventoryEntry supply, string label)
                 {
                     Weapon = weapon;
+                    Supply = supply;
+                    Footprint.Item = weapon == null && supply != null ? supply.Item : null;
                     Footprint.Weapon = weapon != null ? weapon.weaponEntry : null;
+                    _empty.text = label;
                     SetArt();
                 }
 
@@ -112,7 +116,7 @@ namespace MissionGunner
                     _cell = cell;
                     _rotated = rotated;
                     TacticalOverlay.Place(Root, bounds);
-                    _irregular = Footprint.Irregular;
+                    _irregular = Slot < 0 && Footprint.Irregular;
                     Surface.color = _irregular ? Color.clear : _tone;
                     Surface.raycastTarget = _input && !_irregular;
 

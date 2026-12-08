@@ -17,6 +17,8 @@ namespace MissionGunner
                 internal int X;
                 internal int Y;
                 internal int Slot;
+                internal int Mask;
+                internal InventoryEntry Swap;
                 internal bool Valid;
             }
 
@@ -26,6 +28,7 @@ namespace MissionGunner
                 internal InventoryEntry Stored;
                 internal InventoryItem Ground;
                 internal Weapon Weapon;
+                internal InventoryEntry Supply;
                 internal int Slot;
                 internal InventoryEntry Shape;
                 internal Vector2 Grip;
@@ -46,6 +49,8 @@ namespace MissionGunner
             private Image _tooltipAccent;
             private float _noticeUntil;
             private string _notice;
+            private object _lastClickItem;
+            private float _lastClickAt;
 
             private void CreateDragAndTooltip(RectTransform root)
             {
@@ -120,7 +125,7 @@ namespace MissionGunner
                 if (_player == null || _player != LocalPlayer.actor || tile.Root == null ||
                     !tile.Root.gameObject.activeInHierarchy || !tile.HasItem) { return false; }
                 if (tile.Stored != null) { return Backpack.Entries.Contains(tile.Stored); }
-                if (tile.Slot >= 0) { return tile.Weapon != null && WeaponAt(_player, tile.Slot) == tile.Weapon; }
+                if (tile.Slot >= 0) { return EquipmentIsLive(tile.Slot, tile.Weapon, tile.Supply); }
                 return tile.Ground != null && tile.Ground.Pickable();
             }
 
@@ -128,21 +133,30 @@ namespace MissionGunner
             {
                 if (_player == null || _player != LocalPlayer.actor) { return false; }
                 if (_drag.Stored != null) { return Backpack.Entries.Contains(_drag.Stored); }
-                if (_drag.Slot >= 0) { return _drag.Weapon != null && WeaponAt(_player, _drag.Slot) == _drag.Weapon; }
+                if (_drag.Slot >= 0) { return EquipmentIsLive(_drag.Slot, _drag.Weapon, _drag.Supply); }
                 return _drag.Ground != null && _drag.Ground.Pickable();
+            }
+
+            private bool EquipmentIsLive(int slot, Weapon weapon, InventoryEntry supply)
+            {
+                return weapon != null ? WeaponAt(_player, slot) == weapon :
+                    supply != null && WeaponAt(_player, slot) == null && EquippedSupply(_player, slot) == supply;
             }
 
             private void BeginDrag(TileView tile, PointerEventData data)
             {
-                if (_drag != null || !TileIsLive(tile)) { return; }
+                if (_drag != null || !Application.isFocused || HudLayers.Foreground != HudScreen.Inventory ||
+                    !CanAct(_player) || !TileIsLive(tile)) { return; }
                 Vector2 local;
                 if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(tile.Root, data.pressPosition,
                     data.pressEventCamera, out local)) { return; }
                 Rect bounds = tile.Root.rect;
                 ClearHover();
+                _lastClickItem = null;
                 _drag = new Drag
                 {
-                    Tile = tile, Stored = tile.Stored, Ground = tile.Ground, Weapon = tile.Weapon, Slot = tile.Slot,
+                    Tile = tile, Stored = tile.Stored, Ground = tile.Ground, Weapon = tile.Weapon,
+                    Supply = tile.Supply, Slot = tile.Slot,
                     Shape = new InventoryEntry
                     {
                         Item = tile.Footprint.Item, Weapon = tile.Footprint.Weapon, Rotated = tile.Footprint.Rotated
@@ -200,9 +214,11 @@ namespace MissionGunner
                 {
                     Vector2 origin = (GhostRect(pointer).position - grid.position) / _layout.Cell;
                     target.Area = Destination.Backpack;
-                    target.X = Mathf.FloorToInt(origin.x + 0.5f);
-                    target.Y = Mathf.FloorToInt(origin.y + 0.5f);
-                    target.Valid = Backpack.CanPlace(_drag.Stored ?? shape, target.X, target.Y, shape.Rotated);
+                    target.X = Mathf.Clamp(Mathf.RoundToInt(origin.x), 0, InventoryGrid.Columns - shape.Columns);
+                    target.Y = Mathf.Clamp(Mathf.RoundToInt(origin.y), 0, InventoryGrid.Rows - shape.Rows);
+                    target.Valid = _drag.Stored != null
+                        ? Backpack.CanReorder(_drag.Stored, target.X, target.Y, shape.Rotated, out target.Swap)
+                        : Backpack.CanPlace(shape, target.X, target.Y, shape.Rotated);
                 }
                 else if (_layout.Equipped.Contains(pointer))
                 {
@@ -210,12 +226,11 @@ namespace MissionGunner
                     target.Slot = -1;
                     for (int i = 0; i < _slots.Length; i++)
                     {
-                        if (i == 4 && _largeGear) { continue; }
-                        Rect slot = InventoryLayout.Offset(_layout.EquipmentSlot(i, _largeGear), _layout.Equipped.position);
+                        Rect slot = InventoryLayout.Offset(_layout.EquipmentSlot(i), _layout.Equipped.position);
                         if (!slot.Contains(pointer)) { continue; }
                         target.Slot = i;
-                        target.Valid = _drag.Slot >= 0 ? CanMoveEquipped(_player, _drag.Weapon, _drag.Slot, i) :
-                            FitsEquipmentSlot(_player, shape.Weapon, i);
+                        target.Mask = EquipmentMask(_player, shape.Definition, i);
+                        target.Valid = target.Mask != 0 && i != _drag.Slot;
                         break;
                     }
                 }
@@ -231,14 +246,21 @@ namespace MissionGunner
             {
                 switch (target.Area)
                 {
-                    case Destination.Backpack: return !target.Valid ? "This footprint does not fit here." :
-                        "Release to place in backpack";
+                    case Destination.Backpack:
+                        if (!target.Valid) { return "This footprint does not fit here."; }
+                        return target.Swap != null ? "Release to swap backpack items" : "Release to place in backpack";
                     case Destination.Equipment:
-                        if (!target.Valid) { return "Choose a compatible equipment slot."; }
-                        if (_drag.Slot < 0 && WeaponAt(_player, target.Slot) != null)
+                        if (target.Slot == _drag.Slot && target.Slot >= 0) { return "Already in this slot"; }
+                        if (!target.Valid) { return "Choose an equipment slot."; }
+                        for (int i = 0; i < _slots.Length; i++)
                         {
-                            return _drag.Ground != null ? "Release to equip. Replaced gear goes to your backpack if it fits." :
-                                "Release to equip. Replaced gear drops nearby.";
+                            if (i == _drag.Slot) { continue; }
+                            int occupied = EquipmentMask(_player, EquipmentDefinition(_player, i), i);
+                            if ((occupied & target.Mask) != 0)
+                            {
+                                return _drag.Slot >= 0 ? "Release to move and make room for displaced gear" :
+                                    "Release to equip. Displaced gear goes to your backpack or nearby.";
+                            }
                         }
                         return "Release to equip";
                     case Destination.Ground: return target.Valid ? "Release to drop at your feet" : "Drag loot to your backpack or equipment";
@@ -269,9 +291,12 @@ namespace MissionGunner
                 }
                 else if (target.Area == Destination.Equipment && target.Slot >= 0)
                 {
-                    bool large = _largeGear || (target.Valid && _drag.Shape.Weapon.slot == WeaponManager.WeaponSlot.LargeGear);
-                    Mark(ref visible, InventoryLayout.Offset(_layout.EquipmentSlot(target.Slot, large),
-                        _layout.Equipped.position), color);
+                    for (int i = 0; i < _slots.Length; i++)
+                    {
+                        if ((target.Mask & (1 << i)) == 0) { continue; }
+                        Mark(ref visible, InventoryLayout.Offset(_layout.EquipmentSlot(i),
+                            _layout.Equipped.position), color);
+                    }
                 }
                 else if (target.Area == Destination.Ground && target.Valid)
                 {
@@ -296,22 +321,25 @@ namespace MissionGunner
             private void EndDrag(Vector2 position)
             {
                 if (_drag == null) { return; }
-                var target = ResolveDrop(Overlay.Pointer(position));
-                if (target.Area != Destination.None)
+                if (!Application.isFocused || HudLayers.Foreground != HudScreen.Inventory ||
+                    !CanAct(_player) || !DragIsLive() ||
+                    (_drag.Ground != null && !InVicinity(_player, _drag.Ground)))
                 {
-                    if (!Application.isFocused || HudLayers.Foreground != HudScreen.Inventory ||
-                        !CanAct(_player) || !DragIsLive() ||
-                        (_drag.Ground != null && !InVicinity(_player, _drag.Ground)))
+                    Notice("That item is no longer available.");
+                }
+                else
+                {
+                    var target = ResolveDrop(Overlay.Pointer(position));
+                    if (target.Area != Destination.None)
                     {
-                        Notice("That item is no longer within reach.");
+                        if (!target.Valid) { Notice(DropHint(target)); }
+                        else if (!ApplyDrop(target))
+                        {
+                            Notice(target.Area == Destination.Ground ? "No reachable ground to drop onto." :
+                                "The item could not be moved. It stayed in its original place.");
+                        }
+                        _nextVicinityScan = 0f;
                     }
-                    else if (!target.Valid) { Notice(DropHint(target)); }
-                    else if (!ApplyDrop(target))
-                    {
-                        Notice(target.Area == Destination.Ground ? "No reachable ground to drop onto." :
-                            "The item could not be moved.");
-                    }
-                    _nextVicinityScan = 0f;
                 }
                 CancelDrag();
                 if (_pointed != null) { Enter(_pointed); }
@@ -320,29 +348,24 @@ namespace MissionGunner
             private bool ApplyDrop(DropTarget target)
             {
                 var drag = _drag;
-                if (target.Area == Destination.Equipment && drag.Slot >= 0)
-                {
-                    return MoveEquipped(_player, drag.Weapon, drag.Slot, target.Slot);
-                }
-                var payload = drag.Stored ?? (drag.Slot >= 0 ? new InventoryEntry
-                    { Weapon = drag.Weapon.weaponEntry, Ammo = Ammo.Read(drag.Weapon) } : GroundEntry(drag.Ground));
+                var payload = drag.Stored ?? (drag.Slot >= 0 ? ReadEquipment(_player, drag.Slot) : GroundEntry(drag.Ground));
                 if (target.Area == Destination.Backpack)
                 {
                     if (drag.Stored != null)
                     {
-                        return Backpack.TryPlace(payload, target.X, target.Y, drag.Shape.Rotated);
+                        return Backpack.TryReorder(payload, target.X, target.Y, drag.Shape.Rotated);
                     }
                     else if (!Backpack.TryAddAt(payload, target.X, target.Y, drag.Shape.Rotated)) { return false; }
                 }
                 else if (target.Area == Destination.Equipment)
                 {
-                    return EquipLoot(_player, payload, drag.Ground, target.Slot);
+                    return EquipLoot(_player, payload, drag.Ground, target.Slot, drag.Slot);
                 }
                 else if (!DropFromInventory(_player, payload)) { return false; }
 
                 if (drag.Stored != null) { Backpack.Entries.Remove(drag.Stored); }
                 if (drag.Ground != null) { drag.Ground.Consume(); }
-                if (drag.Slot >= 0) { RemoveEquipped(_player, drag.Slot, drag.Weapon); }
+                if (drag.Slot >= 0) { RemoveEquipmentItem(_player, drag.Slot); }
                 return true;
             }
 
@@ -352,11 +375,25 @@ namespace MissionGunner
                     !CanAct(_player) || !TileIsLive(tile)) { return; }
                 if (data.button == PointerEventData.InputButton.Right)
                 {
-                    if (tile.Stored != null && tile.Stored.Item != null && tile.Stored.Item.OnUse != null &&
-                        !UseBackpackItem(_player, tile.Stored)) { Notice("Cannot use this item now."); }
+                    var supply = tile.Supply ?? tile.Stored;
+                    _lastClickItem = null;
+                    if (supply != null && supply.Item != null && supply.Item.OnUse != null &&
+                        !UseSupply(_player, supply, tile.Slot))
+                    {
+                        Notice("Cannot use this item now.");
+                    }
                     return;
                 }
-                if (data.button != PointerEventData.InputButton.Left || data.clickCount != 2) { return; }
+                if (data.button != PointerEventData.InputButton.Left) { return; }
+                object item = (object)tile.Ground ?? (object)tile.Weapon ?? tile.Supply ?? tile.Stored;
+                float now = Time.unscaledTime;
+                if (!ReferenceEquals(_lastClickItem, item) || now - _lastClickAt > 0.3f)
+                {
+                    _lastClickItem = item;
+                    _lastClickAt = now;
+                    return;
+                }
+                _lastClickItem = null;
                 if (tile.Ground != null)
                 {
                     if (!InVicinity(_player, tile.Ground)) { Notice("That item is no longer within reach."); }
@@ -367,8 +404,10 @@ namespace MissionGunner
                 {
                     if (!StowEquipped(_player, tile.Slot)) { Notice("No room in the backpack."); }
                 }
-                else if (tile.Stored != null && tile.Stored.Weapon != null &&
-                    !UseBackpackItem(_player, tile.Stored)) { Notice("Cannot equip this item now."); }
+                else if (tile.Stored != null && !EquipLoot(_player, tile.Stored))
+                {
+                    Notice("Cannot equip this item now.");
+                }
             }
 
             private void Notice(string text)
@@ -389,7 +428,7 @@ namespace MissionGunner
                 if (definition != null)
                 {
                     _tooltipDetail.text = definition.Category;
-                    _tooltipAction.text = _hover.Stored != null && definition.OnUse != null ? "Right-click to use" : "";
+                    _tooltipAction.text = definition.OnUse != null ? "Right-click to use" : "";
                 }
                 else
                 {
@@ -404,9 +443,15 @@ namespace MissionGunner
                         (pack != null ? "   ·   " + pack.Ready + "/" + (pack.Count - 1) + " spare mags loaded" : "");
                     _tooltipAction.text = "";
                 }
-                if (_hover.Ground != null) { _tooltipAction.text = "Double-click to take"; }
-                else if (_hover.Slot >= 0) { _tooltipAction.text = "Double-click to stow"; }
-                else if (entry != null) { _tooltipAction.text = "Drag to an equipment slot"; }
+                if (_hover.Ground != null) { _tooltipAction.text = "Double-click to stow"; }
+                else if (_hover.Slot >= 0)
+                {
+                    _tooltipAction.text = definition != null && definition.OnUse != null ? "Double-click to stow / Right-click to use" : "Double-click to stow";
+                }
+                else
+                {
+                    _tooltipAction.text = definition != null && definition.OnUse != null ? "Double-click to equip / Right-click to use" : "Double-click to equip";
+                }
 
                 Rect safe = Overlay.Safe;
                 Vector2 pointer = Overlay.Pointer(screen);

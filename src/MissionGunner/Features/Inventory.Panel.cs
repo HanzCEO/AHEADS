@@ -76,7 +76,6 @@ namespace MissionGunner
             private Actor _player;
             private bool _dirty = true;
             private bool _resetScroll;
-            private bool _largeGear;
             private int _occupied = -1;
             internal bool Dragging { get { return _drag != null; } }
 
@@ -143,6 +142,7 @@ namespace MissionGunner
                 _empty = TacticalOverlay.SingleLine(_vicinity.Root, "Empty vicinity", 15, TacticalOverlay.Muted,
                     TextAnchor.MiddleLeft);
                 _empty.text = "No reachable loot";
+                _vicinity.Detail.text = "0";
                 _footerRule = TacticalOverlay.Block(root, "Footer divider", TacticalOverlay.Hairline);
                 _status = TacticalOverlay.SingleLine(root, "Controls", 15, TacticalOverlay.Muted, TextAnchor.MiddleLeft);
                 CreateDragAndTooltip(root);
@@ -164,6 +164,7 @@ namespace MissionGunner
                 _dirty = true;
                 _noticeUntil = 0f;
                 _pointed = null;
+                _lastClickItem = null;
                 CancelDrag();
                 ClearHover();
             }
@@ -180,12 +181,10 @@ namespace MissionGunner
             internal void Tick(Actor player)
             {
                 _player = player;
-                bool large = IsLarge(WeaponAt(player, 3)) && WeaponAt(player, 4) == null;
                 bool geometryChanged = Overlay.Update(800f, 760f);
-                if (_dirty || geometryChanged || _largeGear != large)
+                if (_dirty || geometryChanged)
                 {
                     _dirty = false;
-                    _largeGear = large;
                     _layout = new InventoryLayout(Overlay.Safe);
                     ApplyLayout();
                 }
@@ -265,15 +264,33 @@ namespace MissionGunner
                 for (int i = 0; i < _slots.Length; i++)
                 {
                     var tile = _slots[i];
-                    tile.SetWeapon(WeaponAt(_player, i));
-                    tile.SetBounds(_layout.EquipmentSlot(i, _largeGear), _layout.Cell);
-                    tile.Root.gameObject.SetActive(i != 4 || !_largeGear);
+                    var weapon = WeaponAt(_player, i);
+                    var supply = EquippedSupply(_player, i);
+                    string label = EquipmentLabels[i];
+                    if (weapon == null && supply == null)
+                    {
+                        for (int slot = EquipmentSlots.FirstGear; slot < _slots.Length; slot++)
+                        {
+                            int mask = EquipmentMask(_player, EquipmentDefinition(_player, slot), slot);
+                            if ((mask & (1 << i)) == 0) { continue; }
+                            label = "Used by " + EquipmentLabels[slot];
+                            break;
+                        }
+                    }
+                    tile.SetEquipment(weapon, supply, label);
+                    tile.SetBounds(_layout.EquipmentSlot(i), _layout.Cell);
                 }
             }
 
             private readonly List<InventoryItem> _removedLoot = new List<InventoryItem>();
             internal void SyncVicinity()
             {
+                if (_packedLoot.Count == Vicinity.Count)
+                {
+                    int same = 0;
+                    while (same < Vicinity.Count && _packedLoot[same].Ground == Vicinity[same]) { same++; }
+                    if (same == Vicinity.Count) { return; }
+                }
                 _packedLoot.Clear();
                 _lootRows.Clear();
                 foreach (var item in Vicinity)

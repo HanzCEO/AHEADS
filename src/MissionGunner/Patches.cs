@@ -730,16 +730,13 @@ namespace MissionGunner
             }
         }
 
-        // FpsActorController.UpdateUse: the game reads its use key here, and the inventory's key is
-        // the use key by default. The inventory decides first whether this press is its own, and
-        // when it is, it marks the game's press as spent so a pickup beside a jeep does not also put
-        // the player in the driver's seat.
-        [HarmonyPatch(typeof(FpsActorController), "UpdateUse")]
-        private static class UpdateUsePatch
+        // Read inventory input before the game interprets the scroll wheel or equipment shortcuts.
+        [HarmonyPatch(typeof(FpsActorController), "UpdateInput")]
+        private static class InventoryInputPatch
         {
-            private static void Prefix()
+            private static bool Prefix(FpsActorController __instance)
             {
-                // Never let the inventory take the game's own use key down with it.
+                if (__instance != LocalPlayer.controller) { return true; }
                 try
                 {
                     Inventory.Poll();
@@ -748,6 +745,7 @@ namespace MissionGunner
                 {
                     MissionGunnerPlugin.Log.LogWarning("inventory: " + e.Message);
                 }
+                return !Inventory.BackpackOpen && !Inventory.BackpackClosedThisFrame;
             }
         }
 

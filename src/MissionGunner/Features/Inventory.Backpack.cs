@@ -40,7 +40,20 @@ namespace MissionGunner
                 return true;
             });
 
-        internal static bool SpendDressing() { return InventoryApi.IsActive && TakeCustom(FieldDressing, 1); }
+        internal static bool SpendDressing()
+        {
+            if (!InventoryApi.IsActive || _usingBackpackItem) { return false; }
+            if (TakeCustom(FieldDressing, 1)) { return true; }
+            var player = LocalPlayer.actor;
+            for (int slot = 0; slot < EquipmentSlots.Count; slot++)
+            {
+                var supply = EquippedSupply(player, slot);
+                if (supply == null || supply.Item != FieldDressing) { continue; }
+                SetEquippedSupply(player, slot, null);
+                return true;
+            }
+            return false;
+        }
 
         internal static void RegisterBuiltInItems()
         {
@@ -190,11 +203,17 @@ namespace MissionGunner
 
         private static bool StowEquipped(Actor player, int slot)
         {
-            var weapon = WeaponAt(player, slot);
-            if (weapon == null || weapon.weaponEntry == null || !Backpack.TryAdd(new InventoryEntry
-                { Weapon = weapon.weaponEntry, Ammo = Ammo.Read(weapon) })) { return false; }
-            RemoveEquipped(player, slot, weapon);
+            var entry = ReadEquipment(player, slot);
+            if (entry == null || entry.Definition == null || !Backpack.TryAdd(entry)) { return false; }
+            RemoveEquipmentItem(player, slot);
             return true;
+        }
+
+        private static void RemoveEquipmentItem(Actor player, int slot)
+        {
+            var weapon = WeaponAt(player, slot);
+            if (weapon != null) { RemoveEquipped(player, slot, weapon); }
+            else { SetEquippedSupply(player, slot, null); }
         }
 
         private static void RemoveEquipped(Actor player, int slot, Weapon weapon)
@@ -246,52 +265,12 @@ namespace MissionGunner
                 ? player.weapons[slot] : null;
         }
 
-        internal static WeaponManager.WeaponEntry EquippedEntry(int slot)
-        {
-            var weapon = WeaponAt(LocalPlayer.actor, slot);
-            return weapon != null ? weapon.weaponEntry : null;
-        }
-
         private static InventoryEntry GroundEntry(InventoryItem item)
         {
             return new InventoryEntry
             {
                 Item = item.Definition, Weapon = item.Entry, Ammo = item.Ammo
             };
-        }
-
-        private static bool FitsEquipmentSlot(Actor player, WeaponManager.WeaponEntry entry, int slot)
-        {
-            if (entry == null || player.weapons == null || slot < 0 || slot >= player.weapons.Length) { return false; }
-            switch (entry.slot)
-            {
-                case WeaponManager.WeaponSlot.Primary: return slot == 0;
-                case WeaponManager.WeaponSlot.Secondary: return slot == 1;
-                case WeaponManager.WeaponSlot.LargeGear: return slot == 3;
-                default: return slot >= 2 && slot <= 4 && (slot != 4 || !IsLarge(WeaponAt(player, 3)));
-            }
-        }
-
-        private static bool CanMoveEquipped(Actor player, Weapon weapon, int fromSlot, int toSlot)
-        {
-            if (weapon == null || fromSlot == toSlot || WeaponAt(player, fromSlot) != weapon ||
-                !FitsEquipmentSlot(player, weapon.weaponEntry, toSlot)) { return false; }
-            var other = WeaponAt(player, toSlot);
-            return other == null || FitsEquipmentSlot(player, other.weaponEntry, fromSlot);
-        }
-
-        private static bool MoveEquipped(Actor player, Weapon weapon, int fromSlot, int toSlot)
-        {
-            if (!CanMoveEquipped(player, weapon, fromSlot, toSlot)) { return false; }
-            var other = WeaponAt(player, toSlot);
-            player.weapons[toSlot] = weapon;
-            player.weapons[fromSlot] = other;
-            weapon.slot = toSlot;
-            if (other != null) { other.slot = fromSlot; }
-            if (player.activeWeapon == weapon) { player.activeWeaponSlot = toSlot; }
-            else if (other != null && player.activeWeapon == other) { player.activeWeaponSlot = fromSlot; }
-            FinishEquipmentChange(player);
-            return true;
         }
 
         private static bool DropFromInventory(Actor player, InventoryEntry entry)
@@ -302,19 +281,16 @@ namespace MissionGunner
             return true;
         }
 
-        private static bool UseBackpackItem(Actor player, InventoryEntry entry)
+        private static bool UseSupply(Actor player, InventoryEntry entry, int slot)
         {
-            if (_usingBackpackItem || !Backpack.Entries.Contains(entry)) { return false; }
-            if (entry.Weapon != null)
-            {
-                return EquipLoot(player, entry);
-            }
-            if (entry.Item.OnUse == null) { return false; }
+            if (_usingBackpackItem || entry.Item == null || entry.Item.OnUse == null ||
+                (slot >= 0 ? EquippedSupply(player, slot) != entry : !Backpack.Entries.Contains(entry))) { return false; }
             _usingBackpackItem = true;
             try
             {
                 if (!entry.Item.OnUse(player)) { return false; }
-                Backpack.Entries.Remove(entry);
+                if (slot < 0) { Backpack.Entries.Remove(entry); }
+                else if (EquippedSupply(player, slot) == entry) { SetEquippedSupply(player, slot, null); }
                 return true;
             }
             catch (Exception e)
@@ -335,20 +311,29 @@ namespace MissionGunner
             if (!silent && InventoryApi.IsActive)
             {
                 Vector3 origin = actor.Position();
-                for (int i = 0; i < Backpack.Entries.Count; i++)
+                int index = 0;
+                foreach (var entry in Backpack.Entries) { DropCarriedItem(actor, origin, entry, index++); }
+                for (int slot = 0; slot < EquipmentSlots.Count; slot++)
                 {
-                    var entry = Backpack.Entries[i];
-                    float angle = i * 2.4f;
-                    Vector3 offset = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * 0.8f;
-                    RaycastHit support;
-                    if (Ground(ShortOfWalls(origin, origin + offset), origin.y, actor, out support) ||
-                        Ground(origin, origin.y, actor, out support))
-                    {
-                        PublishPlayerDrops(CreateDrop(entry, support));
-                    }
+                    var supply = EquippedSupply(actor, slot);
+                    if (supply != null) { DropCarriedItem(actor, origin, supply, index++); }
                 }
             }
             Backpack.Entries.Clear();
+            ClearEquippedSupplies();
+        }
+
+        private static void DropCarriedItem(Actor actor, Vector3 origin, InventoryEntry entry, int index)
+        {
+            float angle = index * 2.4f;
+            Vector3 offset = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * 0.8f;
+            RaycastHit support;
+            if (Ground(ShortOfWalls(origin, origin + offset), origin.y, actor, out support) ||
+                Ground(origin, origin.y, actor, out support))
+            {
+                var item = CreateDrop(entry, support);
+                if (item != null) { PublishPlayerDrops(item); }
+            }
         }
 
         private static bool InVicinity(Actor player, InventoryItem item)

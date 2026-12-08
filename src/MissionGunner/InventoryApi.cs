@@ -126,10 +126,10 @@ namespace MissionGunner
             return weapon != null ? Weapons.GetValue(weapon, CreateWeaponDefinition) : null;
         }
 
-        /// <summary>Describes the weapon occupying a local player's equipment slot.</summary>
+        /// <summary>Describes the item occupying a local player's equipment slot.</summary>
         public static InventoryItemDefinition DescribeEquipped(int slot)
         {
-            return IsActive ? DescribeWeapon(Inventory.EquippedEntry(slot)) : null;
+            return IsActive ? Inventory.DescribeEquipment(slot) : null;
         }
 
         private static InventoryItemDefinition CreateWeaponDefinition(WeaponManager.WeaponEntry weapon)

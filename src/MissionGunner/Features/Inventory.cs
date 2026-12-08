@@ -19,10 +19,9 @@ namespace MissionGunner
     ///   * <b>Drop.</b> One key puts the thing in your hands on the ground, with the ammunition it
     ///     has left in it, and frees the slot. When the same press is also the game's own use key and
     ///     the game has something to use it on - a seat, a door, a ladder - the game gets the press.
-    ///   * <b>Pick up.</b> Aiming at a weapon on the ground and pressing the same key puts it in the
-    ///     slot that weapon belongs in, and whatever was already in that slot goes down in its place
-    ///     with its own ammunition. A duplicate goes into the backpack. Holding Alt while picking
-    ///     up a duplicate can refill the matching equipped weapon.
+    ///   * <b>Pick up.</b> The same key equips a weapon if possible or stows a duplicate in the
+    ///     backpack. Displaced equipment goes into the backpack when it fits and drops nearby
+    ///     otherwise. Hold Alt to take ammunition while leaving the source weapon on the ground.
     ///   * <b>Bots leave their kit behind.</b> A bot that dies drops everything it was carrying, at
     ///     the spot it fell.
     ///
@@ -131,6 +130,7 @@ namespace MissionGunner
             {
                 CloseBackpack();
                 Backpack.Entries.Clear();
+                ClearEquippedSupplies();
                 if (Items.Count > 0)
                 {
                     Clear();
@@ -146,7 +146,7 @@ namespace MissionGunner
         /// <summary>
         /// Reads the key, at most once a frame.
         ///
-        /// This is also called from the start of the game's own <c>FpsActorController.UpdateUse</c>
+        /// This is also called from the start of the game's own <c>FpsActorController.UpdateInput</c>
         /// (see <see cref="Patches"/>), and whichever of the two runs first in a frame does the work.
         /// That ordering is the point: when this key is also the game's use key, the decision about
         /// who gets the press has to be made before the game acts on it, or a pickup beside a jeep
@@ -165,7 +165,7 @@ namespace MissionGunner
             TickBackpack();
             if (_backpackController != null || _cancelBackpackFrame == Time.frameCount)
             {
-                if (GameUse.PressedThisFrame()) { GameUse.Claim(player); }
+                if (GameUse.Held()) { GameUse.Claim(player); }
                 return;
             }
             if (!CanAct(player) || !HudLayers.GameplayInputAvailable || !Application.isFocused)
@@ -231,7 +231,7 @@ namespace MissionGunner
             // An item under the crosshair wins: the prompt has already said what the key will do.
             if (target != null)
             {
-                PickUp(player, target);
+                PickUp(player, target, AmmoModifierHeld());
                 return gameUse;
             }
 
@@ -242,7 +242,7 @@ namespace MissionGunner
                 return false;
             }
 
-            return Drop(player, camera) && gameUse;
+            return !AmmoModifierHeld() && Drop(player, camera) && gameUse;
         }
 
         internal static void OnWeaponUsed(Weapon weapon)
@@ -253,14 +253,15 @@ namespace MissionGunner
                 WeaponAt(player, weapon.slot) != weapon) { return; }
 
             // Remote detonators still need to trigger charges after the last one is placed.
-            if (weapon is RemoteDetonatorWeapon) { return; }
+            if (!(weapon is RemoteDetonatorWeapon) && IsConsumable(weapon)) { SpentConsumables.Push(weapon); }
+        }
+
+        private static bool IsConsumable(Weapon weapon)
+        {
             var entry = weapon.weaponEntry;
-            if (weapon is ThrowableWeapon || (entry != null &&
+            return weapon is ThrowableWeapon || weapon is RemoteDetonatorWeapon || (entry != null &&
                 (entry.type == WeaponManager.WeaponEntry.LoadoutType.ResupplyAmmo ||
-                 entry.type == WeaponManager.WeaponEntry.LoadoutType.ResupplyHealth)))
-            {
-                SpentConsumables.Push(weapon);
-            }
+                 entry.type == WeaponManager.WeaponEntry.LoadoutType.ResupplyHealth));
         }
 
         internal static void RemoveSpentConsumables()
@@ -335,87 +336,6 @@ namespace MissionGunner
 
         // ------------------------------------------------------------------ pick up
 
-        /// <summary>Where a pickup goes: the slot it takes, and a slot it pushes something out of.</summary>
-        private struct Placement
-        {
-            internal int Slot;
-            internal int Evict;     // a second slot to empty, or -1
-        }
-
-        private static bool IsLarge(Weapon weapon)
-        {
-            return weapon != null && weapon.weaponEntry != null &&
-                   weapon.weaponEntry.slot == WeaponManager.WeaponSlot.LargeGear;
-        }
-
-        /// <summary>
-        /// Which of the five slots a weapon belongs in, whatever the player is holding now.
-        ///
-        /// The game's loadout screen is the rule: primary is slot 0, secondary slot 1, and the three
-        /// gear slots are 2, 3 and 4, where 3 takes small or large gear and a large piece in 3 also
-        /// takes up 4 (<c>LoadoutUi.LoadInitialLoadout</c> leaves gear3 empty behind one). So:
-        ///
-        ///   * large gear goes to 3, and whatever is in 4 makes room - moved to 2 when 2 is free,
-        ///     dropped when it is not;
-        ///   * small gear goes to the first free one of 2, 3 and 4 (4 only when 3 is not large), and
-        ///     when all are full it swaps with the gear in the hands, or with slot 2.
-        /// </summary>
-        private static Placement Place(Actor player, WeaponManager.WeaponEntry entry, bool toggleable)
-        {
-            var weapons = player.weapons;
-            var placement = new Placement { Slot = 0, Evict = -1 };
-
-            switch (entry.slot)
-            {
-                case WeaponManager.WeaponSlot.Primary:
-                    placement.Slot = 0;
-                    return placement;
-
-                case WeaponManager.WeaponSlot.Secondary:
-                    placement.Slot = 1;
-                    return placement;
-
-                case WeaponManager.WeaponSlot.LargeGear:
-                    placement.Slot = 3;
-                    if (weapons.Length > 4 && weapons[4] != null)
-                    {
-                        placement.Evict = 4;
-                    }
-
-                    return placement;
-            }
-
-            // Small gear.
-            bool largeInThree = weapons.Length > 3 && IsLarge(weapons[3]);
-            for (int slot = 2; slot < weapons.Length && slot <= 4; slot++)
-            {
-                if (slot == 4 && largeInThree)
-                {
-                    break;
-                }
-
-                if (weapons[slot] == null)
-                {
-                    placement.Slot = slot;
-                    return placement;
-                }
-            }
-
-            // All full: the small gear in the hands is the one the player means to change. A
-            // toggleable never takes the hands' slot - it would be switched on, not held.
-            int active = player.activeWeaponSlot;
-            if (!toggleable && active >= 2 && active <= 4 && active < weapons.Length && weapons[active] != null &&
-                weapons[active] == player.activeWeapon &&
-                !IsLarge(weapons[active]) && !(active == 4 && largeInThree))
-            {
-                placement.Slot = active;
-                return placement;
-            }
-
-            placement.Slot = 2;
-            return placement;
-        }
-
         private enum PickupAction { Equip, Store, TakeAmmo, AmmoUnavailable }
 
         private static bool AmmoModifierHeld()
@@ -426,148 +346,62 @@ namespace MissionGunner
         private static PickupAction Intent(Actor player, InventoryItem item, bool takeAmmo, out Weapon receiver)
         {
             receiver = null;
-            if (item.Definition != null) { return PickupAction.Store; }
-
-            bool equippedCopy = false;
-            bool refillable = false;
-            if (player.weapons != null)
+            if (takeAmmo)
             {
-                foreach (var weapon in player.weapons)
+                if (item.Entry != null && player.weapons != null)
                 {
-                    if (weapon == null || weapon.weaponEntry != item.Entry) { continue; }
-                    if (!takeAmmo) { return PickupAction.Store; }
-                    equippedCopy = true;
-                    if (Ammo.CanTake(weapon, item.Ammo))
+                    foreach (var weapon in player.weapons)
                     {
+                        if (weapon == null || weapon.weaponEntry != item.Entry ||
+                            IsConsumable(weapon) || !Ammo.CanTake(weapon, item.Ammo)) { continue; }
                         if (receiver == null || weapon == player.activeWeapon) { receiver = weapon; }
                     }
-                    else if (!refillable) { refillable = Ammo.Refillable(weapon); }
                 }
+                return receiver == null ? PickupAction.AmmoUnavailable : PickupAction.TakeAmmo;
             }
-            if (receiver != null) { return PickupAction.TakeAmmo; }
-            if (refillable) { return PickupAction.AmmoUnavailable; }
-            return equippedCopy || Backpack.Entries.Exists(entry => entry.Weapon == item.Entry)
-                ? PickupAction.Store : PickupAction.Equip;
+
+            if (item.Definition != null || (player.weapons != null &&
+                System.Array.Exists(player.weapons, weapon => weapon != null && weapon.weaponEntry == item.Entry)) ||
+                Backpack.Entries.Exists(entry => entry.Weapon == item.Entry))
+            {
+                return PickupAction.Store;
+            }
+            return PickupAction.Equip;
         }
 
-        private static void PickUp(Actor player, InventoryItem item)
+        private static void PickUp(Actor player, InventoryItem item, bool takeAmmo)
         {
             if (!item.Pickable()) { return; }
             Weapon receiver;
-            switch (Intent(player, item, AmmoModifierHeld(), out receiver))
+            switch (Intent(player, item, takeAmmo, out receiver))
             {
                 case PickupAction.Store:
-                    if (!StoreGroundItem(item))
+                    StoreGroundItem(item);
+                    break;
+                case PickupAction.TakeAmmo:
+                    int taken = Ammo.Take(receiver, item.Ammo);
+                    Log("took " + taken + " rounds from " + NameOf(item.Entry));
+                    break;
+                case PickupAction.Equip:
+                    if (!EquipLoot(player, GroundEntry(item), item, draw: true))
                     {
                         _blockedPickup = item;
                         _blockedPickupUntil = Time.unscaledTime + 2f;
                     }
                     break;
-                case PickupAction.TakeAmmo:
-                    int taken = Ammo.Take(receiver, item.Ammo);
-                    if (taken > 0 && item.Ammo.IsEmpty()) { item.Consume(); }
-                    Log("took " + taken + " rounds from " + NameOf(item.Entry));
-                    break;
-                case PickupAction.Equip:
-                    EquipLoot(player, GroundEntry(item), item);
-                    break;
-            }
-        }
-
-        private struct DisplacedGear
-        {
-            internal InventoryEntry Stowed;
-            internal InventoryItem Dropped;
-
-            internal bool Ready { get { return Stowed != null || Dropped != null; } }
-
-            internal void Cancel()
-            {
-                if (Stowed != null) { Backpack.Entries.Remove(Stowed); }
-                if (Dropped != null) { Dropped.Consume(); }
-            }
-        }
-
-        private static bool EquipLoot(Actor player, InventoryEntry payload, InventoryItem source = null,
-                                      int targetSlot = -1)
-        {
-            var entry = payload.Weapon;
-            var prefab = entry != null && entry.prefab != null ? entry.prefab.GetComponent<Weapon>() : null;
-            if (prefab == null || prefab.configuration == null || player.weapons == null ||
-                (source != null ? !source.Pickable() : !Backpack.Entries.Contains(payload)))
-            {
-                return false;
-            }
-
-            bool toggleable = prefab.IsToggleable();
-            var placement = Place(player, entry, toggleable);
-            int slot = targetSlot >= 0 ? targetSlot : placement.Slot;
-            if (!FitsEquipmentSlot(player, entry, slot)) { return false; }
-
-            var held = WeaponAt(player, slot);
-            int extraSlot = placement.Evict;
-            var extra = WeaponAt(player, extraSlot);
-            bool moveExtra = extra != null && WeaponAt(player, 2) == null && !IsLarge(extra);
-            bool stowDisplaced = source != null && targetSlot >= 0;
-            var replaced = new DisplacedGear();
-            var overflow = new DisplacedGear();
-            bool equipped = false;
-
-            try
-            {
-                // Reserve both destinations before changing the equipment slots or consuming the loot.
-                if (held != null)
-                {
-                    replaced = PrepareDisplacedGear(player, source, held, stowDisplaced);
-                    if (!replaced.Ready) { return false; }
-                }
-
-                if (extra != null && !moveExtra)
-                {
-                    overflow = PrepareDisplacedGear(player, source, extra, stowDisplaced);
-                    if (!overflow.Ready) { return false; }
-                }
-
-                var weapon = PrepareEquipped(player, slot, entry, held, payload.Ammo);
-                if (weapon == null) { return false; }
-
-                if (held != null) { RemoveFromSlot(player, slot, held); }
-                if (moveExtra)
-                {
-                    player.weapons[2] = extra;
-                    player.weapons[extraSlot] = null;
-                    extra.slot = 2;
-                    if (player.activeWeapon == extra) { player.activeWeaponSlot = 2; }
-                }
-                else if (extra != null) { RemoveFromSlot(player, extraSlot, extra); }
-                player.weapons[slot] = weapon;
-
-                if (source != null) { source.Consume(); }
-                else { Backpack.Entries.Remove(payload); }
-                PublishPlayerDrops(replaced.Dropped, overflow.Dropped);
-                equipped = true;
-
-                FinishEquipmentChange(player, !toggleable ? slot : -1);
-                Log("picked up " + NameOf(entry) + " into slot " + slot);
-                return true;
-            }
-            finally
-            {
-                if (!equipped)
-                {
-                    replaced.Cancel();
-                    overflow.Cancel();
-                }
             }
         }
 
         private static Weapon PrepareEquipped(Actor player, int slot, WeaponManager.WeaponEntry entry, Weapon held, Ammo ammo)
         {
+            var prefab = entry.prefab != null ? entry.prefab.GetComponent<Weapon>() : null;
+            if (prefab == null || prefab.configuration == null) { return null; }
+            Weapon weapon = null;
             try
             {
                 // The game's full equip method destroys the old weapon first. Spawn only the new
                 // one here and keep the old instance until the new weapon and its ammo are ready.
-                var weapon = SpawnWeapon(player, entry, slot);
+                weapon = SpawnWeapon(player, entry, slot);
                 if (weapon != null)
                 {
                     Ammo.Write(weapon, ammo);
@@ -576,8 +410,12 @@ namespace MissionGunner
             }
             catch (System.Exception e)
             {
-                var failed = WeaponAt(player, slot);
-                if (failed != null && failed != held) { RemoveFromSlot(player, slot, failed); }
+                var failed = weapon != null ? weapon : WeaponAt(player, slot);
+                if (failed != null && failed != held)
+                {
+                    player.weapons[slot] = failed;
+                    RemoveFromSlot(player, slot, failed);
+                }
                 MissionGunnerPlugin.Log.LogWarning("inventory: could not equip " + NameOf(entry) + ": " + e.Message);
             }
             finally
@@ -587,14 +425,6 @@ namespace MissionGunner
 
             SyncKitFlags(player);
             return null;
-        }
-
-        private static DisplacedGear PrepareDisplacedGear(Actor player, InventoryItem source, Weapon weapon, bool stowFirst)
-        {
-            if (weapon.weaponEntry == null) { return new DisplacedGear(); }
-            var payload = new InventoryEntry { Weapon = weapon.weaponEntry, Ammo = Ammo.Read(weapon) };
-            if (stowFirst && Backpack.TryAdd(payload)) { return new DisplacedGear { Stowed = payload }; }
-            return new DisplacedGear { Dropped = PrepareSwapDrop(player, source, payload) };
         }
 
         private static InventoryItem PrepareSwapDrop(Actor player, InventoryItem source, InventoryEntry payload)
@@ -774,6 +604,11 @@ namespace MissionGunner
                 {
                     MissionGunnerPlugin.Log.LogWarning("inventory: the game's use key could not be read: " + e.Message);
                 }
+            }
+
+            internal static bool Held()
+            {
+                return SteelInput.GetButton(SteelInput.KeyBinds.Use);
             }
 
             internal static bool PressedThisFrame()
@@ -988,19 +823,6 @@ namespace MissionGunner
                 return ammo;
             }
 
-            internal bool IsEmpty()
-            {
-                foreach (var part in Parts)
-                {
-                    if (part.Loaded > 0 || part.Loaded == -1 || part.Spare > 0 || part.Spare == -2)
-                    {
-                        return false;
-                    }
-                }
-
-                return true;
-            }
-
             private static bool HasMagazine(Weapon part)
             {
                 return part.configuration != null && part.configuration.ammo > 0;
@@ -1027,30 +849,6 @@ namespace MissionGunner
                         Ammunition.Restore(parts[i], ammo.Parts[i]);
                     }
                 }
-            }
-
-            internal static bool Refillable(Weapon weapon)
-            {
-                if (weapon == null)
-                {
-                    return false;
-                }
-
-                try
-                {
-                    foreach (var part in WeaponParts(weapon))
-                    {
-                        if (HasMagazine(part) && HasReserve(part))
-                        {
-                            return true;
-                        }
-                    }
-                }
-                catch (System.Exception)
-                {
-                }
-
-                return false;
             }
 
             /// <summary>Whether <see cref="Take"/> would move at least one round.</summary>
@@ -1241,16 +1039,11 @@ namespace MissionGunner
             return item.Pickable();
         }
 
-        private static void PublishPlayerDrops(InventoryItem first, InventoryItem second = null)
+        private static void PublishPlayerDrops(params InventoryItem[] drops)
         {
-            int added = (first != null ? 1 : 0) + (second != null ? 1 : 0);
-            if (added == 0) { return; }
-
-            // Make room before adding either new item so a successful transfer keeps both drops.
             Prune();
-            while (Items.Count + added > MaxItems) { Evict(); }
-            if (first != null) { Items.Add(first); }
-            if (second != null) { Items.Add(second); }
+            while (Items.Count + drops.Length > MaxItems) { Evict(); }
+            Items.AddRange(drops);
         }
 
         /// <summary>
@@ -1304,6 +1097,7 @@ namespace MissionGunner
             ReleaseBackpackCursor();
             DestroyBackpackView();
             Backpack.Entries.Clear();
+            ClearEquippedSupplies();
             _useFootprints = null;
             SpentConsumables.Clear();
             Vicinity.Clear();
@@ -1389,9 +1183,13 @@ namespace MissionGunner
                 text = name + "   NO AMMO TO TRANSFER";
                 color = new Color(1f, 1f, 1f, 0.5f);
             }
-            else if (intent == PickupAction.Store && _blockedPickup == item && Time.unscaledTime < _blockedPickupUntil)
+            else if (intent == PickupAction.Store && !Backpack.CanAdd(GroundEntry(item)))
             {
-                text = name + "   BACKPACK FULL";
+                text = name + "   NO ROOM IN BACKPACK";
+            }
+            else if (intent == PickupAction.Equip && _blockedPickup == item && Time.unscaledTime < _blockedPickupUntil)
+            {
+                text = name + "   COULD NOT EQUIP";
             }
             else
             {
