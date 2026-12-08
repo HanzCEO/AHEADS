@@ -233,15 +233,15 @@ namespace MissionGunner
             Vector3 retreat = forward * -0.25f;
             Vector3 eye = camera.transform.position + retreat;
 
-            // Frame the neutral pose at mid-screen height using only the view-model camera.
             Transform muzzle = active.CurrentMuzzle();
             Vector3 muzzleOffset = (muzzle != null ? muzzle.position : active.transform.position) - eye;
             float halfHeight = Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
             float depth = Mathf.Max(0f, Vector3.Dot(forward, muzzleOffset));
-            Vector3 centered = right * Vector3.Dot(right, muzzleOffset) +
-                up * (Vector3.Dot(up, muzzleOffset) + 0.05f * halfHeight * depth);
+            // Target 20% from the top of the view in every lean state.
+            Vector3 raisedOffset = retreat + up * (Vector3.Dot(up, muzzleOffset) - 0.6f * halfHeight * depth);
+            Vector3 centered = right * Vector3.Dot(right, muzzleOffset);
             float blend = Mathf.SmoothStep(0f, 1f, _blindProgress);
-            if (lean == 0f) { return (retreat + centered) * blend; }
+            if (lean == 0f) { return (raisedOffset + centered) * blend; }
 
             // Ravenfield's smoothed lean is positive to the right, regardless of handedness.
             Vector3 outward = lean < 0f ? -right : right;
@@ -261,7 +261,7 @@ namespace MissionGunner
                 float insideEdge = Vector3.Dot(edge, center - eye) - Vector3.Dot(axisLengths, bounds.extents);
                 shift = Mathf.Max(muzzleX - depth * (0.85f * halfWidth), Mathf.Min(shift, insideEdge));
             }
-            return (retreat + Vector3.Lerp(centered, outward * shift, Mathf.Abs(lean))) * blend;
+            return (raisedOffset + Vector3.Lerp(centered, outward * shift, Mathf.Abs(lean))) * blend;
         }
 
         private static bool BlindMuzzleBlocked(Weapon weapon, FpsActorController fps)
