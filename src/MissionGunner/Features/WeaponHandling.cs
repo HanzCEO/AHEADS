@@ -156,7 +156,8 @@ namespace MissionGunner
             Quaternion rotation = _poseRotation;
             if (handling)
             {
-                var view = fps.fpCamera.transform;
+                var camera = fps.fpCamera;
+                var view = camera.transform;
                 bool raised = Blind(active);
                 if (raised)
                 {
@@ -164,7 +165,17 @@ namespace MissionGunner
                     Vector3 lift = view.up * 0.18f + view.right * (mirror ? 0.06f : -0.06f);
                     position += _poseParent != null ? _poseParent.InverseTransformVector(lift) : lift;
                 }
-                rotation *= Sway(player, active, raised);
+
+                Quaternion sway = Sway(player, active, !raised && player.IsAiming(), camera.fieldOfView);
+                Quaternion worldSway = view.rotation * sway * Quaternion.Inverse(view.rotation);
+                Quaternion parentRotation = _poseParent != null ? _poseParent.rotation : Quaternion.identity;
+                rotation = Quaternion.Inverse(parentRotation) * worldSway * parentRotation * rotation;
+
+                // Pivot at the eye so both sights move together, independent of the weapon model's origin.
+                Vector3 worldPosition = _poseParent != null ? _poseParent.TransformPoint(position) : position;
+                Vector3 eyeOffset = worldPosition - view.position;
+                Vector3 shift = worldSway * eyeOffset - eyeOffset;
+                position += _poseParent != null ? _poseParent.InverseTransformVector(shift) : shift;
             }
             transform.localPosition = _appliedPosition = position;
             transform.localRotation = rotation;
@@ -172,9 +183,8 @@ namespace MissionGunner
             transform.localScale = _appliedScale = new Vector3(mirror ? -_poseScale.x : _poseScale.x, _poseScale.y, _poseScale.z);
         }
 
-        private static Quaternion Sway(Actor player, Weapon weapon, bool raised)
+        private static Quaternion Sway(Actor player, Weapon weapon, bool aiming, float verticalFov)
         {
-            bool aiming = !raised && player.IsAiming();
             if (_swayFrame != Time.frameCount)
             {
                 float target = aiming && _steadyWeapon == weapon ? 0.16f :
@@ -188,10 +198,17 @@ namespace MissionGunner
             Vector3 velocity = player.Velocity();
             float movement = Mathf.Clamp01(new Vector2(velocity.x, velocity.z).magnitude / 3f);
             float stance = player.stance == Actor.Stance.Prone ? 0.5f : player.stance == Actor.Stance.Crouch ? 0.75f : 1f;
-            float amount = (aiming ? 0.8f : 1f) * stance * (1f + 0.65f * movement) * _swayScale;
+            float amount = stance * (1f + 0.35f * movement) * _swayScale;
+            if (aiming)
+            {
+                // Narrow fields of view magnify angular movement on screen.
+                amount *= Mathf.Min(1f, Mathf.Tan(verticalFov * 0.5f * Mathf.Deg2Rad) / Mathf.Tan(30f * Mathf.Deg2Rad));
+            }
             float time = Time.time;
-            float pitch = 0.62f * Mathf.Sin(time * 2.5f) + 0.18f * Mathf.Sin(time * 4.7f + 0.6f);
-            float yaw = 0.78f * Mathf.Sin(time * 1.8f + 0.9f) + 0.22f * Mathf.Sin(time * 3.9f);
+            float pitch = (aiming ? 0.14f : 0.38f) *
+                (0.8f * Mathf.Sin(time * 2.5f) + 0.2f * Mathf.Sin(time * 4.7f + 0.6f));
+            float yaw = (aiming ? 0.065f : 0.2f) *
+                (0.8f * Mathf.Sin(time * 1.8f + 0.9f) + 0.2f * Mathf.Sin(time * 3.9f));
             return Quaternion.Euler(amount * pitch, amount * yaw, 0f);
         }
 
