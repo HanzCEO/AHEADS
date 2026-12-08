@@ -13,7 +13,8 @@ namespace MissionGunner
         public string Category { get; private set; }
         public int Width { get; private set; }
         public int Height { get; private set; }
-        public int MaxStack { get; private set; }
+        /// <summary>Reports one item per entry. Retained for compatibility with add-ons.</summary>
+        public int MaxStack { get { return 1; } }
         public Sprite Icon { get; private set; }
         public WeaponManager.WeaponEntry NativeWeapon { get; private set; }
         internal Func<Actor, bool> OnUse { get; private set; }
@@ -21,11 +22,12 @@ namespace MissionGunner
 
         internal InventoryItemDefinition(string id, WeaponManager.WeaponEntry weapon)
             : this(id, string.IsNullOrWhiteSpace(weapon.name) ? "Weapon" : weapon.name, weapon.slot.ToString(),
-                  InventoryStack.WeaponWidth(weapon), InventoryStack.WeaponHeight(weapon), icon: weapon.uiSprite)
+                  InventoryEntry.WeaponWidth(weapon), InventoryEntry.WeaponHeight(weapon), icon: weapon.uiSprite)
         {
             NativeWeapon = weapon;
         }
 
+        /// <param name="maxStack">Legacy argument retained for compatibility. Items occupy separate entries.</param>
         /// <param name="onUse">Runs on the game thread. Return true to consume one unit.</param>
         public InventoryItemDefinition(string id, string name, string category, int width, int height,
             int maxStack = 1, Sprite icon = null, Func<Actor, bool> onUse = null)
@@ -44,7 +46,6 @@ namespace MissionGunner
             Category = string.IsNullOrWhiteSpace(category) ? "Supplies" : category;
             Width = width;
             Height = height;
-            MaxStack = maxStack;
             Icon = icon;
             OnUse = onUse;
         }
@@ -136,20 +137,20 @@ namespace MissionGunner
             return new InventoryItemDefinition("ravenfield.weapon." + System.Threading.Interlocked.Increment(ref _nextWeapon), weapon);
         }
 
-        /// <summary>Adds the full quantity to the living local player's backpack if it fits.</summary>
+        /// <summary>Adds separate items to the living local player's backpack if all of them fit.</summary>
         public static bool TryGive(string id, int quantity = 1)
         {
             var player = LocalPlayer.actor;
             var item = Find(id);
-            return IsActive && player != null && !player.dead && ValidQuantity(item, quantity) &&
+            return IsActive && player != null && !player.dead && item != null && quantity > 0 &&
                 Inventory.StoreCustom(item, quantity);
         }
 
-        /// <summary>Drops one stack on the ground below a world position during a match.</summary>
+        /// <summary>Drops separate items on the ground below a world position during a match.</summary>
         public static bool TrySpawn(string id, Vector3 position, int quantity = 1)
         {
             var item = Find(id);
-            return IsActive && GameManager.instance != null && ValidQuantity(item, quantity) &&
+            return IsActive && GameManager.instance != null && item != null && quantity > 0 &&
                 Inventory.DropCustom(item, quantity, position);
         }
 
@@ -165,11 +166,6 @@ namespace MissionGunner
             var item = Find(id);
             return IsActive && player != null && !player.dead && item != null && quantity > 0 &&
                 Inventory.TakeCustom(item, quantity);
-        }
-
-        private static bool ValidQuantity(InventoryItemDefinition item, int quantity)
-        {
-            return item != null && quantity > 0 && quantity <= item.MaxStack;
         }
     }
 }

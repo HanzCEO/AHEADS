@@ -18,17 +18,16 @@ namespace MissionGunner
                 internal int Y;
                 internal int Slot;
                 internal bool Valid;
-                internal InventoryStack Merge;
             }
 
             private sealed class Drag
             {
                 internal TileView Tile;
-                internal InventoryStack Stored;
+                internal InventoryEntry Stored;
                 internal InventoryItem Ground;
                 internal Weapon Weapon;
                 internal int Slot;
-                internal InventoryStack Shape;
+                internal InventoryEntry Shape;
                 internal Vector2 Grip;
             }
 
@@ -120,7 +119,7 @@ namespace MissionGunner
             {
                 if (_player == null || _player != LocalPlayer.actor || tile.Root == null ||
                     !tile.Root.gameObject.activeInHierarchy || !tile.HasItem) { return false; }
-                if (tile.Stored != null) { return Backpack.Stacks.Contains(tile.Stored); }
+                if (tile.Stored != null) { return Backpack.Entries.Contains(tile.Stored); }
                 if (tile.Slot >= 0) { return tile.Weapon != null && WeaponAt(_player, tile.Slot) == tile.Weapon; }
                 return tile.Ground != null && tile.Ground.Pickable();
             }
@@ -128,7 +127,7 @@ namespace MissionGunner
             private bool DragIsLive()
             {
                 if (_player == null || _player != LocalPlayer.actor) { return false; }
-                if (_drag.Stored != null) { return Backpack.Stacks.Contains(_drag.Stored); }
+                if (_drag.Stored != null) { return Backpack.Entries.Contains(_drag.Stored); }
                 if (_drag.Slot >= 0) { return _drag.Weapon != null && WeaponAt(_player, _drag.Slot) == _drag.Weapon; }
                 return _drag.Ground != null && _drag.Ground.Pickable();
             }
@@ -144,7 +143,7 @@ namespace MissionGunner
                 _drag = new Drag
                 {
                     Tile = tile, Stored = tile.Stored, Ground = tile.Ground, Weapon = tile.Weapon, Slot = tile.Slot,
-                    Shape = new InventoryStack
+                    Shape = new InventoryEntry
                     {
                         Item = tile.Footprint.Item, Weapon = tile.Footprint.Weapon, Rotated = tile.Footprint.Rotated
                     },
@@ -199,19 +198,10 @@ namespace MissionGunner
                 Rect grid = _layout.Grid;
                 if (grid.Contains(pointer))
                 {
-                    Vector2 hit = (pointer - grid.position) / _layout.Cell;
                     Vector2 origin = (GhostRect(pointer).position - grid.position) / _layout.Cell;
                     target.Area = Destination.Backpack;
                     target.X = Mathf.FloorToInt(origin.x + 0.5f);
                     target.Y = Mathf.FloorToInt(origin.y + 0.5f);
-                    var other = Backpack.At(Mathf.FloorToInt(hit.x), Mathf.FloorToInt(hit.y));
-                    if (shape.Item != null && other != null && other != _drag.Stored && other.Item == shape.Item &&
-                        other.Quantity < other.Item.MaxStack)
-                    {
-                        target.Merge = other;
-                        target.Valid = true;
-                        return target;
-                    }
                     target.Valid = Backpack.CanPlace(_drag.Stored ?? shape, target.X, target.Y, shape.Rotated);
                 }
                 else if (_layout.Equipped.Contains(pointer))
@@ -242,7 +232,7 @@ namespace MissionGunner
                 switch (target.Area)
                 {
                     case Destination.Backpack: return !target.Valid ? "This footprint does not fit here." :
-                        target.Merge != null ? "Release to combine stacks" : "Release to place in backpack";
+                        "Release to place in backpack";
                     case Destination.Equipment:
                         if (!target.Valid) { return "Choose a compatible equipment slot."; }
                         if (_drag.Slot < 0 && WeaponAt(_player, target.Slot) != null)
@@ -263,9 +253,9 @@ namespace MissionGunner
                 color.a = target.Valid ? 0.35f : 0.4f;
                 if (target.Area == Destination.Backpack)
                 {
-                    var shape = target.Merge ?? _drag.Shape;
-                    int x = target.Merge != null ? shape.X : target.X;
-                    int y = target.Merge != null ? shape.Y : target.Y;
+                    var shape = _drag.Shape;
+                    int x = target.X;
+                    int y = target.Y;
                     for (int row = 0; row < shape.Rows; row++)
                     {
                         for (int col = 0; col < shape.Columns; col++)
@@ -334,19 +324,11 @@ namespace MissionGunner
                 {
                     return MoveEquipped(_player, drag.Weapon, drag.Slot, target.Slot);
                 }
-                var payload = drag.Stored ?? (drag.Slot >= 0 ? new InventoryStack
-                    { Weapon = drag.Weapon.weaponEntry, Ammo = Ammo.Read(drag.Weapon) } : GroundStack(drag.Ground));
+                var payload = drag.Stored ?? (drag.Slot >= 0 ? new InventoryEntry
+                    { Weapon = drag.Weapon.weaponEntry, Ammo = Ammo.Read(drag.Weapon) } : GroundEntry(drag.Ground));
                 if (target.Area == Destination.Backpack)
                 {
-                    if (target.Merge != null)
-                    {
-                        int count = Mathf.Min(payload.Quantity, target.Merge.Item.MaxStack - target.Merge.Quantity);
-                        if (count <= 0) { return false; }
-                        target.Merge.Quantity += count;
-                        if (drag.Ground != null) { drag.Ground.Quantity -= count; }
-                        if ((payload.Quantity -= count) > 0) { return true; }
-                    }
-                    else if (drag.Stored != null)
+                    if (drag.Stored != null)
                     {
                         return Backpack.TryPlace(payload, target.X, target.Y, drag.Shape.Rotated);
                     }
@@ -358,7 +340,7 @@ namespace MissionGunner
                 }
                 else if (!DropFromInventory(_player, payload)) { return false; }
 
-                if (drag.Stored != null) { Backpack.Stacks.Remove(drag.Stored); }
+                if (drag.Stored != null) { Backpack.Entries.Remove(drag.Stored); }
                 if (drag.Ground != null) { drag.Ground.Consume(); }
                 if (drag.Slot >= 0) { RemoveEquipped(_player, drag.Slot, drag.Weapon); }
                 return true;
@@ -406,8 +388,7 @@ namespace MissionGunner
                 _tooltipName.text = definition != null ? definition.Name : NameOf(entry);
                 if (definition != null)
                 {
-                    int qty = _hover.Stored != null ? _hover.Stored.Quantity : _hover.Ground.Quantity;
-                    _tooltipDetail.text = definition.Category + "   /   Stack of " + qty;
+                    _tooltipDetail.text = definition.Category;
                     _tooltipAction.text = _hover.Stored != null && definition.OnUse != null ? "Right-click to use" : "";
                 }
                 else

@@ -32,7 +32,7 @@ namespace MissionGunner
         }
 
         private static readonly InventoryItemDefinition FieldDressing = new InventoryItemDefinition(
-            "local.missiongunner.field-dressing", "Field dressing", "Medical", 1, 1, 3, onUse: player =>
+            "local.missiongunner.field-dressing", "Field dressing", "Medical", 1, 1, onUse: player =>
             {
                 bool treated = Injuries.Treat(player);
                 if (player.health >= player.maxHealth) { return treated; }
@@ -121,7 +121,7 @@ namespace MissionGunner
 
         internal static bool StoreCustom(InventoryItemDefinition item, int quantity)
         {
-            return Backpack.TryAdd(new InventoryStack { Item = item, Quantity = quantity });
+            return Backpack.TryAddCopies(item, quantity);
         }
 
         internal static int CountCustom(InventoryItemDefinition item)
@@ -129,9 +129,9 @@ namespace MissionGunner
             int total = 0;
             if (item != null)
             {
-                foreach (var stack in Backpack.Stacks)
+                foreach (var entry in Backpack.Entries)
                 {
-                    if (stack.Item == item) { total += stack.Quantity; }
+                    if (entry.Item == item) { total++; }
                 }
             }
             return total;
@@ -140,14 +140,12 @@ namespace MissionGunner
         internal static bool TakeCustom(InventoryItemDefinition item, int quantity)
         {
             if (_usingBackpackItem || CountCustom(item) < quantity) { return false; }
-            for (int i = Backpack.Stacks.Count - 1; i >= 0 && quantity > 0; i--)
+            for (int i = Backpack.Entries.Count - 1; i >= 0 && quantity > 0; i--)
             {
-                var stack = Backpack.Stacks[i];
-                if (stack.Item != item) { continue; }
-                int taken = Mathf.Min(stack.Quantity, quantity);
-                stack.Quantity -= taken;
-                quantity -= taken;
-                if (stack.Quantity == 0) { Backpack.Stacks.RemoveAt(i); }
+                var entry = Backpack.Entries[i];
+                if (entry.Item != item) { continue; }
+                Backpack.Entries.RemoveAt(i);
+                quantity--;
             }
             return true;
         }
@@ -155,15 +153,34 @@ namespace MissionGunner
         internal static bool DropCustom(InventoryItemDefinition item, int quantity, Vector3 position)
         {
             RaycastHit support;
-            return Ground(position, position.y, null, out support) &&
-                PublishDrop(CreateDrop(new InventoryStack { Item = item, Quantity = quantity }, support));
+            if (quantity <= 0 || quantity > MaxItems || !Ground(position, position.y, null, out support)) { return false; }
+
+            var entry = new InventoryEntry { Item = item };
+            if (quantity == 1) { return PublishDrop(CreateDrop(entry, support)); }
+
+            var drops = new List<InventoryItem>(quantity);
+            for (int i = 0; i < quantity; i++)
+            {
+                var drop = CreateDrop(entry, support);
+                if (drop == null)
+                {
+                    foreach (var prepared in drops) { prepared.Consume(); }
+                    return false;
+                }
+                drops.Add(drop);
+            }
+
+            Prune();
+            while (Items.Count + drops.Count > MaxItems) { Evict(); }
+            Items.AddRange(drops);
+            return true;
         }
 
         private static bool StoreGroundItem(InventoryItem item)
         {
             if (item == null || !item.Pickable()) { return false; }
-            var stack = GroundStack(item);
-            if (!Backpack.TryAdd(stack))
+            var entry = GroundEntry(item);
+            if (!Backpack.TryAdd(entry))
             {
                 return false;
             }
@@ -174,7 +191,7 @@ namespace MissionGunner
         private static bool StowEquipped(Actor player, int slot)
         {
             var weapon = WeaponAt(player, slot);
-            if (weapon == null || weapon.weaponEntry == null || !Backpack.TryAdd(new InventoryStack
+            if (weapon == null || weapon.weaponEntry == null || !Backpack.TryAdd(new InventoryEntry
                 { Weapon = weapon.weaponEntry, Ammo = Ammo.Read(weapon) })) { return false; }
             RemoveEquipped(player, slot, weapon);
             return true;
@@ -235,11 +252,11 @@ namespace MissionGunner
             return weapon != null ? weapon.weaponEntry : null;
         }
 
-        private static InventoryStack GroundStack(InventoryItem item)
+        private static InventoryEntry GroundEntry(InventoryItem item)
         {
-            return new InventoryStack
+            return new InventoryEntry
             {
-                Item = item.Definition, Quantity = item.Quantity, Weapon = item.Entry, Ammo = item.Ammo
+                Item = item.Definition, Weapon = item.Entry, Ammo = item.Ammo
             };
         }
 
@@ -277,32 +294,32 @@ namespace MissionGunner
             return true;
         }
 
-        private static bool DropFromInventory(Actor player, InventoryStack stack)
+        private static bool DropFromInventory(Actor player, InventoryEntry entry)
         {
-            var item = PreparePlayerDrop(player, player.transform.forward.ToGround(), stack);
+            var item = PreparePlayerDrop(player, player.transform.forward.ToGround(), entry);
             if (item == null) { return false; }
             PublishPlayerDrops(item);
             return true;
         }
 
-        private static bool UseBackpackItem(Actor player, InventoryStack stack)
+        private static bool UseBackpackItem(Actor player, InventoryEntry entry)
         {
-            if (_usingBackpackItem || !Backpack.Stacks.Contains(stack)) { return false; }
-            if (stack.Weapon != null)
+            if (_usingBackpackItem || !Backpack.Entries.Contains(entry)) { return false; }
+            if (entry.Weapon != null)
             {
-                return EquipLoot(player, stack);
+                return EquipLoot(player, entry);
             }
-            if (stack.Item.OnUse == null) { return false; }
+            if (entry.Item.OnUse == null) { return false; }
             _usingBackpackItem = true;
             try
             {
-                if (!stack.Item.OnUse(player)) { return false; }
-                if (--stack.Quantity == 0) { Backpack.Stacks.Remove(stack); }
+                if (!entry.Item.OnUse(player)) { return false; }
+                Backpack.Entries.Remove(entry);
                 return true;
             }
             catch (Exception e)
             {
-                MissionGunnerPlugin.Log.LogWarning("inventory item " + stack.Item.Id + ": " + e);
+                MissionGunnerPlugin.Log.LogWarning("inventory item " + entry.Item.Id + ": " + e);
                 return false;
             }
             finally
@@ -318,20 +335,20 @@ namespace MissionGunner
             if (!silent && InventoryApi.IsActive)
             {
                 Vector3 origin = actor.Position();
-                for (int i = 0; i < Backpack.Stacks.Count; i++)
+                for (int i = 0; i < Backpack.Entries.Count; i++)
                 {
-                    var stack = Backpack.Stacks[i];
+                    var entry = Backpack.Entries[i];
                     float angle = i * 2.4f;
                     Vector3 offset = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * 0.8f;
                     RaycastHit support;
                     if (Ground(ShortOfWalls(origin, origin + offset), origin.y, actor, out support) ||
                         Ground(origin, origin.y, actor, out support))
                     {
-                        PublishPlayerDrops(CreateDrop(stack, support));
+                        PublishPlayerDrops(CreateDrop(entry, support));
                     }
                 }
             }
-            Backpack.Stacks.Clear();
+            Backpack.Entries.Clear();
         }
 
         private static bool InVicinity(Actor player, InventoryItem item)

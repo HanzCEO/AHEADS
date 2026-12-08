@@ -2,12 +2,11 @@ using System.Collections.Generic;
 
 namespace MissionGunner
 {
-    internal sealed class InventoryStack
+    internal sealed class InventoryEntry
     {
         internal InventoryItemDefinition Item;
         internal WeaponManager.WeaponEntry Weapon;
         internal Inventory.Ammo Ammo;
-        internal int Quantity = 1;
         internal int X;
         internal int Y;
         internal bool Rotated;
@@ -43,41 +42,29 @@ namespace MissionGunner
     {
         internal const int Columns = 6;
         internal const int Rows = 6;
-        internal readonly List<InventoryStack> Stacks = new List<InventoryStack>();
+        internal readonly List<InventoryEntry> Entries = new List<InventoryEntry>();
 
-        internal bool TryAdd(InventoryStack stack)
+        internal bool TryAdd(InventoryEntry entry)
         {
-            int remaining = stack.Quantity;
-            if (stack.Item != null)
-            {
-                foreach (var stored in Stacks)
-                {
-                    if (stored.Item != stack.Item) { continue; }
-                    remaining = System.Math.Max(0, remaining - (stack.Item.MaxStack - stored.Quantity));
-                    if (remaining == 0) { break; }
-                }
-            }
-
-            // Reserve a cell before changing any existing stacks. Full pickups either fit or leave
-            // the original stack and the player's backpack intact.
-            if (remaining > 0 && !FindSpace(stack)) { return false; }
-
-            if (stack.Item != null)
-            {
-                foreach (var stored in Stacks)
-                {
-                    if (stored.Item != stack.Item) { continue; }
-                    int transfer = System.Math.Min(stack.Quantity, stack.Item.MaxStack - stored.Quantity);
-                    stored.Quantity += transfer;
-                    stack.Quantity -= transfer;
-                    if (stack.Quantity == 0) { return true; }
-                }
-            }
-            Stacks.Add(stack);
+            if (Entries.Contains(entry) || !FindSpace(entry)) { return false; }
+            Entries.Add(entry);
             return true;
         }
 
-        private bool FindSpace(InventoryStack stack)
+        internal bool TryAddCopies(InventoryItemDefinition item, int quantity)
+        {
+            int start = Entries.Count;
+            if (quantity <= 0 || quantity > Columns * Rows - start) { return false; }
+            for (int i = 0; i < quantity; i++)
+            {
+                if (TryAdd(new InventoryEntry { Item = item })) { continue; }
+                Entries.RemoveRange(start, Entries.Count - start);
+                return false;
+            }
+            return true;
+        }
+
+        private bool FindSpace(InventoryEntry entry)
         {
             for (int orientation = 0; orientation < 2; orientation++)
             {
@@ -85,55 +72,45 @@ namespace MissionGunner
                 {
                     for (int x = 0; x < Columns; x++)
                     {
-                        if (TryPlace(stack, x, y, orientation == 1)) { return true; }
+                        if (TryPlace(entry, x, y, orientation == 1)) { return true; }
                     }
                 }
-                if (!stack.CanRotate) { break; }
+                if (!entry.CanRotate) { break; }
             }
             return false;
         }
 
-        internal bool TryPlace(InventoryStack stack, int x, int y, bool rotated)
+        internal bool TryPlace(InventoryEntry entry, int x, int y, bool rotated)
         {
-            if (!CanPlace(stack, x, y, rotated)) { return false; }
-            stack.X = x;
-            stack.Y = y;
-            stack.Rotated = rotated;
+            if (!CanPlace(entry, x, y, rotated)) { return false; }
+            entry.X = x;
+            entry.Y = y;
+            entry.Rotated = rotated;
             return true;
         }
 
-        internal bool TryAddAt(InventoryStack stack, int x, int y, bool rotated)
+        internal bool TryAddAt(InventoryEntry entry, int x, int y, bool rotated)
         {
-            if (Stacks.Contains(stack) || !TryPlace(stack, x, y, rotated)) { return false; }
-            Stacks.Add(stack);
+            if (Entries.Contains(entry) || !TryPlace(entry, x, y, rotated)) { return false; }
+            Entries.Add(entry);
             return true;
         }
 
-        internal InventoryStack At(int x, int y)
+        internal bool CanPlace(InventoryEntry entry, int x, int y, bool rotated)
         {
-            foreach (var stack in Stacks)
-            {
-                if (x >= stack.X && y >= stack.Y && x < stack.X + stack.Columns && y < stack.Y + stack.Rows &&
-                    stack.Occupies(x - stack.X, y - stack.Y, stack.Rotated)) { return stack; }
-            }
-            return null;
-        }
-
-        internal bool CanPlace(InventoryStack stack, int x, int y, bool rotated)
-        {
-            int width = rotated ? stack.Height : stack.Width;
-            int height = rotated ? stack.Width : stack.Height;
+            int width = rotated ? entry.Height : entry.Width;
+            int height = rotated ? entry.Width : entry.Height;
             if (x < 0 || y < 0 || x + width > Columns || y + height > Rows) { return false; }
-            foreach (var other in Stacks)
+            foreach (var other in Entries)
             {
-                if (other == stack) { continue; }
+                if (other == entry) { continue; }
                 int right = System.Math.Min(x + width, other.X + other.Columns);
                 int bottom = System.Math.Min(y + height, other.Y + other.Rows);
                 for (int row = System.Math.Max(y, other.Y); row < bottom; row++)
                 {
                     for (int col = System.Math.Max(x, other.X); col < right; col++)
                     {
-                        if (stack.Occupies(col - x, row - y, rotated) &&
+                        if (entry.Occupies(col - x, row - y, rotated) &&
                             other.Occupies(col - other.X, row - other.Y, other.Rotated)) { return false; }
                     }
                 }

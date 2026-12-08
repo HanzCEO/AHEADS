@@ -14,11 +14,11 @@ namespace MissionGunner
             {
                 internal readonly RectTransform Root;
                 internal readonly Image Surface;
-                internal InventoryStack Stored;
+                internal InventoryEntry Stored;
                 internal InventoryItem Ground;
                 internal Weapon Weapon;
                 internal int Slot = -1;
-                internal InventoryStack Footprint;
+                internal InventoryEntry Footprint;
                 private readonly bool _input;
                 private readonly Image _icon;
                 private readonly Text _empty;
@@ -57,15 +57,15 @@ namespace MissionGunner
                         _empty.text = name;
                         TacticalOverlay.Stretch(_empty.rectTransform);
                     }
-                    Footprint = new InventoryStack();
+                    Footprint = new InventoryEntry();
                 }
 
                 internal bool HasItem { get { return Footprint.Item != null || Footprint.Weapon != null; } }
 
-                internal void SetStack(InventoryStack stack)
+                internal void SetStored(InventoryEntry entry)
                 {
-                    Stored = stack;
-                    Footprint = stack;
+                    Stored = entry;
+                    Footprint = entry;
                     SetArt();
                 }
 
@@ -84,9 +84,9 @@ namespace MissionGunner
                     SetArt();
                 }
 
-                internal void SetGhost(InventoryStack stack)
+                internal void SetGhost(InventoryEntry entry)
                 {
-                    Footprint = stack;
+                    Footprint = entry;
                     SetArt();
                 }
 

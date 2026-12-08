@@ -64,7 +64,7 @@ namespace MissionGunner
             private readonly RectTransform _grid;
             private readonly Image[] _cells = new Image[InventoryGrid.Columns * InventoryGrid.Rows];
             private readonly TileView[] _slots = new TileView[EquipmentLabels.Length];
-            private readonly Dictionary<InventoryStack, TileView> _stored = new Dictionary<InventoryStack, TileView>();
+            private readonly Dictionary<InventoryEntry, TileView> _stored = new Dictionary<InventoryEntry, TileView>();
             private readonly Dictionary<InventoryItem, TileView> _nearby = new Dictionary<InventoryItem, TileView>();
             private readonly List<TileView> _packedLoot = new List<TileView>();
             private readonly List<int> _lootRows = new List<int>();
@@ -219,21 +219,21 @@ namespace MissionGunner
             private void SyncBackpack()
             {
                 int occupied = 0;
-                foreach (var stack in Backpack.Stacks)
+                foreach (var entry in Backpack.Entries)
                 {
                     TileView tile;
-                    if (!_stored.TryGetValue(stack, out tile))
+                    if (!_stored.TryGetValue(entry, out tile))
                     {
                         tile = new TileView(this, _grid, "Stored item");
-                        _stored.Add(stack, tile);
+                        _stored.Add(entry, tile);
                     }
-                    tile.SetStack(stack);
-                    tile.SetBounds(_layout.CellRect(stack.X, stack.Y, stack.Columns, stack.Rows), _layout.Cell);
-                    for (int y = 0; y < stack.Rows; y++)
+                    tile.SetStored(entry);
+                    tile.SetBounds(_layout.CellRect(entry.X, entry.Y, entry.Columns, entry.Rows), _layout.Cell);
+                    for (int y = 0; y < entry.Rows; y++)
                     {
-                        for (int x = 0; x < stack.Columns; x++)
+                        for (int x = 0; x < entry.Columns; x++)
                         {
-                            if (stack.Occupies(x, y, stack.Rotated)) { occupied++; }
+                            if (entry.Occupies(x, y, entry.Rotated)) { occupied++; }
                         }
                     }
                 }
@@ -245,15 +245,15 @@ namespace MissionGunner
                 }
             }
 
-            private readonly List<InventoryStack> _removedStacks = new List<InventoryStack>();
+            private readonly List<InventoryEntry> _removedEntries = new List<InventoryEntry>();
             private void PruneStoredTiles()
             {
-                _removedStacks.Clear();
+                _removedEntries.Clear();
                 foreach (var pair in _stored)
                 {
-                    if (!Backpack.Stacks.Contains(pair.Key)) { _removedStacks.Add(pair.Key); }
+                    if (!Backpack.Entries.Contains(pair.Key)) { _removedEntries.Add(pair.Key); }
                 }
-                foreach (var key in _removedStacks)
+                foreach (var key in _removedEntries)
                 {
                     _stored[key].Remove();
                     _stored.Remove(key);
@@ -303,36 +303,36 @@ namespace MissionGunner
                 _dirty = true;
             }
 
-            private void PackLoot(InventoryStack stack)
+            private void PackLoot(InventoryEntry entry)
             {
                 int rows = _lootRows.Count;
                 for (int y = 0; y <= rows; y++)
                 {
-                    for (int x = 0; x <= InventoryGrid.Columns - stack.Columns; x++)
+                    for (int x = 0; x <= InventoryGrid.Columns - entry.Columns; x++)
                     {
-                        if (!LootFits(stack, x, y)) { continue; }
-                        while (_lootRows.Count < y + stack.Rows) { _lootRows.Add(0); }
-                        for (int row = 0; row < stack.Rows; row++)
+                        if (!LootFits(entry, x, y)) { continue; }
+                        while (_lootRows.Count < y + entry.Rows) { _lootRows.Add(0); }
+                        for (int row = 0; row < entry.Rows; row++)
                         {
-                            for (int col = 0; col < stack.Columns; col++)
+                            for (int col = 0; col < entry.Columns; col++)
                             {
-                                if (stack.Occupies(col, row, false)) { _lootRows[y + row] |= 1 << (x + col); }
+                                if (entry.Occupies(col, row, false)) { _lootRows[y + row] |= 1 << (x + col); }
                             }
                         }
-                        stack.X = x;
-                        stack.Y = y;
+                        entry.X = x;
+                        entry.Y = y;
                         return;
                     }
                 }
             }
 
-            private bool LootFits(InventoryStack stack, int x, int y)
+            private bool LootFits(InventoryEntry entry, int x, int y)
             {
-                for (int row = 0; row < stack.Rows && y + row < _lootRows.Count; row++)
+                for (int row = 0; row < entry.Rows && y + row < _lootRows.Count; row++)
                 {
-                    for (int col = 0; col < stack.Columns; col++)
+                    for (int col = 0; col < entry.Columns; col++)
                     {
-                        if (stack.Occupies(col, row, false) && (_lootRows[y + row] & (1 << (x + col))) != 0)
+                        if (entry.Occupies(col, row, false) && (_lootRows[y + row] & (1 << (x + col))) != 0)
                         {
                             return false;
                         }
@@ -350,8 +350,8 @@ namespace MissionGunner
                 TacticalOverlay.Place(_lootContent, new Rect(0f, -offset, viewport.width, height));
                 foreach (var tile in _packedLoot)
                 {
-                    var stack = tile.Footprint;
-                    tile.SetBounds(_layout.CellRect(stack.X, stack.Y, stack.Columns, stack.Rows), _layout.Cell);
+                    var entry = tile.Footprint;
+                    tile.SetBounds(_layout.CellRect(entry.X, entry.Y, entry.Columns, entry.Rows), _layout.Cell);
                 }
             }
 

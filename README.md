@@ -1564,10 +1564,10 @@ Under `[Explosion FX]` in the config.
 
 ## Feature 16 - inventory
 
-Enable **AHEADS Inventory** and press `T` on foot. Hover an icon to see its name, ammunition or
-stack count. Drag between **Vicinity**, **Backpack**, and **Equipped** to take, stow, equip, or drop
-an item. The preview shows whether the footprint or slot fits before release. Compatible stacks
-combine when dropped on each other. Hold the item and press `R` to rotate its footprint.
+Enable **AHEADS Inventory** and press `T` on foot. Hover an icon to see its name and any
+ammunition details. Drag between **Vicinity**, **Backpack**, and **Equipped** to take, stow, equip, or
+drop an item. Each item needs its own space, including duplicates. The preview shows whether the
+footprint or slot fits before release. Hold the item and press `R` to rotate its footprint.
 
 Drag a nearby weapon or piece of gear onto a compatible equipment slot to equip it directly. Gear
 displaced by this move goes into the backpack if its footprint fits and drops nearby otherwise.
@@ -1586,7 +1586,7 @@ Quick interaction still uses `F` by default.
 | **Pick up** | the key (`F`), with a dropped item under the crosshair | The item goes into the slot it belongs in - primary, secondary, or a gear slot - with the ammunition it went down with, and whatever was already in that slot takes its place on the ground. |
 | **Stow a duplicate** | the key (`F`), aiming at gear already equipped or in your backpack | The whole item goes into a separate backpack slot with its own ammunition or charges. If it cannot fit, it stays on the ground. |
 | **Take ammo** | hold `Alt` and press the key (`F`) while aiming at a weapon that matches one you have equipped | Its loaded and spare rounds go into the equipped copy's reserve. Rounds that do not fit stay in the item. An item emptied by scavenging is removed. |
-| **Take a custom item** | the key (`F`), aiming at a custom item | The stack goes into the backpack if it fits. |
+| **Take a custom item** | the key (`F`), aiming at a custom item | The item goes into the backpack if it fits. If there is no space, it stays on the ground. |
 | **Loot the dead** | nothing - it happens by itself | A bot that dies leaves everything it was carrying where it fell, spread over about a metre. |
 
 The quick-interaction prompt appears when your hands are free. **Vicinity** and quick pickup both
@@ -1687,12 +1687,12 @@ Under `[Inventory system]` in the config.
 
 `InventoryApi.DescribeWeapon(entry)` and `DescribeEquipped(slot)` expose the same item metadata
 for native gear. Native weapon definitions are read-only and their IDs last for the game session.
-`Use item dimensions in the backpack` controls whether each stack occupies its full footprint or
+`Use item dimensions in the backpack` controls whether each item occupies its full footprint or
 one cell. Change it before starting the match.
 
 Reference `MissionGunner.dll` and declare `[BepInDependency("local.missiongunner")]` on your BepInEx
 plugin. Register each definition once in `Awake` using a namespaced ID. An optional `Sprite` supplies
-the inventory icon. Item footprints range from 1 × 1 to 6 × 6 cells, and `maxStack` caps each stack.
+the inventory icon. Item footprints range from 1 × 1 to 6 × 6 cells.
 Pass rows such as `new[] { "##", "#." }` in place of the width and height to define an irregular
 footprint. A period leaves that cell available for another item. Supply a sprite with transparent
 artwork in any empty cells.
@@ -1702,7 +1702,7 @@ using MissionGunner;
 using UnityEngine;
 
 InventoryApi.Register(new InventoryItemDefinition(
-    "example.fieldkit.salvage", "Salvage bundle", "Materials", 2, 1, maxStack: 4));
+    "example.fieldkit.salvage", "Salvage bundle", "Materials", 2, 1));
 
 // Call from a gameplay event on Unity's main thread while Inventory is enabled.
 InventoryApi.TrySpawn("example.fieldkit.salvage", worldPosition, 2);
@@ -1712,8 +1712,9 @@ bool spent = InventoryApi.TryTake("example.fieldkit.salvage", 1);
 ```
 
 `Find(id)` returns the registered definition. Duplicate IDs keep the original definition and
-`Register` returns `false`. `TryGive` and `TryTake` apply the full quantity or leave the backpack
-unchanged. For a consumable, pass `onUse: actor => ...` and return `true` only when the effect should
+`Register` returns `false`. `TryGive` and `TrySpawn` create individual items. `TryGive` and
+`TryTake` apply the full quantity or leave the backpack unchanged. The legacy `MaxStack` property
+always returns one. For a consumable, pass `onUse: actor => ...` and return `true` only when the effect should
 consume one unit. The callback runs on the main thread. The API manages the local player's backpack
 and ground items for the current match.
 
@@ -1826,7 +1827,7 @@ using MissionGunner;
 const string AmmoType = "example.armory.556";
 AmmunitionApi.RegisterAmmoType(rifleEntry, AmmoType);
 InventoryApi.Register(new InventoryItemDefinition(
-    "example.armory.556box", "5.56 mm ammo box", "Ammunition", 2, 1, maxStack: 3,
+    "example.armory.556box", "5.56 mm ammo box", "Ammunition", 2, 1,
     onUse: actor => AmmunitionApi.TrySupplyRounds(actor.activeWeapon?.GetActiveSubWeapon(), AmmoType, 30)));
 ```
 

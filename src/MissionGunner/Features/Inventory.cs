@@ -130,7 +130,7 @@ namespace MissionGunner
             if (!On)
             {
                 CloseBackpack();
-                Backpack.Stacks.Clear();
+                Backpack.Entries.Clear();
                 if (Items.Count > 0)
                 {
                     Clear();
@@ -304,7 +304,7 @@ namespace MissionGunner
                 forward = player.transform.forward.ToGround();
             }
 
-            var item = PreparePlayerDrop(player, forward, new InventoryStack
+            var item = PreparePlayerDrop(player, forward, new InventoryEntry
                 { Weapon = weapon.weaponEntry, Ammo = Ammo.Read(weapon) });
             if (item == null) { return false; }
             RemoveFromSlot(player, slot, weapon);
@@ -446,7 +446,7 @@ namespace MissionGunner
             }
             if (receiver != null) { return PickupAction.TakeAmmo; }
             if (refillable) { return PickupAction.AmmoUnavailable; }
-            return equippedCopy || Backpack.Stacks.Exists(stack => stack.Weapon == item.Entry)
+            return equippedCopy || Backpack.Entries.Exists(entry => entry.Weapon == item.Entry)
                 ? PickupAction.Store : PickupAction.Equip;
         }
 
@@ -469,32 +469,32 @@ namespace MissionGunner
                     Log("took " + taken + " rounds from " + NameOf(item.Entry));
                     break;
                 case PickupAction.Equip:
-                    EquipLoot(player, GroundStack(item), item);
+                    EquipLoot(player, GroundEntry(item), item);
                     break;
             }
         }
 
         private struct DisplacedGear
         {
-            internal InventoryStack Stowed;
+            internal InventoryEntry Stowed;
             internal InventoryItem Dropped;
 
             internal bool Ready { get { return Stowed != null || Dropped != null; } }
 
             internal void Cancel()
             {
-                if (Stowed != null) { Backpack.Stacks.Remove(Stowed); }
+                if (Stowed != null) { Backpack.Entries.Remove(Stowed); }
                 if (Dropped != null) { Dropped.Consume(); }
             }
         }
 
-        private static bool EquipLoot(Actor player, InventoryStack payload, InventoryItem source = null,
+        private static bool EquipLoot(Actor player, InventoryEntry payload, InventoryItem source = null,
                                       int targetSlot = -1)
         {
             var entry = payload.Weapon;
             var prefab = entry != null && entry.prefab != null ? entry.prefab.GetComponent<Weapon>() : null;
             if (prefab == null || prefab.configuration == null || player.weapons == null ||
-                (source != null ? !source.Pickable() : !Backpack.Stacks.Contains(payload)))
+                (source != null ? !source.Pickable() : !Backpack.Entries.Contains(payload)))
             {
                 return false;
             }
@@ -543,7 +543,7 @@ namespace MissionGunner
                 player.weapons[slot] = weapon;
 
                 if (source != null) { source.Consume(); }
-                else { Backpack.Stacks.Remove(payload); }
+                else { Backpack.Entries.Remove(payload); }
                 PublishPlayerDrops(replaced.Dropped, overflow.Dropped);
                 equipped = true;
 
@@ -592,12 +592,12 @@ namespace MissionGunner
         private static DisplacedGear PrepareDisplacedGear(Actor player, InventoryItem source, Weapon weapon, bool stowFirst)
         {
             if (weapon.weaponEntry == null) { return new DisplacedGear(); }
-            var payload = new InventoryStack { Weapon = weapon.weaponEntry, Ammo = Ammo.Read(weapon) };
+            var payload = new InventoryEntry { Weapon = weapon.weaponEntry, Ammo = Ammo.Read(weapon) };
             if (stowFirst && Backpack.TryAdd(payload)) { return new DisplacedGear { Stowed = payload }; }
             return new DisplacedGear { Dropped = PrepareSwapDrop(player, source, payload) };
         }
 
-        private static InventoryItem PrepareSwapDrop(Actor player, InventoryItem source, InventoryStack payload)
+        private static InventoryItem PrepareSwapDrop(Actor player, InventoryItem source, InventoryEntry payload)
         {
             if (source == null)
             {
@@ -1182,14 +1182,14 @@ namespace MissionGunner
                 RaycastHit support;
                 if (Ground(point, at.y, actor, out support) || Ground(at, at.y, actor, out support))
                 {
-                    PublishDrop(CreateDrop(new InventoryStack { Weapon = drop.Entries[i], Ammo = drop.Ammo[i] }, support));
+                    PublishDrop(CreateDrop(new InventoryEntry { Weapon = drop.Entries[i], Ammo = drop.Ammo[i] }, support));
                 }
             }
         }
 
         // ------------------------------------------------------------------ the items themselves
 
-        private static InventoryItem PreparePlayerDrop(Actor player, Vector3 forward, InventoryStack payload)
+        private static InventoryItem PreparePlayerDrop(Actor player, Vector3 forward, InventoryEntry payload)
         {
             Vector3 at = player.Position();
             Vector3 point = ShortOfWalls(at, at + forward.normalized * DropDistance);
@@ -1204,7 +1204,7 @@ namespace MissionGunner
             return CreateDrop(payload, support);
         }
 
-        private static InventoryItem CreateDrop(InventoryStack payload, RaycastHit support)
+        private static InventoryItem CreateDrop(InventoryEntry payload, RaycastHit support)
         {
             var entry = payload.Weapon;
             var definition = payload.Item;
@@ -1221,7 +1221,6 @@ namespace MissionGunner
                 var item = go.AddComponent<InventoryItem>();
                 item.Setup(entry, payload.Ammo, support);
                 item.Definition = definition;
-                item.Quantity = payload.Quantity;
                 return item;
             }
             catch (System.Exception e)
@@ -1304,7 +1303,7 @@ namespace MissionGunner
             // Unity may already have destroyed the scene's canvas and drag graphics.
             ReleaseBackpackCursor();
             DestroyBackpackView();
-            Backpack.Stacks.Clear();
+            Backpack.Entries.Clear();
             _useFootprints = null;
             SpentConsumables.Clear();
             Vicinity.Clear();
@@ -1583,7 +1582,6 @@ namespace MissionGunner
         internal WeaponManager.WeaponEntry Entry;
         internal Inventory.Ammo Ammo;
         internal InventoryItemDefinition Definition;
-        internal int Quantity = 1;
 
         private float _born;
         private float _life;
