@@ -227,20 +227,31 @@ namespace MissionGunner
                 !CanPose(player.activeWeapon, active, fps)) { return Vector3.zero; }
 
             Vector3 forward = view * Vector3.forward;
-            float side = Injuries.LeftHanded(player) ? -1f : 1f;
-            Vector3 outward = view * (Vector3.right * side);
+            Vector3 right = view * Vector3.right;
+            Vector3 up = view * Vector3.up;
+            float lean = Mathf.Clamp(fps.Lean(), -1f, 1f);
             Vector3 retreat = forward * -0.25f;
             Vector3 eye = camera.transform.position + retreat;
-            float halfWidth = Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad) * camera.aspect;
 
-            // Frame the muzzle near the outer third. Back up the model camera so nearby sleeves
-            // do not fill the view, then keep their inside edge clear even when the weapon leans.
+            // Frame the neutral pose at mid-screen height using only the view-model camera.
             Transform muzzle = active.CurrentMuzzle();
             Vector3 muzzleOffset = (muzzle != null ? muzzle.position : active.transform.position) - eye;
-            float shift = Vector3.Dot(outward - forward * (0.4f * halfWidth), muzzleOffset);
+            float halfHeight = Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            float depth = Mathf.Max(0f, Vector3.Dot(forward, muzzleOffset));
+            Vector3 centered = right * Vector3.Dot(right, muzzleOffset) +
+                up * (Vector3.Dot(up, muzzleOffset) + 0.05f * halfHeight * depth);
+            float blend = Mathf.SmoothStep(0f, 1f, _blindProgress);
+            if (lean == 0f) { return (retreat + centered) * blend; }
+
+            // Ravenfield's smoothed lean is positive to the right, regardless of handedness.
+            Vector3 outward = lean < 0f ? -right : right;
+            float halfWidth = halfHeight * camera.aspect;
+            float muzzleX = Vector3.Dot(outward, muzzleOffset);
+            float shift = muzzleX - depth * (0.4f * halfWidth);
             var arms = active.arms != null ? active.arms : player.activeWeapon.arms;
             if (arms != null && arms.enabled && arms.gameObject.activeInHierarchy)
             {
+                // Prefer keeping the arms out of the center, but don't push the muzzle offscreen.
                 Vector3 edge = outward - forward * (0.28f * halfWidth);
                 Bounds bounds = arms.localBounds;
                 Matrix4x4 localToWorld = arms.localToWorldMatrix;
@@ -248,9 +259,9 @@ namespace MissionGunner
                 Vector3 axisLengths = new Vector3(Mathf.Abs(localEdge.x), Mathf.Abs(localEdge.y), Mathf.Abs(localEdge.z));
                 Vector3 center = localToWorld.MultiplyPoint3x4(bounds.center);
                 float insideEdge = Vector3.Dot(edge, center - eye) - Vector3.Dot(axisLengths, bounds.extents);
-                shift = Mathf.Min(shift, insideEdge);
+                shift = Mathf.Max(muzzleX - depth * (0.85f * halfWidth), Mathf.Min(shift, insideEdge));
             }
-            return (retreat + outward * shift) * Mathf.SmoothStep(0f, 1f, _blindProgress);
+            return (retreat + Vector3.Lerp(centered, outward * shift, Mathf.Abs(lean))) * blend;
         }
 
         private static bool BlindMuzzleBlocked(Weapon weapon, FpsActorController fps)
