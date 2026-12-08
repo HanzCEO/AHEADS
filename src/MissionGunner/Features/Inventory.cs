@@ -129,6 +129,7 @@ namespace MissionGunner
 
         /// <summary>Every item on the ground, oldest first. Dead references are pruned.</summary>
         private static readonly List<InventoryItem> Items = new List<InventoryItem>();
+        private static readonly Stack<Weapon> SpentConsumables = new Stack<Weapon>();
 
         private static GUIStyle _prompt;
         private static float _promptScale = -1f;
@@ -262,6 +263,41 @@ namespace MissionGunner
             return Drop(player, camera) && gameUse;
         }
 
+        internal static void OnWeaponUsed(Weapon weapon)
+        {
+            var player = weapon.user;
+            if (player == null || player.aiControlled || player != LocalPlayer.actor ||
+                Enabled == null || !On || weapon.HasLoadedAmmo() || weapon.HasSpareAmmo() ||
+                WeaponAt(player, weapon.slot) != weapon) { return; }
+
+            // Remote detonators still need to trigger charges after the last one is placed.
+            if (weapon is RemoteDetonatorWeapon) { return; }
+            var entry = weapon.weaponEntry;
+            if (weapon is ThrowableWeapon || (entry != null &&
+                (entry.type == WeaponManager.WeaponEntry.LoadoutType.ResupplyAmmo ||
+                 entry.type == WeaponManager.WeaponEntry.LoadoutType.ResupplyHealth)))
+            {
+                SpentConsumables.Push(weapon);
+            }
+        }
+
+        internal static void RemoveSpentConsumables()
+        {
+            // Let the game's throw handling and immediate reload finish before holstering.
+            if (SpentConsumables.Count == 0) { return; }
+            var player = LocalPlayer.actor;
+            while (SpentConsumables.Count > 0)
+            {
+                var weapon = SpentConsumables.Pop();
+                if (weapon != null && player != null && !player.dead && weapon.user == player &&
+                    WeaponAt(player, weapon.slot) == weapon && !weapon.HasLoadedAmmo() && !weapon.HasSpareAmmo())
+                {
+                    RemoveEquipped(player, weapon.slot, weapon);
+                    if (IngameUI.instance != null) { IngameUI.OnScriptedWeaponChange(); }
+                }
+            }
+        }
+
         // ------------------------------------------------------------------ drop
 
         private static bool Drop(Actor player, Camera camera)
@@ -297,16 +333,7 @@ namespace MissionGunner
             Vector3 feet = player.Position();
             Vector3 point = ShortOfWalls(feet, feet + forward * DropDistance);
 
-            // Holstered first, so the game's own bookkeeping - the animator's "unarmed", aiming, the
-            // sub-weapon - is put away the way a switch does it, before the object is destroyed.
-            player.HolsterActiveWeapon();
-            player.DropWeapon(slot);
-
-            // DropWeapon destroys the object but leaves it in the slot: the array still holds a
-            // destroyed weapon until something overwrites it. The slot is emptied here, by hand.
-            player.weapons[slot] = null;
-            SyncKitFlags(player);
-            DrawNext(player);
+            RemoveEquipped(player, slot, weapon);
 
             Vector3 ground;
             if (!Ground(point, feet.y, player, out ground))

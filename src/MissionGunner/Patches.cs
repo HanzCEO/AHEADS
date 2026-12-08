@@ -682,6 +682,15 @@ namespace MissionGunner
             }
         }
 
+        [HarmonyPatch(typeof(Weapon), "Shoot")]
+        private static class ConsumeEquippedItemPatch
+        {
+            private static void Postfix(Weapon __instance, bool __result)
+            {
+                if (__result) { Inventory.OnWeaponUsed(__instance); }
+            }
+        }
+
         [HarmonyPatch(typeof(FpsActorController), "TogglePauseMenuInput")]
         private static class TacticalMenuPausePatch
         {

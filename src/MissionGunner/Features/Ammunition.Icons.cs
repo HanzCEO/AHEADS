@@ -73,9 +73,9 @@ namespace MissionGunner
                 TacticalOverlay.Place(icon.rectTransform, new Rect(x, y - row * (height + 5f * scale), width, height));
 
                 Color color = SelectedColor;
-                if (offset > 0)
+                if (offset != (pack != null ? pack.Selected : 0))
                 {
-                    int rounds = pack != null ? pack.RoundsAt((pack.Selected + offset) % count) :
+                    int rounds = pack != null ? pack.RoundsAt(offset) :
                         MagazinePack.DisplayRounds(capacity, reserve, offset - 1);
                     if (rounds == 0) { color = EmptyColor; }
                     else if (rounds >= capacity) { color = Color.white; }

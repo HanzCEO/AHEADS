@@ -7,20 +7,11 @@ namespace MissionGunner
 {
     internal static partial class Ammunition
     {
-        internal const string NaturalId = "useNaturalMags";
-        internal const bool DefaultNaturalMagazines = true;
         internal const string RememberId = "alwaysRemember";
         internal const string RememberChanceId = "sometimesRememberChance";
         internal const string ChamberId = "keepChamberedRound";
         internal const string HudId = "showMagazines";
 
-        internal static readonly string[] CountIds =
-        {
-            "magCountPrimary", "magCountSecondary", "magCountAccessory1", "magCountAccessory2", "magCountAccessory3"
-        };
-
-        internal static readonly int[] DefaultCounts = { 6, 4, 3, 3, 3 };
-        internal const int MaxStartingCount = 32;
         private const int MaxCapacity = int.MaxValue / MagazinePack.MaxCount;
         private const Mutators.Feature Feature = Mutators.Feature.Ammunition;
 
@@ -28,7 +19,6 @@ namespace MissionGunner
         {
             internal bool Awoken;
             internal bool Deferred;
-            internal bool Restored;
             internal MagazinePack Pack;
         }
 
@@ -105,20 +95,7 @@ namespace MissionGunner
             if (reserve < 0 || (live && (part.ammo < 0 || part.ammo > capacity + 1))) { return null; }
             if (state.Pack == null || state.Pack.Capacity != capacity)
             {
-                bool fixedCount = root == part && part.slot >= 0 && part.slot < CountIds.Length &&
-                    !state.Restored && !Mutators.Bool(Feature, NaturalId, DefaultNaturalMagazines);
-                if (fixedCount)
-                {
-                    int count = Mathf.Clamp(Mathf.RoundToInt(Mutators.Range(Feature, CountIds[part.slot],
-                        DefaultCounts[part.slot])), 1, MaxStartingCount);
-                    state.Pack = new MagazinePack(capacity, count, (count - 1) * capacity);
-                    part.spareAmmo = state.Pack.Reserve;
-                    if (live) { RefreshAmmoFlag(part); }
-                }
-                else
-                {
-                    state.Pack = NaturalPack(capacity, reserve);
-                }
+                state.Pack = NaturalPack(capacity, reserve);
             }
             else if (live)
             {
@@ -149,7 +126,6 @@ namespace MissionGunner
             if (config == null || config.ammo <= 0) { return; }
 
             var state = StateOf(part);
-            state.Restored = true;
             state.Pack = null;
             if (On && Eligible(part))
             {

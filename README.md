@@ -1547,9 +1547,9 @@ an item. The preview shows whether the footprint or slot fits before release. Co
 combine when dropped on each other. Hold the item and press `R` to rotate its footprint.
 
 Double-click ground loot to take it, carried weapons to equip them, or equipped items to stow
-them. Right-click a consumable in the backpack to use one unit. Some dead bots drop a field
-dressing that restores up to 25 health. The backpack drops on a normal death and resets between
-matches.
+them. Right-click a consumable in the backpack to use one unit. Equipped grenades, medipacks,
+and ammo bags free their slot when you use the last charge. Some dead bots drop a field dressing
+that restores up to 25 health. The backpack drops on a normal death and resets between matches.
 
 Quick interaction still uses `F` by default:
 
@@ -1766,14 +1766,13 @@ weapon already in your kit. The quick **Take ammo** action on a matching weapon 
 reserve from the donor's rounds.
 
 Existing setups using the Workshop release of Magazine Nextgen (item 3705674324) start the match
-with AHEADS: Ammunition. Its natural magazine setting, slot counts, and chance to skip empty
-magazines carry over when AHEADS: Ammunition is selected through this migration. Explicitly
-selecting AHEADS: Ammunition uses its own settings. For a local copy of Magazine Nextgen,
+with AHEADS: Ammunition. The migration carries over the settings for skipping empty magazines.
+Explicitly selecting AHEADS: Ammunition uses its own settings. For a local copy of Magazine Nextgen,
 switch its entry off in the picker and enable AHEADS: Ammunition.
 
-**Natural Magazine mode** defaults to on and uses each weapon's starting reserve, including any
-partial magazine. Turn it off to set the magazine count for each equipment slot.
-The counts include the loaded magazine. The settings also cover skipping empty magazines,
+Each weapon starts with one loaded magazine plus its starting reserve divided by its magazine
+capacity. A remainder gives one partially filled spare. Each tracked magazine keeps its HUD
+position through reloads. The settings cover skipping empty magazines,
 retaining a chambered round, and displaying the magazine HUD. Integral and incremental reloads,
 single-shot weapons, mounted guns, and infinite ammo use Ravenfield's own reload rules. Crates
 refill up to one magazine's worth per supply tick, capped by the weapon's resupply setting.

@@ -130,6 +130,7 @@ namespace MissionGunner
         /// </summary>
         private void LateUpdate()
         {
+            Guard(Inventory.RemoveSpentConsumables);
             // Native menus may have opened since the HUD updated. Give up input before painting.
             HudScreen screen = HudLayers.Foreground;
             if (screen != HudScreen.Inventory && Inventory.BackpackOpen) { Guard(Inventory.CloseBackpack); }

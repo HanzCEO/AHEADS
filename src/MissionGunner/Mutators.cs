@@ -455,18 +455,10 @@ namespace MissionGunner
                 {
                     var oldConfig = ModManager.GetMutatorConfiguration(legacy);
                     var config = Configuration(Feature.Ammunition);
-                    config.SetBool(Ammunition.NaturalId, oldConfig.HasBool(Ammunition.NaturalId)
-                        ? oldConfig.GetBool(Ammunition.NaturalId) : Ammunition.DefaultNaturalMagazines);
                     config.SetBool(Ammunition.RememberId, oldConfig.HasBool(Ammunition.RememberId) &&
                         oldConfig.GetBool(Ammunition.RememberId));
                     config.SetRange(Ammunition.RememberChanceId, oldConfig.HasFloat(Ammunition.RememberChanceId)
                         ? Mathf.Clamp01(oldConfig.GetFloat(Ammunition.RememberChanceId)) : 0.5f);
-                    for (int slot = 0; slot < Ammunition.CountIds.Length; slot++)
-                    {
-                        string id = Ammunition.CountIds[slot];
-                        int count = oldConfig.HasInt(id) ? oldConfig.GetInt(id) : Ammunition.DefaultCounts[slot];
-                        config.SetRange(id, Mathf.Clamp(count, 1, Ammunition.MaxStartingCount));
-                    }
                 }
                 catch (Exception e)
                 {
@@ -713,17 +705,10 @@ namespace MissionGunner
                     break;
 
                 case Feature.Ammunition:
-                    fields.Add(Checkbox(Ammunition.NaturalId, "Natural Magazine mode", order++, Ammunition.DefaultNaturalMagazines));
                     fields.Add(Checkbox(Ammunition.RememberId, "Always skip empty magazines", order++, false));
                     fields.Add(Slider(Ammunition.RememberChanceId, "Chance to skip empty magazines", order++, 0.5f, 0f, 1f, false));
                     fields.Add(Checkbox(Ammunition.ChamberId, "Retain a chambered round on reload", order++, false));
                     fields.Add(Checkbox(Ammunition.HudId, "Show magazine status", order++, true));
-                    string[] slots = { "Primary", "Secondary", "Gear 1", "Gear 2", "Gear 3" };
-                    for (int slot = 0; slot < slots.Length; slot++)
-                    {
-                        fields.Add(Slider(Ammunition.CountIds[slot], slots[slot] + " magazines (custom loadout)",
-                            order++, Ammunition.DefaultCounts[slot], 1f, Ammunition.MaxStartingCount, true));
-                    }
                     break;
 
                 case Feature.VehicleSense:
