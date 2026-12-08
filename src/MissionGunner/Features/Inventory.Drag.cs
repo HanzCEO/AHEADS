@@ -119,7 +119,8 @@ namespace MissionGunner
 
             private bool TileIsLive(TileView tile)
             {
-                if (_player == null || tile.Root == null || !tile.Root.gameObject.activeInHierarchy || !tile.HasItem) { return false; }
+                if (_player == null || _player != LocalPlayer.actor || tile.Root == null ||
+                    !tile.Root.gameObject.activeInHierarchy || !tile.HasItem) { return false; }
                 if (tile.Stored != null) { return Backpack.Stacks.Contains(tile.Stored); }
                 if (tile.Slot >= 0) { return tile.Weapon != null && WeaponAt(_player, tile.Slot) == tile.Weapon; }
                 return tile.Ground != null && tile.Ground.Pickable();
@@ -127,6 +128,7 @@ namespace MissionGunner
 
             private bool DragIsLive()
             {
+                if (_player == null || _player != LocalPlayer.actor) { return false; }
                 if (_drag.Stored != null) { return Backpack.Stacks.Contains(_drag.Stored); }
                 if (_drag.Slot >= 0) { return _drag.Weapon != null && WeaponAt(_player, _drag.Slot) == _drag.Weapon; }
                 return _drag.Ground != null && _drag.Ground.Pickable();
@@ -349,8 +351,7 @@ namespace MissionGunner
                 }
                 else if (target.Area == Destination.Equipment)
                 {
-                    Vector3 at = drag.Ground != null ? drag.Ground.transform.position : _player.Position();
-                    if (!EquipLoot(_player, payload.Weapon, payload.Ammo, at, target.Slot)) { return false; }
+                    return EquipLoot(_player, payload, drag.Ground, target.Slot);
                 }
                 else if (!DropFromInventory(_player, payload)) { return false; }
 
@@ -362,7 +363,7 @@ namespace MissionGunner
 
             private void Click(TileView tile, PointerEventData data)
             {
-                if (_drag != null || HudLayers.Foreground != HudScreen.Inventory ||
+                if (_drag != null || !Application.isFocused || HudLayers.Foreground != HudScreen.Inventory ||
                     !CanAct(_player) || !TileIsLive(tile)) { return; }
                 if (data.button == PointerEventData.InputButton.Right)
                 {

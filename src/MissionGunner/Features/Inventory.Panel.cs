@@ -180,7 +180,7 @@ namespace MissionGunner
             internal void Tick(Actor player)
             {
                 _player = player;
-                bool large = IsLarge(WeaponAt(player, 3));
+                bool large = IsLarge(WeaponAt(player, 3)) && WeaponAt(player, 4) == null;
                 bool geometryChanged = Overlay.Update(800f, 760f);
                 if (_dirty || geometryChanged || _largeGear != large)
                 {

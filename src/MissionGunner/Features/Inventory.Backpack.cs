@@ -52,7 +52,7 @@ namespace MissionGunner
                 return;
             }
 
-            bool pressed = Input.GetKeyDown(KeyValues[BackpackKeyIndex]);
+            bool pressed = Application.isFocused && Input.GetKeyDown(KeyValues[BackpackKeyIndex]);
             if (_backpackController != null)
             {
                 if (KeyValues[BackpackKeyIndex] == KeyCode.R && _backpackView.Dragging) { pressed = false; }
@@ -137,8 +137,9 @@ namespace MissionGunner
 
         internal static bool DropCustom(InventoryItemDefinition item, int quantity, Vector3 position)
         {
-            Vector3 ground;
-            return Ground(position, position.y, null, out ground) && Spawn(null, ground, null, item, quantity);
+            RaycastHit support;
+            return Ground(position, position.y, null, out support) &&
+                PublishDrop(CreateDrop(new InventoryStack { Item = item, Quantity = quantity }, support));
         }
 
         private static bool StoreGroundItem(InventoryItem item)
@@ -164,17 +165,51 @@ namespace MissionGunner
 
         private static void RemoveEquipped(Actor player, int slot, Weapon weapon)
         {
-            bool active = player.activeWeapon == weapon;
-            if (active) { player.HolsterActiveWeapon(); }
-            player.DropWeapon(slot);
+            RemoveFromSlot(player, slot, weapon);
+            FinishEquipmentChange(player);
+        }
+
+        private static void RemoveFromSlot(Actor player, int slot, Weapon weapon)
+        {
+            if (player.activeWeapon == weapon)
+            {
+                try { player.HolsterActiveWeapon(); }
+                catch (Exception e)
+                {
+                    player.activeWeapon = null;
+                    MissionGunnerPlugin.Log.LogWarning("inventory: could not holster " + NameOf(weapon.weaponEntry) + ": " + e.Message);
+                }
+            }
+            try { player.DropWeapon(slot); }
+            catch (Exception e)
+            {
+                // Some custom weapons throw in Drop after the game has detached the instance.
+                if (player.weaponImposterRenderers != null) { player.weaponImposterRenderers.Remove(weapon); }
+                UnityEngine.Object.Destroy(weapon.gameObject);
+                MissionGunnerPlugin.Log.LogWarning("inventory: could not detach " + NameOf(weapon.weaponEntry) + ": " + e.Message);
+            }
             player.weapons[slot] = null;
-            SyncKitFlags(player);
-            if (active) { DrawNext(player); }
+        }
+
+        private static void FinishEquipmentChange(Actor player, int drawSlot = -1)
+        {
+            try
+            {
+                SyncKitFlags(player);
+                if (drawSlot >= 0) { player.SwitchWeapon(drawSlot); }
+                else if (player.activeWeapon == null) { DrawNext(player); }
+                if (IngameUI.instance != null) { IngameUI.OnScriptedWeaponChange(); }
+            }
+            catch (Exception e)
+            {
+                MissionGunnerPlugin.Log.LogWarning("inventory: could not refresh equipment: " + e.Message);
+            }
         }
 
         private static Weapon WeaponAt(Actor player, int slot)
         {
-            return player.weapons != null && slot >= 0 && slot < player.weapons.Length ? player.weapons[slot] : null;
+            return player != null && player.weapons != null && slot >= 0 && slot < player.weapons.Length
+                ? player.weapons[slot] : null;
         }
 
         private static InventoryStack GroundStack(InventoryItem item)
@@ -215,17 +250,16 @@ namespace MissionGunner
             if (other != null) { other.slot = fromSlot; }
             if (player.activeWeapon == weapon) { player.activeWeaponSlot = toSlot; }
             else if (other != null && player.activeWeapon == other) { player.activeWeaponSlot = fromSlot; }
-            SyncKitFlags(player);
+            FinishEquipmentChange(player);
             return true;
         }
 
         private static bool DropFromInventory(Actor player, InventoryStack stack)
         {
-            Vector3 at = player.Position();
-            var point = ShortOfWalls(at, at + player.transform.forward.ToGround().normalized * DropDistance);
-            Vector3 ground;
-            return Ground(point, at.y, player, out ground) &&
-                   Spawn(stack.Weapon, ground, stack.Ammo, stack.Item, stack.Quantity);
+            var item = PreparePlayerDrop(player, player.transform.forward.ToGround(), stack);
+            if (item == null) { return false; }
+            PublishPlayerDrops(item);
+            return true;
         }
 
         private static bool UseBackpackItem(Actor player, InventoryStack stack)
@@ -233,7 +267,7 @@ namespace MissionGunner
             if (_usingBackpackItem || !Backpack.Stacks.Contains(stack)) { return false; }
             if (stack.Weapon != null)
             {
-                return EquipLoot(player, stack.Weapon, stack.Ammo, player.Position()) && Backpack.Stacks.Remove(stack);
+                return EquipLoot(player, stack);
             }
             if (stack.Item.OnUse == null) { return false; }
             _usingBackpackItem = true;
@@ -266,10 +300,11 @@ namespace MissionGunner
                     var stack = Backpack.Stacks[i];
                     float angle = i * 2.4f;
                     Vector3 offset = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * 0.8f;
-                    Vector3 ground;
-                    if (Ground(ShortOfWalls(origin, origin + offset), origin.y, actor, out ground))
+                    RaycastHit support;
+                    if (Ground(ShortOfWalls(origin, origin + offset), origin.y, actor, out support) ||
+                        Ground(origin, origin.y, actor, out support))
                     {
-                        Spawn(stack.Weapon, ground, stack.Ammo, stack.Item, stack.Quantity);
+                        PublishPlayerDrops(CreateDrop(stack, support));
                     }
                 }
             }
@@ -278,9 +313,13 @@ namespace MissionGunner
 
         private static bool InVicinity(Actor player, InventoryItem item)
         {
-            if (item == null || !item.Pickable()) { return false; }
+            return item != null && item.Pickable() && Reachable(player, item.transform.position);
+        }
+
+        private static bool Reachable(Actor player, Vector3 point)
+        {
             Vector3 from = player.CenterPosition();
-            Vector3 delta = item.transform.position - from;
+            Vector3 delta = point - from;
             if (delta.sqrMagnitude > PickupRange * PickupRange) { return false; }
             return !PickupBlocked(player, new Ray(from, delta.normalized), delta.magnitude);
         }

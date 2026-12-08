@@ -21,8 +21,8 @@ namespace MissionGunner
     ///     the game has something to use it on - a seat, a door, a ladder - the game gets the press.
     ///   * <b>Pick up.</b> Aiming at a weapon on the ground and pressing the same key puts it in the
     ///     slot that weapon belongs in, and whatever was already in that slot goes down in its place
-    ///     with its own ammunition. A weapon the player already carries is not swapped for its twin:
-    ///     its ammunition is taken instead.
+    ///     with its own ammunition. A duplicate goes into the backpack. Holding Alt while picking
+    ///     up a duplicate can refill the matching equipped weapon.
     ///   * <b>Bots leave their kit behind.</b> A bot that dies drops everything it was carrying, at
     ///     the spot it fell.
     ///
@@ -71,33 +71,9 @@ namespace MissionGunner
             KeyCode.X, KeyCode.C, KeyCode.R, KeyCode.Z, KeyCode.Q, KeyCode.E
         };
 
-        /// <summary>
-        /// The keys as BepInEx shortcuts. Unity's own <c>Input</c> class lives in an assembly this mod
-        /// does not reference, and <see cref="KeyboardShortcut.IsDown"/> is the same query through the
-        /// library the rest of the mod's keys already use. Built once: this is asked every frame.
-        /// </summary>
-        private static readonly KeyboardShortcut[] KeyShortcuts = BuildShortcuts();
-
-        private static KeyboardShortcut[] BuildShortcuts()
-        {
-            var shortcuts = new KeyboardShortcut[KeyValues.Length];
-            for (int i = 0; i < KeyValues.Length; i++)
-            {
-                shortcuts[i] = new KeyboardShortcut(KeyValues[i]);
-            }
-
-            return shortcuts;
-        }
-
         private static int KeyIndex
         {
             get { return Mathf.Clamp(Mutators.Dropdown(Mutators.Feature.Inventory, KeyId, 0), 0, KeyLabels.Length - 1); }
-        }
-
-        /// <summary>The one key: it drops what is in the hands and picks up what is under the crosshair.</summary>
-        internal static KeyboardShortcut Key
-        {
-            get { return KeyShortcuts[KeyIndex]; }
         }
 
         internal static string KeyLabel
@@ -130,12 +106,17 @@ namespace MissionGunner
         /// <summary>Every item on the ground, oldest first. Dead references are pruned.</summary>
         private static readonly List<InventoryItem> Items = new List<InventoryItem>();
         private static readonly Stack<Weapon> SpentConsumables = new Stack<Weapon>();
+        private static readonly System.Func<Actor, WeaponManager.WeaponEntry, int, Weapon> SpawnWeapon =
+            AccessTools.MethodDelegate<System.Func<Actor, WeaponManager.WeaponEntry, int, Weapon>>(
+                AccessTools.Method(typeof(Actor), "SpawnWeapon"));
 
         private static GUIStyle _prompt;
         private static float _promptScale = -1f;
 
         private static int _aimFrame = -1;
         private static InventoryItem _aimItem;
+        private static InventoryItem _blockedPickup;
+        private static float _blockedPickupUntil;
 
         private static int _polledFrame = -1;
 
@@ -187,12 +168,12 @@ namespace MissionGunner
                 if (GameUse.PressedThisFrame()) { GameUse.Claim(player); }
                 return;
             }
-            if (!CanAct(player) || !HudLayers.GameplayInputAvailable)
+            if (!CanAct(player) || !HudLayers.GameplayInputAvailable || !Application.isFocused)
             {
                 return;
             }
 
-            if (!Key.IsDown())
+            if (!Input.GetKeyDown(KeyValues[KeyIndex]))
             {
                 return;
             }
@@ -244,7 +225,8 @@ namespace MissionGunner
             bool gameUse = GameUse.PressedThisFrame();
 
             var camera = PlayerView.Current();
-            var target = camera != null ? Aimed(camera, player) : null;
+            if (camera == null) { return false; }
+            var target = Aimed(camera, player);
 
             // An item under the crosshair wins: the prompt has already said what the key will do.
             if (target != null)
@@ -292,8 +274,7 @@ namespace MissionGunner
                 if (weapon != null && player != null && !player.dead && weapon.user == player &&
                     WeaponAt(player, weapon.slot) == weapon && !weapon.HasLoadedAmmo() && !weapon.HasSpareAmmo())
                 {
-                    RemoveEquipped(player, weapon.slot, weapon);
-                    if (IngameUI.instance != null) { IngameUI.OnScriptedWeaponChange(); }
+                    if (On) { RemoveEquipped(player, weapon.slot, weapon); }
                 }
             }
         }
@@ -317,33 +298,19 @@ namespace MissionGunner
                 return false;
             }
 
-            var entry = weapon.weaponEntry;
-            var ammo = Ammo.Read(weapon);
-
-            Vector3 forward = camera != null ? camera.transform.forward : player.transform.forward;
-            forward.y = 0f;
+            Vector3 forward = camera.transform.forward.ToGround();
             if (forward.sqrMagnitude < 0.01f)
             {
-                forward = player.transform.forward;
-                forward.y = 0f;
+                forward = player.transform.forward.ToGround();
             }
 
-            forward.Normalize();
-
-            Vector3 feet = player.Position();
-            Vector3 point = ShortOfWalls(feet, feet + forward * DropDistance);
-
-            RemoveEquipped(player, slot, weapon);
-
-            Vector3 ground;
-            if (!Ground(point, feet.y, player, out ground))
-            {
-                ground = new Vector3(point.x, feet.y, point.z);
-            }
-
-            Spawn(entry, ground, ammo);
-
-            Log("dropped " + NameOf(entry) + " from slot " + slot);
+            var item = PreparePlayerDrop(player, forward, new InventoryStack
+                { Weapon = weapon.weaponEntry, Ammo = Ammo.Read(weapon) });
+            if (item == null) { return false; }
+            RemoveFromSlot(player, slot, weapon);
+            PublishPlayerDrops(item);
+            FinishEquipmentChange(player);
+            Log("dropped " + NameOf(item.Entry) + " from slot " + slot);
             return true;
         }
 
@@ -437,7 +404,8 @@ namespace MissionGunner
             // All full: the small gear in the hands is the one the player means to change. A
             // toggleable never takes the hands' slot - it would be switched on, not held.
             int active = player.activeWeaponSlot;
-            if (!toggleable && active >= 2 && active < weapons.Length && weapons[active] != null &&
+            if (!toggleable && active >= 2 && active <= 4 && active < weapons.Length && weapons[active] != null &&
+                weapons[active] == player.activeWeapon &&
                 !IsLarge(weapons[active]) && !(active == 4 && largeInThree))
             {
                 placement.Slot = active;
@@ -448,235 +416,190 @@ namespace MissionGunner
             return placement;
         }
 
-        /// <summary>The slot already holding this very weapon, or -1.</summary>
-        private static int Carried(Actor player, WeaponManager.WeaponEntry entry)
-        {
-            for (int i = 0; i < player.weapons.Length; i++)
-            {
-                var weapon = player.weapons[i];
-                if (weapon != null && weapon.weaponEntry == entry)
-                {
-                    return i;
-                }
-            }
+        private enum PickupAction { Equip, Store, TakeAmmo, AmmoUnavailable }
 
-            return -1;
+        private static bool AmmoModifierHeld()
+        {
+            return Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
         }
 
-        /// <summary>
-        /// What the key will do to this item: pick it up (0), take its ammunition (1), or nothing,
-        /// because the twin the player carries is full or the item is empty (2).
-        /// </summary>
-        private static int Intent(Actor player, InventoryItem item, out int carriedSlot)
+        private static PickupAction Intent(Actor player, InventoryItem item, bool takeAmmo, out Weapon receiver)
         {
-            if (item.Definition != null || player.weapons == null)
-            {
-                carriedSlot = -1;
-                return 0;
-            }
-            carriedSlot = Carried(player, item.Entry);
-            if (carriedSlot < 0 || !Ammo.Refillable(player.weapons[carriedSlot]))
-            {
-                return 0;
-            }
+            receiver = null;
+            if (item.Definition != null) { return PickupAction.Store; }
 
-            return Ammo.CanTake(player.weapons[carriedSlot], item.Ammo) ? 1 : 2;
+            bool equippedCopy = false;
+            bool refillable = false;
+            if (player.weapons != null)
+            {
+                foreach (var weapon in player.weapons)
+                {
+                    if (weapon == null || weapon.weaponEntry != item.Entry) { continue; }
+                    if (!takeAmmo) { return PickupAction.Store; }
+                    equippedCopy = true;
+                    if (Ammo.CanTake(weapon, item.Ammo))
+                    {
+                        if (receiver == null || weapon == player.activeWeapon) { receiver = weapon; }
+                    }
+                    else if (!refillable) { refillable = Ammo.Refillable(weapon); }
+                }
+            }
+            if (receiver != null) { return PickupAction.TakeAmmo; }
+            if (refillable) { return PickupAction.AmmoUnavailable; }
+            return equippedCopy || Backpack.Stacks.Exists(stack => stack.Weapon == item.Entry)
+                ? PickupAction.Store : PickupAction.Equip;
         }
 
         private static void PickUp(Actor player, InventoryItem item)
         {
-            if (item.Definition != null)
+            if (!item.Pickable()) { return; }
+            Weapon receiver;
+            switch (Intent(player, item, AmmoModifierHeld(), out receiver))
             {
-                StoreGroundItem(item);
-                return;
+                case PickupAction.Store:
+                    if (!StoreGroundItem(item))
+                    {
+                        _blockedPickup = item;
+                        _blockedPickupUntil = Time.unscaledTime + 2f;
+                    }
+                    break;
+                case PickupAction.TakeAmmo:
+                    int taken = Ammo.Take(receiver, item.Ammo);
+                    if (taken > 0 && item.Ammo.IsEmpty()) { item.Consume(); }
+                    Log("took " + taken + " rounds from " + NameOf(item.Entry));
+                    break;
+                case PickupAction.Equip:
+                    EquipLoot(player, GroundStack(item), item);
+                    break;
             }
-            var entry = item.Entry;
-            if (entry == null || entry.prefab == null || player.weapons == null || player.weapons.Length < 2)
-            {
-                return;
-            }
-
-            // The same weapon the player already carries: swapping one M1 for another gains nothing
-            // but the other one's ammunition, so the ammunition is what is taken.
-            int carried;
-            int intent = Intent(player, item, out carried);
-            if (intent == 1)
-            {
-                int taken = Ammo.Take(player.weapons[carried], item.Ammo);
-                if (item.Ammo.IsEmpty())
-                {
-                    item.Consume();
-                }
-
-                Log("took " + taken + " rounds from " + NameOf(entry));
-                return;
-            }
-
-            if (intent == 2)
-            {
-                return;
-            }
-
-            if (EquipLoot(player, entry, item.Ammo, item.transform.position)) { item.Consume(); }
         }
 
-        private static bool EquipLoot(Actor player, WeaponManager.WeaponEntry entry, Ammo ammo, Vector3 at,
+        private static bool EquipLoot(Actor player, InventoryStack payload, InventoryItem source = null,
                                       int targetSlot = -1)
         {
-            if (entry == null || entry.prefab == null || player.weapons == null || player.weapons.Length < 2)
+            var entry = payload.Weapon;
+            var prefab = entry != null && entry.prefab != null ? entry.prefab.GetComponent<Weapon>() : null;
+            if (prefab == null || prefab.configuration == null || player.weapons == null ||
+                (source != null ? !source.Pickable() : !Backpack.Stacks.Contains(payload)))
             {
                 return false;
             }
-            bool toggleable = IsToggleable(entry);
+
+            bool toggleable = prefab.IsToggleable();
             var placement = Place(player, entry, toggleable);
-            if (targetSlot >= 0)
-            {
-                if (!FitsEquipmentSlot(player, entry, targetSlot)) { return false; }
-                placement.Slot = targetSlot;
-            }
-            int slot = Mathf.Clamp(placement.Slot, 0, player.weapons.Length - 1);
+            int slot = targetSlot >= 0 ? targetSlot : placement.Slot;
+            if (!FitsEquipmentSlot(player, entry, slot)) { return false; }
 
-            // What was in that slot goes down with the ammunition it has left. Read before the swap:
-            // EquipNewWeaponEntry destroys it.
-            WeaponManager.WeaponEntry replaced = null;
-            Ammo replacedAmmo = null;
-            var held = player.weapons[slot];
-            if (held != null && held.weaponEntry != null)
-            {
-                replaced = held.weaponEntry;
-                replacedAmmo = Ammo.Read(held);
-            }
+            var held = WeaponAt(player, slot);
+            int extraSlot = placement.Evict;
+            var extra = WeaponAt(player, extraSlot);
+            bool moveExtra = extra != null && WeaponAt(player, 2) == null && !IsLarge(extra);
+            InventoryItem replacedDrop = null;
+            InventoryItem extraDrop = null;
+            bool equipped = false;
 
-            // The caller keeps the item if the prefab cannot spawn. A toggleable is never auto-drawn: the game would put a
-            // flashlight in the hands as if it were a gun.
-            var weapon = player.EquipNewWeaponEntry(entry, slot, !toggleable);
-            if (weapon == null)
+            try
             {
-                Log("could not equip " + NameOf(entry) + " into slot " + slot);
-                return false;
-            }
-
-            // A large piece of gear takes slot 4 as well. What was there moves to 2 if 2 is free, and
-            // goes on the ground if not.
-            WeaponManager.WeaponEntry evicted = null;
-            Ammo evictedAmmo = null;
-            if (placement.Evict >= 0 && placement.Evict < player.weapons.Length && placement.Evict != slot)
-            {
-                Evict(player, placement.Evict, out evicted, out evictedAmmo);
-            }
-
-            // EquipNewWeaponEntry unholsters the new weapon but does not move activeWeaponSlot, so
-            // the game's cycling, the HUD's active slot and the weapon in the hands would disagree.
-            if (player.activeWeapon == weapon)
-            {
-                if (weapon.IsToggleable())
+                // Reserve both destinations before changing the equipment slots or consuming the loot.
+                if (held != null)
                 {
-                    // It was drawn anyway, because it replaced what was in the hands.
-                    player.HolsterActiveWeapon();
-                    DrawNext(player);
-                }
-                else
-                {
-                    player.activeWeaponSlot = slot;
-                }
-            }
-            else if (player.activeWeapon == null)
-            {
-                DrawNext(player);
-            }
-
-            // The ammunition the weapon on the ground had, not a fresh loadout: a rifle off a corpse
-            // is exactly as loaded as the man who dropped it, underbarrel launcher included.
-            Ammo.Write(weapon, ammo);
-
-            SyncKitFlags(player);
-
-            if (replaced != null)
-            {
-                SpawnAside(player, at, replaced, replacedAmmo);
-            }
-
-            if (evicted != null)
-            {
-                SpawnAside(player, at, evicted, evictedAmmo);
-            }
-
-            Log("picked up " + NameOf(entry) + " into slot " + slot);
-            return true;
-        }
-
-        /// <summary>Empties a slot for a large piece of gear: into slot 2 when it is free, onto the ground when not.</summary>
-        private static void Evict(Actor player, int from, out WeaponManager.WeaponEntry dropped, out Ammo droppedAmmo)
-        {
-            dropped = null;
-            droppedAmmo = null;
-
-            var weapon = player.weapons[from];
-            if (weapon == null)
-            {
-                return;
-            }
-
-            if (player.weapons[2] == null && !IsLarge(weapon))
-            {
-                player.weapons[2] = weapon;
-                player.weapons[from] = null;
-                weapon.slot = 2;
-                if (player.activeWeaponSlot == from)
-                {
-                    player.activeWeaponSlot = 2;
+                    replacedDrop = PrepareSwapDrop(player, source, held);
+                    if (replacedDrop == null) { return false; }
                 }
 
-                return;
-            }
+                if (extra != null && !moveExtra)
+                {
+                    extraDrop = PrepareSwapDrop(player, source, extra);
+                    if (extraDrop == null) { return false; }
+                }
 
-            if (weapon.weaponEntry == null)
+                var weapon = PrepareEquipped(player, slot, entry, held, payload.Ammo);
+                if (weapon == null) { return false; }
+
+                if (held != null) { RemoveFromSlot(player, slot, held); }
+                if (moveExtra)
+                {
+                    player.weapons[2] = extra;
+                    player.weapons[extraSlot] = null;
+                    extra.slot = 2;
+                    if (player.activeWeapon == extra) { player.activeWeaponSlot = 2; }
+                }
+                else if (extra != null) { RemoveFromSlot(player, extraSlot, extra); }
+                player.weapons[slot] = weapon;
+
+                if (source != null) { source.Consume(); }
+                else { Backpack.Stacks.Remove(payload); }
+                PublishPlayerDrops(replacedDrop, extraDrop);
+                equipped = true;
+
+                FinishEquipmentChange(player, !toggleable ? slot : -1);
+                Log("picked up " + NameOf(entry) + " into slot " + slot);
+                return true;
+            }
+            finally
             {
-                return;
+                if (!equipped)
+                {
+                    if (replacedDrop != null) { replacedDrop.Consume(); }
+                    if (extraDrop != null) { extraDrop.Consume(); }
+                }
             }
-
-            dropped = weapon.weaponEntry;
-            droppedAmmo = Ammo.Read(weapon);
-            if (player.activeWeapon == weapon)
-            {
-                player.HolsterActiveWeapon();
-            }
-
-            player.DropWeapon(from);
-            player.weapons[from] = null;
         }
 
-        /// <summary>Lays a swapped-out weapon beside the item it was swapped for, not on top of it and not through a wall.</summary>
-        private static void SpawnAside(Actor player, Vector3 at, WeaponManager.WeaponEntry entry, Ammo ammo)
-        {
-            Vector3 aside = new Vector3(Random.value - 0.5f, 0f, Random.value - 0.5f);
-            if (aside.sqrMagnitude < 0.001f)
-            {
-                aside = Vector3.right;
-            }
-
-            Vector3 point = ShortOfWalls(at, at + aside.normalized * 0.5f);
-
-            Vector3 ground;
-            if (!Ground(point, at.y, player, out ground))
-            {
-                ground = at;
-            }
-
-            Spawn(entry, ground, ammo);
-        }
-
-        private static bool IsToggleable(WeaponManager.WeaponEntry entry)
+        private static Weapon PrepareEquipped(Actor player, int slot, WeaponManager.WeaponEntry entry, Weapon held, Ammo ammo)
         {
             try
             {
-                var weapon = entry.prefab != null ? entry.prefab.GetComponent<Weapon>() : null;
-                return weapon != null && weapon.IsToggleable();
+                // The game's full equip method destroys the old weapon first. Spawn only the new
+                // one here and keep the old instance until the new weapon and its ammo are ready.
+                var weapon = SpawnWeapon(player, entry, slot);
+                if (weapon != null)
+                {
+                    Ammo.Write(weapon, ammo);
+                    return weapon;
+                }
             }
-            catch (System.Exception)
+            catch (System.Exception e)
             {
-                return false;
+                var failed = WeaponAt(player, slot);
+                if (failed != null && failed != held) { RemoveFromSlot(player, slot, failed); }
+                MissionGunnerPlugin.Log.LogWarning("inventory: could not equip " + NameOf(entry) + ": " + e.Message);
             }
+            finally
+            {
+                player.weapons[slot] = held;
+            }
+
+            SyncKitFlags(player);
+            return null;
+        }
+
+        private static InventoryItem PrepareSwapDrop(Actor player, InventoryItem source, Weapon weapon)
+        {
+            var payload = new InventoryStack { Weapon = weapon.weaponEntry, Ammo = Ammo.Read(weapon) };
+            if (source == null)
+            {
+                return PreparePlayerDrop(player, player.transform.forward.ToGround(), payload);
+            }
+
+            Vector3 at = source.Support.point;
+            var aside = new Vector3(Random.value - 0.5f, 0f, Random.value - 0.5f);
+            if (aside.sqrMagnitude < 0.001f) { aside = Vector3.right; }
+
+            RaycastHit support;
+            var point = ShortOfWalls(at, at + aside.normalized * 0.5f);
+            if (DropSupport(point, at.y, player, out support) && Reachable(player, support.point + Vector3.up * 0.05f))
+            {
+                var drop = CreateDrop(payload, support);
+                if (drop != null) { return drop; }
+            }
+
+            // The existing loot's surface is the fallback at a ledge, wall or waterline.
+            if (source.Support.collider != null && !InDeepWater(at))
+            {
+                return CreateDrop(payload, source.Support);
+            }
+            return PreparePlayerDrop(player, player.transform.forward.ToGround(), payload);
         }
 
         /// <summary>
@@ -747,7 +670,8 @@ namespace MissionGunner
             foreach (var item in Items)
             {
                 float distance;
-                if (item != null && item.Pickable() && item.IntersectsPickup(ray, out distance) && distance < nearest)
+                if (item != null && item.Pickable() && item.IntersectsPickup(ray, out distance) &&
+                    distance < nearest && InVicinity(player, item))
                 {
                     nearest = distance;
                     _aimItem = item;
@@ -805,6 +729,7 @@ namespace MissionGunner
             private static FieldInfo _consumed;
             private static FieldInfo _hoverSeat;
             private static FieldInfo _hoverUsable;
+            private static MethodInfo _sampleUseRay;
             private static MethodInfo _ladderPathClear;
 
             private static void Look()
@@ -820,6 +745,7 @@ namespace MissionGunner
                     _consumed = AccessTools.Field(typeof(FpsActorController), "useConsumed");
                     _hoverSeat = AccessTools.Field(typeof(FpsActorController), "useRayHoverSeat");
                     _hoverUsable = AccessTools.Field(typeof(FpsActorController), "useRayHoverUsable");
+                    _sampleUseRay = AccessTools.Method(typeof(FpsActorController), "SampleUseRay");
                     _ladderPathClear = AccessTools.Method(typeof(FpsActorController), "PathToLadderIsClear");
                 }
                 catch (System.Exception e)
@@ -857,6 +783,8 @@ namespace MissionGunner
 
                 try
                 {
+                    // UpdateUse samples this ray after our prefix. Read the current aim on the shared key.
+                    if (_sampleUseRay != null) { _sampleUseRay.Invoke(controller, null); }
                     if (_hoverSeat != null && _hoverSeat.GetValue(controller) as Object != null)
                     {
                         return true;
@@ -871,7 +799,7 @@ namespace MissionGunner
                 {
                 }
 
-                return LadderInReach(controller, camera);
+                return LadderInReach(controller, controller.fpCamera != null ? controller.fpCamera : camera);
             }
 
             /// <summary>The game's own <c>TryGetOnLadder</c> test, without getting on the ladder.</summary>
@@ -948,44 +876,59 @@ namespace MissionGunner
         /// underbarrel launcher has its own counters, and they come back full if only the rifle's are
         /// kept.
         ///
-        /// Each part is known by its path under the weapon's root, not by its position in the list: a
-        /// bot's copy of a weapon has been through <c>CullFpsObjects</c> and can have fewer parts than
-        /// the player's fresh copy of the same prefab, and counting would hand the launcher's rounds
-        /// to the wrong part.
+        /// Registered alternate weapons keep their key when the game reparents the third-person
+        /// model. Other children use their transform path.
         /// </summary>
         internal sealed class Ammo
         {
             internal string[] Paths = new string[0];
             internal Ammunition.Snapshot[] Parts = new Ammunition.Snapshot[0];
 
-            private static string PathOf(Transform root, Transform part)
+            private static string PathOf(Weapon root, Weapon part)
             {
                 if (part == root)
                 {
                     return "";
                 }
 
+                int alternate = root.alternativeWeapons != null ? root.alternativeWeapons.IndexOf(part) : -1;
+                if (alternate >= 0) { return "alternate:" + alternate + "/" + part.name; }
+
                 string path = part.name;
-                for (var t = part.parent; t != null && t != root; t = t.parent)
+                for (var t = part.transform.parent; t != null && t != root.transform; t = t.parent)
                 {
                     path = t.name + "/" + path;
                 }
 
-                return path;
+                return "/" + path;
+            }
+
+            private static List<Weapon> WeaponParts(Weapon root)
+            {
+                var parts = new List<Weapon>(root.GetComponentsInChildren<Weapon>(true));
+                if (root.alternativeWeapons != null)
+                {
+                    foreach (var alternate in root.alternativeWeapons)
+                    {
+                        if (alternate != null && !parts.Contains(alternate)) { parts.Add(alternate); }
+                    }
+                }
+                return parts;
             }
 
             /// <summary>The weapon's parts in the order this record lists them; null where it has no such part.</summary>
             private Weapon[] Match(Weapon weapon)
             {
                 var found = new Weapon[Paths.Length];
-                var parts = weapon.GetComponentsInChildren<Weapon>(true);
-                var used = new bool[parts.Length];
+                var parts = WeaponParts(weapon);
+                var used = new bool[parts.Count];
+                var paths = parts.ConvertAll(part => PathOf(weapon, part));
 
                 for (int i = 0; i < Paths.Length; i++)
                 {
-                    for (int j = 0; j < parts.Length; j++)
+                    for (int j = 0; j < parts.Count; j++)
                     {
-                        if (!used[j] && PathOf(weapon.transform, parts[j].transform) == Paths[i])
+                        if (!used[j] && paths[j] == Paths[i])
                         {
                             found[i] = parts[j];
                             used[j] = true;
@@ -1002,12 +945,12 @@ namespace MissionGunner
                 var ammo = new Ammo();
                 try
                 {
-                    var parts = weapon.GetComponentsInChildren<Weapon>(true);
-                    ammo.Paths = new string[parts.Length];
-                    ammo.Parts = new Ammunition.Snapshot[parts.Length];
-                    for (int i = 0; i < parts.Length; i++)
+                    var parts = WeaponParts(weapon);
+                    ammo.Paths = new string[parts.Count];
+                    ammo.Parts = new Ammunition.Snapshot[parts.Count];
+                    for (int i = 0; i < parts.Count; i++)
                     {
-                        ammo.Paths[i] = PathOf(weapon.transform, parts[i].transform);
+                        ammo.Paths[i] = PathOf(weapon, parts[i]);
                         ammo.Parts[i] = Ammunition.Capture(parts[i], weapon);
                     }
                 }
@@ -1027,7 +970,7 @@ namespace MissionGunner
             {
                 foreach (var part in Parts)
                 {
-                    if (part.Loaded > 0 || part.Spare > 0)
+                    if (part.Loaded > 0 || part.Loaded == -1 || part.Spare > 0 || part.Spare == -2)
                     {
                         return false;
                     }
@@ -1044,7 +987,7 @@ namespace MissionGunner
             /// <summary>Spare ammunition that can be topped up: not infinite, not "no resupply".</summary>
             private static bool HasReserve(Weapon part)
             {
-                return part.configuration != null && part.configuration.spareAmmo >= 0;
+                return part.configuration != null && part.configuration.spareAmmo > 0 && !part.IsMountedWeapon();
             }
 
             internal static void Write(Weapon weapon, Ammo ammo)
@@ -1054,20 +997,13 @@ namespace MissionGunner
                     return;
                 }
 
-                try
+                var parts = ammo.Match(weapon);
+                for (int i = 0; i < parts.Length; i++)
                 {
-                    var parts = ammo.Match(weapon);
-                    for (int i = 0; i < parts.Length; i++)
+                    if (parts[i] != null)
                     {
-                        if (parts[i] != null)
-                        {
-                            Ammunition.Restore(parts[i], ammo.Parts[i]);
-                        }
+                        Ammunition.Restore(parts[i], ammo.Parts[i]);
                     }
-                }
-                catch (System.Exception e)
-                {
-                    MissionGunnerPlugin.Log.LogWarning("inventory: could not set the ammunition: " + e.Message);
                 }
             }
 
@@ -1080,10 +1016,9 @@ namespace MissionGunner
 
                 try
                 {
-                    var parts = weapon.GetComponentsInChildren<Weapon>(true);
-                    for (int i = 0; i < parts.Length; i++)
+                    foreach (var part in WeaponParts(weapon))
                     {
-                        if (HasMagazine(parts[i]) && HasReserve(parts[i]))
+                        if (HasMagazine(part) && HasReserve(part))
                         {
                             return true;
                         }
@@ -1132,8 +1067,8 @@ namespace MissionGunner
                         }
 
                         int room = Ammunition.ReserveRoom(part, weapon);
-                        int available = Mathf.Max(0, from.Parts[i].Spare) + Mathf.Max(0, from.Parts[i].Loaded);
-                        int take = Mathf.Min(room, available);
+                        long available = (long)Mathf.Max(0, from.Parts[i].Spare) + Mathf.Max(0, from.Parts[i].Loaded);
+                        int take = (int)System.Math.Min(room, available);
                         if (take <= 0)
                         {
                             continue;
@@ -1144,7 +1079,7 @@ namespace MissionGunner
                             take = Ammunition.Supply(part, take, weapon);
                             from.Parts[i].Take(take);
                         }
-                        moved += take;
+                        moved = (int)System.Math.Min(int.MaxValue, (long)moved + take);
                     }
                 }
                 catch (System.Exception)
@@ -1222,58 +1157,79 @@ namespace MissionGunner
                 var offset = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * (0.4f + 0.12f * i);
                 Vector3 point = ShortOfWalls(at, at + offset);
 
-                // A bot killed in the air or over deep water leaves nothing anyone could reach.
-                Vector3 ground;
-                if (!Ground(point, at.y, actor, out ground))
+                RaycastHit support;
+                if (Ground(point, at.y, actor, out support) || Ground(at, at.y, actor, out support))
                 {
-                    continue;
+                    PublishDrop(CreateDrop(new InventoryStack { Weapon = drop.Entries[i], Ammo = drop.Ammo[i] }, support));
                 }
-
-                Spawn(drop.Entries[i], ground, drop.Ammo[i]);
             }
         }
 
         // ------------------------------------------------------------------ the items themselves
 
-        private static bool Spawn(WeaponManager.WeaponEntry entry, Vector3 point, Ammo ammo,
-                                  InventoryItemDefinition definition = null, int quantity = 1)
+        private static InventoryItem PreparePlayerDrop(Actor player, Vector3 forward, InventoryStack payload)
         {
+            Vector3 at = player.Position();
+            Vector3 point = ShortOfWalls(at, at + forward.normalized * DropDistance);
+            RaycastHit support;
+            if (!DropSupport(point, at.y, player, out support) || !Reachable(player, support.point + Vector3.up * 0.05f))
+            {
+                if (!DropSupport(at, at.y, player, out support) || !Reachable(player, support.point + Vector3.up * 0.05f))
+                {
+                    return null;
+                }
+            }
+            return CreateDrop(payload, support);
+        }
+
+        private static InventoryItem CreateDrop(InventoryStack payload, RaycastHit support)
+        {
+            var entry = payload.Weapon;
+            var definition = payload.Item;
             if (definition == null && (entry == null || entry.prefab == null))
             {
-                return false;
-            }
-            RaycastHit support;
-            if (!FindSupport(point + Vector3.up * 0.3f, 3f, null, out support) || InDeepWater(support.point))
-            {
-                return false;
+                return null;
             }
 
-            Prune();
             string name = definition != null ? definition.Name : NameOf(entry);
             GameObject go = null;
-
             try
             {
                 go = new GameObject("AHEADS item " + name);
                 var item = go.AddComponent<InventoryItem>();
-                item.Setup(entry, ammo, support);
+                item.Setup(entry, payload.Ammo, support);
                 item.Definition = definition;
-                item.Quantity = quantity;
-
-                Items.Add(item);
+                item.Quantity = payload.Quantity;
+                return item;
             }
             catch (System.Exception e)
             {
                 if (go != null) { Object.Destroy(go); }
                 MissionGunnerPlugin.Log.LogWarning("inventory: could not drop " + name + ": " + e.Message);
-                return false;
+                return null;
             }
+        }
 
-            while (Items.Count > MaxItems)
-            {
-                Evict();
-            }
-            return true;
+        private static bool PublishDrop(InventoryItem item)
+        {
+            if (item == null) { return false; }
+
+            Prune();
+            Items.Add(item);
+            if (Items.Count > MaxItems) { Evict(); }
+            return item.Pickable();
+        }
+
+        private static void PublishPlayerDrops(InventoryItem first, InventoryItem second = null)
+        {
+            int added = (first != null ? 1 : 0) + (second != null ? 1 : 0);
+            if (added == 0) { return; }
+
+            // Make room before adding either new item so a successful transfer keeps both drops.
+            Prune();
+            while (Items.Count + added > MaxItems) { Evict(); }
+            if (first != null) { Items.Add(first); }
+            if (second != null) { Items.Add(second); }
         }
 
         /// <summary>
@@ -1308,17 +1264,16 @@ namespace MissionGunner
             }
 
             var item = Items[victim];
-            Items.RemoveAt(victim);
-            if (item != null)
-            {
-                Object.Destroy(item.gameObject);
-            }
+            if (item != null) { item.Consume(); }
+            else { Items.RemoveAt(victim); }
         }
 
         /// <summary>Called by an item that has been picked up or has timed out.</summary>
         internal static void Forget(InventoryItem item)
         {
             Items.Remove(item);
+            if (_aimItem == item) { _aimItem = null; }
+            if (_blockedPickup == item) { _blockedPickup = null; }
         }
 
         /// <summary>Every item on the ground goes away: a new level, or the feature switched off.</summary>
@@ -1328,10 +1283,12 @@ namespace MissionGunner
             ReleaseBackpackCursor();
             DestroyBackpackView();
             Backpack.Stacks.Clear();
+            SpentConsumables.Clear();
             Vicinity.Clear();
             _nextVicinityScan = 0f;
             Clear();
             _aimItem = null;
+            _blockedPickup = null;
             _aimFrame = -1;
             _polledFrame = -1;
             _cancelBackpackFrame = -1;
@@ -1373,15 +1330,10 @@ namespace MissionGunner
 
             // Exactly when the key would work: a prompt for a key that does nothing is worse than none.
             var player = LocalPlayer.actor;
-            if (!CanAct(player))
+            if (!CanAct(player) || !HudLayers.GameplayInputAvailable || !Application.isFocused)
             {
                 return;
             }
-            if (_backpackController != null)
-            {
-                return;
-            }
-
             var camera = PlayerView.Current();
             if (camera == null)
             {
@@ -1401,23 +1353,27 @@ namespace MissionGunner
                 _promptScale = scale;
             }
 
-            int carried;
-            int intent = Intent(player, item, out carried);
+            Weapon receiver;
+            var intent = Intent(player, item, AmmoModifierHeld(), out receiver);
             string name = (item.Definition != null ? item.Definition.Name : NameOf(item.Entry)).ToUpperInvariant();
             string text;
             Color color = new Color(1f, 1f, 1f, 0.9f);
-            if (intent == 1)
+            if (intent == PickupAction.TakeAmmo)
             {
-                text = KeyLabel + "   TAKE AMMO   " + name;
+                text = "ALT + " + KeyLabel + "   TAKE AMMO   " + name;
             }
-            else if (intent == 2)
+            else if (intent == PickupAction.AmmoUnavailable)
             {
-                text = name + "   AMMO FULL";
+                text = name + "   NO AMMO TO TRANSFER";
                 color = new Color(1f, 1f, 1f, 0.5f);
+            }
+            else if (intent == PickupAction.Store && _blockedPickup == item && Time.unscaledTime < _blockedPickupUntil)
+            {
+                text = name + "   BACKPACK FULL";
             }
             else
             {
-                text = KeyLabel + "   PICK UP   " + name;
+                text = KeyLabel + (intent == PickupAction.Store ? "   STOW   " : "   PICK UP   ") + name;
             }
 
             HudStyle.Text(new Rect(0f, Screen.height * 0.5f + 42f * scale, Screen.width, 22f * scale),
@@ -1445,7 +1401,7 @@ namespace MissionGunner
                 return false;
             }
 
-            if (collider.GetComponentInParent<Actor>() != null || collider.GetComponentInParent<InventoryItem>() != null)
+            if (OwnerOf(collider) != null || collider.GetComponentInParent<InventoryItem>() != null)
             {
                 return false;
             }
@@ -1473,19 +1429,16 @@ namespace MissionGunner
         /// rather than leaving it hanging in the sky. Nothing under the point, or deep water on top
         /// of it, is false: there is nowhere for the item to be.
         /// </summary>
-        private static bool Ground(Vector3 point, float referenceY, Actor ignore, out Vector3 ground)
+        private static bool Ground(Vector3 point, float referenceY, Actor ignore, out RaycastHit support)
         {
-            ground = point;
-
             Vector3 from = new Vector3(point.x, referenceY + GroundAbove, point.z);
-            RaycastHit hit;
-            if (!FindSupport(from, GroundAbove + GroundBelow, ignore, out hit))
-            {
-                return false;
-            }
+            return FindSupport(from, GroundAbove + GroundBelow, ignore, out support) && !InDeepWater(support.point);
+        }
 
-            ground = hit.point;
-            return !InDeepWater(ground);
+        private static bool DropSupport(Vector3 point, float referenceY, Actor ignore, out RaycastHit support)
+        {
+            Vector3 from = new Vector3(point.x, referenceY + 0.3f, point.z);
+            return FindSupport(from, PickupRange, ignore, out support) && !InDeepWater(support.point);
         }
 
         internal static bool FindSupport(Vector3 from, float distance, Actor ignore, out RaycastHit support)
@@ -1554,7 +1507,7 @@ namespace MissionGunner
             {
                 var collider = hits[i].collider;
                 if (hits[i].distance >= nearest || collider == null || collider.isTrigger ||
-                    collider.GetComponentInParent<Actor>() != null ||
+                    OwnerOf(collider) != null ||
                     collider.GetComponentInParent<InventoryItem>() != null)
                 {
                     continue;
@@ -1615,8 +1568,7 @@ namespace MissionGunner
         private bool _building;
         private bool _built;
         private bool _consumed;
-        private Vector3 _restPoint;
-        private Vector3 _restNormal;
+        internal RaycastHit Support { get; private set; }
         private Vector3 _size;
         private Vector3 _pickupSize = new Vector3(0.65f, 0.5f, 0.65f);
         private const float GroundClearance = 0.012f;
@@ -1628,10 +1580,9 @@ namespace MissionGunner
             _born = Time.time;
             _life = Inventory.ItemSeconds;
             _lifeCheckedAt = Time.time + 0.5f;
-            _restPoint = support.point;
-            _restNormal = support.normal;
+            Support = support;
             _size = new Vector3(0.5f, 0.12f, 0.2f);
-            transform.rotation = Quaternion.FromToRotation(Vector3.up, _restNormal) *
+            transform.rotation = Quaternion.FromToRotation(Vector3.up, Support.normal) *
                 Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
             PlaceOnSupport(false);
         }
@@ -1876,13 +1827,13 @@ namespace MissionGunner
         private void PlaceOnSupport(bool fitSurface)
         {
             // Lift vertically so the center stays over the support ray, even on a slope.
-            float height = (_size.y * 0.5f + GroundClearance) / _restNormal.y;
-            Vector3 center = _restPoint + Vector3.up * height;
+            float height = (_size.y * 0.5f + GroundClearance) / Support.normal.y;
+            Vector3 center = Support.point + Vector3.up * height;
             if (fitSurface)
             {
                 // Check both ends of the mesh's long axis for nearby bumps the center ray missed.
                 Quaternion rotation = transform.rotation;
-                Vector3 bottom = center - _restNormal * (_size.y * 0.5f);
+                Vector3 bottom = center - Support.normal * (_size.y * 0.5f);
                 Vector3 longAxis = _size.x > _size.z ? Vector3.right * _size.x : Vector3.forward * _size.z;
                 Vector3 end = rotation * longAxis * 0.5f;
                 center += Vector3.up * Mathf.Max(SupportRise(bottom + end), SupportRise(bottom - end));

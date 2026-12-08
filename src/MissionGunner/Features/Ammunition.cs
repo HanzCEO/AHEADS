@@ -75,9 +75,9 @@ namespace MissionGunner
             return state.Awoken || state.Deferred;
         }
 
-        private static MagazinePack NaturalPack(int capacity, int reserve)
+        private static MagazinePack NaturalPack(int capacity, int reserve, int startingReserve)
         {
-            long count = MagazinePack.CountForReserve(capacity, reserve);
+            long count = MagazinePack.CountForReserve(capacity, Math.Max(reserve, startingReserve));
             return reserve >= 0 && count <= MagazinePack.MaxCount
                 ? new MagazinePack(capacity, (int)count, reserve) : null;
         }
@@ -95,7 +95,7 @@ namespace MissionGunner
             if (reserve < 0 || (live && (part.ammo < 0 || part.ammo > capacity + 1))) { return null; }
             if (state.Pack == null || state.Pack.Capacity != capacity)
             {
-                state.Pack = NaturalPack(capacity, reserve);
+                state.Pack = NaturalPack(capacity, reserve, part.configuration.spareAmmo);
             }
             else if (live)
             {
@@ -130,7 +130,7 @@ namespace MissionGunner
             if (On && Eligible(part))
             {
                 state.Pack = snapshot.Pack != null && snapshot.Pack.Capacity == config.ammo
-                    ? snapshot.Pack.Copy() : NaturalPack(config.ammo, snapshot.Spare);
+                    ? snapshot.Pack.Copy() : NaturalPack(config.ammo, snapshot.Spare, config.spareAmmo);
             }
 
             // A chambered round can travel with its weapon, even when the receiver has a different slot.

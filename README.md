@@ -1561,7 +1561,8 @@ Quick interaction still uses `F` by default:
 | --- | --- | --- |
 | **Drop** | the key (`F`), with nothing pickable under the crosshair | The weapon, gear or equipment in your hands goes on the ground in front of you, with the ammunition it has left, and the slot is freed. |
 | **Pick up** | the key (`F`), with a dropped item under the crosshair | The item goes into the slot it belongs in - primary, secondary, or a gear slot - with the ammunition it went down with, and whatever was already in that slot takes its place on the ground. |
-| **Take ammo** | the key (`F`), aiming at a weapon you already carry | Its rounds, loaded and spare, go into your own copy's reserve, up to that weapon's full reserve. What does not fit stays in the item; an item emptied this way is gone. |
+| **Stow a duplicate** | the key (`F`), aiming at gear already equipped or in your backpack | The whole item goes into a separate backpack slot with its own ammunition or charges. If it cannot fit, it stays on the ground. |
+| **Take ammo** | hold `Alt` and press the key (`F`) while aiming at a weapon that matches one you have equipped | Its loaded and spare rounds go into the equipped copy's reserve. Rounds that do not fit stay in the item. An item emptied by scavenging is removed. |
 | **Take a custom item** | the key (`F`), aiming at a custom item | The stack goes into the backpack if it fits. |
 | **Loot the dead** | nothing - it happens by itself | A bot that dies leaves everything it was carrying where it fell, spread over about a metre. |
 
@@ -1624,8 +1625,9 @@ chest height. It also skips vehicles and loose props, which drive off or fall ov
 hanging. The ray starts no more than 1.2 m above the feet of whoever dropped it, so indoors the rifle
 lands on your floor and not on the ceiling or the floor above, and it reaches 500 m down, so a bot
 shot out of a helicopter drops its kit on the ground under it. A drop is pulled back short of a wall
-in front of it, rather than landing on the far side. Kit that would land in water deeper than a metre,
-or over nothing at all, is lost.
+in front of it. Manual drops and equipment swaps require reachable ground for the displaced items.
+If the drop cannot land safely, you keep your equipment. A death over deep water or without suitable
+ground can still leave no loot.
 
 **Dropped kit has no physics or pickup collider.** It sits on the nearest suitable ground as soon
 as it drops. Inventory checks the crosshair against the item's own rotated bounds and uses a separate
@@ -1766,8 +1768,8 @@ marks full spares, yellow marks partial spares, and black at 20% opacity marks e
 For weapons with custom reloads, the HUD groups reserve rounds by the weapon's magazine capacity. Inventory shows
 loaded rounds, reserve rounds, and spare magazine status on hover. Equipping a ground weapon
 through Inventory transfers its loaded rounds and each spare magazine, including for a matching
-weapon already in your kit. The quick **Take ammo** action on a matching weapon fills your own
-reserve from the donor's rounds.
+weapon already in your kit. Hold `Alt` while pressing the quick pickup key to fill the equipped
+weapon's reserve from a matching item on the ground.
 
 Existing setups using the Workshop release of Magazine Nextgen (item 3705674324) start the match
 with AHEADS: Ammunition. The migration carries over the settings for skipping empty magazines.
