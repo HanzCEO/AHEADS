@@ -452,8 +452,8 @@ namespace MissionGunner
                 {
                     var oldConfig = ModManager.GetMutatorConfiguration(legacy);
                     var config = Configuration(Feature.Ammunition);
-                    config.SetBool(Ammunition.NaturalId, !oldConfig.HasBool(Ammunition.NaturalId) ||
-                        oldConfig.GetBool(Ammunition.NaturalId));
+                    config.SetBool(Ammunition.NaturalId, oldConfig.HasBool(Ammunition.NaturalId)
+                        ? oldConfig.GetBool(Ammunition.NaturalId) : Ammunition.DefaultNaturalMagazines);
                     config.SetBool(Ammunition.RememberId, oldConfig.HasBool(Ammunition.RememberId) &&
                         oldConfig.GetBool(Ammunition.RememberId));
                     config.SetRange(Ammunition.RememberChanceId, oldConfig.HasFloat(Ammunition.RememberChanceId)
@@ -495,7 +495,9 @@ namespace MissionGunner
         {
             try
             {
-                return _registered ? Configuration(feature).GetBool(id) : fallback;
+                if (!_registered) { return fallback; }
+                var config = Configuration(feature);
+                return config.HasBool(id) ? config.GetBool(id) : fallback;
             }
             catch (Exception)
             {
@@ -733,7 +735,7 @@ namespace MissionGunner
                     break;
 
                 case Feature.Ammunition:
-                    fields.Add(Checkbox(Ammunition.NaturalId, "Use weapon's starting ammunition", order++, true));
+                    fields.Add(Checkbox(Ammunition.NaturalId, "Natural Magazine mode", order++, Ammunition.DefaultNaturalMagazines));
                     fields.Add(Checkbox(Ammunition.RememberId, "Always skip empty magazines", order++, false));
                     fields.Add(Slider(Ammunition.RememberChanceId, "Chance to skip empty magazines", order++, 0.5f, 0f, 1f, false));
                     fields.Add(Checkbox(Ammunition.ChamberId, "Retain a chambered round on reload", order++, false));

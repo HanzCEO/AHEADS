@@ -5,9 +5,10 @@ using UnityEngine;
 
 namespace MissionGunner
 {
-    internal static class Ammunition
+    internal static partial class Ammunition
     {
         internal const string NaturalId = "useNaturalMags";
+        internal const bool DefaultNaturalMagazines = true;
         internal const string RememberId = "alwaysRemember";
         internal const string RememberChanceId = "sometimesRememberChance";
         internal const string ChamberId = "keepChamberedRound";
@@ -54,10 +55,6 @@ namespace MissionGunner
         [ThreadStatic]
         internal static Weapon CompletingReload;
 
-        private static readonly Color HudBacking = new Color(0.04f, 0.06f, 0.07f, 0.58f);
-        private static readonly Color HudEmpty = new Color(0.65f, 0.73f, 0.75f, 0.26f);
-        private static readonly Color HudFill = new Color(0.83f, 0.87f, 0.85f, 0.84f);
-        private static readonly Color HudLoaded = new Color(0.94f, 0.72f, 0.44f, 0.96f);
         private static GUIStyle _hudLabel;
 
         internal static bool On { get { return Mutators.Active(Feature); } }
@@ -111,7 +108,7 @@ namespace MissionGunner
             if (state.Pack == null || state.Pack.Capacity != capacity)
             {
                 bool fixedCount = root == part && part.slot >= 0 && part.slot < CountIds.Length &&
-                    !state.Restored && !Mutators.Bool(Feature, NaturalId, true);
+                    !state.Restored && !Mutators.Bool(Feature, NaturalId, DefaultNaturalMagazines);
                 if (fixedCount)
                 {
                     int count = Mathf.Clamp(Mathf.RoundToInt(Mutators.Range(Feature, CountIds[part.slot],
@@ -279,35 +276,29 @@ namespace MissionGunner
 
             var pack = GetPack(weapon, root);
             int count = pack != null ? pack.Count : 1;
-            int capacity = pack != null ? pack.Capacity : weapon.configuration.ammo;
             int shown = Math.Min(count, 10);
             float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
-            float step = 20f * scale;
-            float height = 26f * scale;
-            float iconWidth = 13f * scale;
+            float step = 25f * scale;
+            float width = IconWidth * scale;
+            float height = IconHeight * scale;
 
             bool overflow = count > shown;
             float labelWidth = overflow ? 40f * scale : 0f;
 
             Rect safe = Screen.safeArea;
             if (safe.width <= 0f || safe.height <= 0f) { safe = new Rect(0f, 0f, Screen.width, Screen.height); }
-            float x = safe.xMax - 24f * scale - shown * step - labelWidth;
-            float y = Screen.height - safe.yMin - 112f * scale;
-            Paint(new Rect(x - 7f * scale, y - 5f * scale, shown * step + labelWidth + 14f * scale,
-                height + 12f * scale), HudBacking);
+            float x = safe.xMax - 24f * scale - width - (shown - 1) * step - labelWidth;
+            float y = Screen.height - safe.yMin - 119f * scale;
             // The selected magazine is marked without revealing its remaining rounds.
-            Paint(new Rect(x, y, iconWidth, height), HudLoaded);
-            Paint(new Rect(x, y + height + 2f * scale, iconWidth, scale), HudLoaded);
+            GUI.DrawTexture(new Rect(x, y, width, height), MagazineIcon(MagazineStatus.Selected));
             for (int offset = 1; offset < shown; offset++)
             {
                 x += step;
                 int rounds = pack.RoundsAt((pack.Selected + offset) % count);
-                Paint(new Rect(x, y, iconWidth, height), HudEmpty);
-                if (rounds > 0)
-                {
-                    float fill = rounds >= capacity ? height : height * 0.5f;
-                    Paint(new Rect(x, y + height - fill, iconWidth, fill), HudFill);
-                }
+                var status = MagazineStatus.Partial;
+                if (rounds == 0) { status = MagazineStatus.Empty; }
+                else if (rounds >= pack.Capacity) { status = MagazineStatus.Full; }
+                GUI.DrawTexture(new Rect(x, y, width, height), MagazineIcon(status));
             }
             if (overflow)
             {
@@ -319,14 +310,6 @@ namespace MissionGunner
                 HudStyle.Text(new Rect(x + step, y, labelWidth, height), "+" + (count - shown),
                     _hudLabel, Color.white, HudStyle.Outline(scale));
             }
-        }
-
-        private static void Paint(Rect rect, Color color)
-        {
-            Color previous = GUI.color;
-            GUI.color = color;
-            GUI.DrawTexture(rect, Texture2D.whiteTexture);
-            GUI.color = previous;
         }
     }
 }

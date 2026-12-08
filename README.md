@@ -1764,7 +1764,8 @@ Under `[Shoot through walls]` in the config:
 
 Enable **AHEADS: Ammunition** for individual magazines and **AHEADS: Inventory** to carry or loot
 them with their weapons. A reload exchanges the loaded magazine and retains the rounds left in it.
-The HUD marks the selected magazine in amber and shows tracked spares as full, partial, or empty.
+The HUD draws magazine silhouettes directly over the world. Blue marks the selected magazine, white
+marks full spares, yellow marks partial spares, and black marks empty spares.
 Weapons with custom reloads can show the selected magazine alone. Inventory shows
 loaded rounds, reserve rounds, and spare magazine status on hover. Equipping a ground weapon
 through Inventory transfers its loaded rounds and each spare magazine, including for a matching
@@ -1777,8 +1778,8 @@ magazines carry over when AHEADS: Ammunition is selected through this migration.
 selecting AHEADS: Ammunition uses its own settings. For a local copy of Magazine Nextgen,
 switch its entry off in the picker and enable AHEADS: Ammunition.
 
-By default, the starting reserve comes from each weapon and includes any partial magazine.
-Turn off **Use weapon's starting ammunition** to set the magazine count for each equipment slot.
+**Natural Magazine mode** defaults to on and uses each weapon's starting reserve, including any
+partial magazine. Turn it off to set the magazine count for each equipment slot.
 The counts include the loaded magazine. The settings also cover skipping empty magazines,
 retaining a chambered round, and displaying the magazine HUD. Integral and incremental reloads,
 single-shot weapons, mounted guns, and infinite ammo use Ravenfield's own reload rules. Crates
