@@ -679,7 +679,7 @@ namespace MissionGunner
                 case Feature.Voices:
                     // The fire team is heard both where the men are and on the squad radio, in its
                     // own ear; the platoon net is radio only, in the other ear by default.
-                    fields.Add(Slider(Lltb.CarryId, "Voice carries (m)", order++, Lltb.DefaultCarry, 20f, 500f, true));
+                    fields.Add(Slider(Lltb.CarryId, "Voice falloff range (m)", order++, Lltb.DefaultCarry, 20f, 500f, true));
                     fields.Add(Ear(SquadCommsField, "Squad comms", order++, 0));
                     fields.Add(Ear(PlatoonCommsField, "Platoon comms", order++, 1));
                     fields.Add(new DropdownConfigurationField

@@ -36,11 +36,11 @@ namespace MissionGunner
         internal static Mutators.Setting<bool> VoiceStressed;
         internal static Mutators.Setting<int> VoiceOverlap;
 
-        // How far a spoken line carries, on the Squad Voices settings: full volume within NearMetres
-        // and silent at this distance. It is the sound of a man shouting, not a radio.
+        // The Squad Voices setting controls the distance at which the spatial voice reaches its floor.
         internal const string CarryId = "voiceCarry";
         internal const float DefaultCarry = 120f;
         private const float NearMetres = 3f;
+        private const float DistanceFloorDb = -10f;
 
         private const bool StressedVoice = true;
         private const bool CalmVoice = false;
@@ -99,8 +99,7 @@ namespace MissionGunner
         }
 
         /// <summary>
-        /// How far a spoken line carries, metres: full volume within <see cref="NearMetres"/> and
-        /// nothing at this distance. A voice is not a radio - it falls away with the ground between.
+        /// Distance in metres over which the spatial voice fades from full volume to its floor.
         /// </summary>
         private static float CarryMetres
         {
@@ -501,9 +500,17 @@ namespace MissionGunner
                 source.volume = VoiceVolume.Value * RadioGain;
                 source.spatialBlend = 1f;
                 source.panStereo = 0f;
-                source.rolloffMode = AudioRolloffMode.Linear;
+                source.rolloffMode = AudioRolloffMode.Custom;
                 source.minDistance = NearMetres;
                 source.maxDistance = CarryMetres;
+                // Unity scales the curve's time axis by maxDistance and holds the final gain beyond it.
+                float near = NearMetres / source.maxDistance;
+                float floorGain = Mathf.Pow(10f, DistanceFloorDb / 20f);
+                float slope = (floorGain - 1f) / (1f - near);
+                source.SetCustomCurve(AudioSourceCurveType.CustomRolloff, new AnimationCurve(
+                    new Keyframe(0f, 1f),
+                    new Keyframe(near, 1f, 0f, slope),
+                    new Keyframe(1f, floorGain, slope, 0f)));
                 source.transform.position = line.Speaker.CenterPosition();
                 source.bypassListenerEffects = false;
 

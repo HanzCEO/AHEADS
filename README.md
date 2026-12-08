@@ -797,10 +797,11 @@ faster: 12 lines in 4.0 s instead of 5.4 s on an RTX 3050 laptop GPU. A third la
 GPU is then the limit. `MissionGunner.Voice.exe --bench 12` measures it.
 
 Each bot keeps one voice for the whole level, and no two members of the fire team share one.
-Squad members hear their own squad in 3D stereo. Voices follow the speakers, are at full volume
-within 3 m, and fade by the distance set in `Voice carries (m)` (120 by default). These voices go
-through ear protection with the rest of the world audio. Squadmates can talk over each other, up to
-the limit set in `Overlapping voices` (3 by default).
+Squad members hear their own squad in 3D stereo. Voices follow the speakers and play at full
+volume within 3 m. They fade to 10 dB below nearby speech at the distance set in
+`Voice falloff range (m)` (120 by default), then hold that level while keeping their direction.
+These voices go through ear protection with the rest of the world audio. Squadmates can talk over
+each other, up to the limit set in `Overlapping voices` (3 by default).
 
 The squad leader also hears squad transmissions in the left ear and platoon transmissions in the
 right by default. The radio copies carry over distance and use the ear protection radio settings.
@@ -808,7 +809,7 @@ The `Squad Voices` group on the `AHEADS: The Brotherhood` mutator controls the e
 
 | Setting | Default | Net |
 | --- | --- | --- |
-| `Voice carries (m)` | `120` | How far a spoken voice is heard: full volume at 3 m, silent here. |
+| `Voice falloff range (m)` | `120` | Distance at which spoken squad voices reach their minimum volume. |
 | `Squad comms` | Left ear | The squad radio for the squad leader. |
 | `Platoon comms` | Right ear | Other squads' leaders on the platoon net, audible to the squad leader. |
 
