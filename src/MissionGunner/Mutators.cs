@@ -88,7 +88,13 @@ namespace MissionGunner
             Inventory,
             ShootThroughWalls,
             Ammunition,
-            VehicleSense
+            VehicleSense,
+            Injuries,
+            Stamina,
+            WeaponHandling,
+            Fragmentation,
+            ViewControls,
+            FieldMap
         }
 
         /// <summary>The mutators in the picker. <see cref="Names"/> is in this order.</summary>
@@ -105,7 +111,11 @@ namespace MissionGunner
             Inventory,
             ShootThroughWalls,
             Ammunition,
-            VehicleSense
+            VehicleSense,
+            Injuries,
+            Stamina,
+            WeaponHandling,
+            Explosives
         }
 
         private const string DeviceField = "device";
@@ -124,6 +134,7 @@ namespace MissionGunner
             internal Picker Picker;
             internal string Id;
             internal string Label;
+            internal bool DefaultEnabled;
         }
 
         private static readonly Toggle[] Toggles =
@@ -132,6 +143,7 @@ namespace MissionGunner
 
             Row(Feature.Compass, Picker.VisionPro, "compass", "Compass"),
             Row(Feature.HarpVisor, Picker.VisionPro, "harpVisor", "Harp Visor"),
+            Row(Feature.ViewControls, Picker.VisionPro, "viewControls", "View Controls", false),
 
             Row(Feature.BotNavigation, Picker.BotMechanics, "botNavigation", "Bot Navigation"),
             Row(Feature.RouteVariety, Picker.BotMechanics, "routeVariety", "Bot Route Variety"),
@@ -145,6 +157,7 @@ namespace MissionGunner
             Row(Feature.Tactics, Picker.Brotherhood, "squadTactics", "Squad Tactics"),
             Row(Feature.Platoon, Picker.Brotherhood, "platoon", "Platoon Coordination"),
             Row(Feature.Brotherhood, Picker.Brotherhood, "fireTeam", "Long Live The Brotherhood"),
+            Row(Feature.FieldMap, Picker.Brotherhood, "fieldMap", "Field Map", false),
 
             Row(Feature.NerveSystem, Picker.NerveSystem, "nerveSystem", null),
 
@@ -154,7 +167,11 @@ namespace MissionGunner
 
             Row(Feature.ShootThroughWalls, Picker.ShootThroughWalls, "shootThroughWalls", null),
             Row(Feature.Ammunition, Picker.Ammunition, "ammunition", null),
-            Row(Feature.VehicleSense, Picker.VehicleSense, "vehicleSense", null)
+            Row(Feature.VehicleSense, Picker.VehicleSense, "vehicleSense", null),
+            Row(Feature.Injuries, Picker.Injuries, "injuries", null),
+            Row(Feature.Stamina, Picker.Stamina, "stamina", null),
+            Row(Feature.WeaponHandling, Picker.WeaponHandling, "weaponHandling", null),
+            Row(Feature.Fragmentation, Picker.Explosives, "fragmentation", null)
         };
 
         private static readonly string[] Names =
@@ -170,7 +187,11 @@ namespace MissionGunner
             "AHEADS: Inventory",
             "AHEADS: Shoot Through Walls",
             "AHEADS: Ammunition",
-            "AHEADS: VehicleSense"
+            "AHEADS: VehicleSense",
+            "AHEADS: Injuries & Medical",
+            "AHEADS: Stamina",
+            "AHEADS: Weapon Handling",
+            "AHEADS: Explosives"
         };
 
         private static readonly string[] Descriptions =
@@ -203,7 +224,11 @@ namespace MissionGunner
             "Reload by swapping magazines. Each weapon keeps its own loaded rounds and partial magazines " +
                 "when stowed, dropped or picked up through AHEADS Inventory.",
             "AI drivers predict friendly foot traffic, recover when blocked, and use their mounted weapons " +
-                "when they have a clear shot."
+                "when they have a clear shot.",
+            "Wounds, bleeding, casualty treatment and rescue for players and bots.",
+            "Movement and jumping spend stamina. Rest to recover and sprint again.",
+            "Brace personal weapons, fire from above cover and clear weapon malfunctions.",
+            "Explosive grenades can injure exposed actors with fragments."
         };
 
         private static readonly Color32[] Accents =
@@ -219,7 +244,11 @@ namespace MissionGunner
             new Color32(86, 84, 60, 255),
             new Color32(58, 66, 74, 255),
             new Color32(108, 87, 58, 255),
-            new Color32(85, 100, 71, 255)
+            new Color32(85, 100, 71, 255),
+            new Color32(132, 57, 63, 255),
+            new Color32(77, 115, 65, 255),
+            new Color32(81, 96, 114, 255),
+            new Color32(131, 83, 45, 255)
         };
 
         private static readonly MethodInfo RegisterMutator = AccessTools.Method(typeof(ModManager), "RegisterMutator");
@@ -230,6 +259,7 @@ namespace MissionGunner
         // Indexed by Feature: which entry a feature belongs to, and which box on it switches the feature.
         private static readonly int[] PickerOf = new int[FeatureCount];
         private static readonly string[] ToggleOf = new string[FeatureCount];
+        private static readonly bool[] DefaultOf = new bool[FeatureCount];
 
         private static readonly bool[] On = new bool[FeatureCount];
 
@@ -247,6 +277,7 @@ namespace MissionGunner
             {
                 PickerOf[(int)Toggles[i].Feature] = (int)Toggles[i].Picker;
                 ToggleOf[(int)Toggles[i].Feature] = Toggles[i].Id;
+                DefaultOf[(int)Toggles[i].Feature] = Toggles[i].DefaultEnabled;
             }
         }
 
@@ -259,9 +290,9 @@ namespace MissionGunner
         private static Thread _probe;
         private static readonly List<Gpu> Gpus = new List<Gpu>();
 
-        private static Toggle Row(Feature feature, Picker picker, string id, string label)
+        private static Toggle Row(Feature feature, Picker picker, string id, string label, bool defaultEnabled = true)
         {
-            return new Toggle { Feature = feature, Picker = picker, Id = id, Label = label };
+            return new Toggle { Feature = feature, Picker = picker, Id = id, Label = label, DefaultEnabled = defaultEnabled };
         }
 
         /// <summary>
@@ -420,7 +451,7 @@ namespace MissionGunner
             }
             catch (Exception)
             {
-                return true;
+                return DefaultOf[(int)feature];
             }
         }
 
@@ -589,7 +620,7 @@ namespace MissionGunner
                         fields.Add(Label(Toggles[t].Id + "Header", Toggles[t].Label, order));
                     }
 
-                    fields.Add(Checkbox(Toggles[t].Id, "Enabled", order + 1, true));
+                    fields.Add(Checkbox(Toggles[t].Id, "Enabled", order + 1, Toggles[t].DefaultEnabled));
                     order = AddPanelSettings(Toggles[t].Feature, order + 2, fields);
                     order = Settings(Toggles[t].Feature, order, fields);
                 }
@@ -707,6 +738,15 @@ namespace MissionGunner
 
                 case Feature.VehicleSense:
                     fields.Add(Checkbox(VehicleSense.NaturalId, "Predictive friendly infantry avoidance", order++, true));
+                    break;
+
+                case Feature.Stamina:
+                    fields.Add(Slider(Stamina.ExertionId, "Movement exertion", order++, 1f, 0.25f, 3f, false));
+                    fields.Add(Checkbox(Stamina.DisplayId, "Show stamina", order++, true));
+                    break;
+
+                case Feature.Fragmentation:
+                    fields.Add(Slider(GrenadeFragments.StrengthId, "Fragment damage", order++, 1f, 0f, 2f, false));
                     break;
             }
             return order;

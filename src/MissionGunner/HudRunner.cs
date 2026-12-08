@@ -56,6 +56,7 @@ namespace MissionGunner
         {
             SquadPerception.Tick,
             Tactics.Tick,
+            Stamina.Tick,
             Inventory.Tick,
             Lltb.Tick,
             Platoon.Tick,
@@ -76,6 +77,7 @@ namespace MissionGunner
             Fx.Draw,
             Visor.Draw,
             Compass.Draw,
+            Stamina.Draw,
             Lltb.Draw,
             Inventory.Draw
         };

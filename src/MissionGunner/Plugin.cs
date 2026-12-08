@@ -668,6 +668,7 @@ namespace MissionGunner
             Visor.Reset();
             SquadPerception.Reset();
             Milsim.Reset();
+            Stamina.Reset();
             NerveSystem.Reset();
             Fx.Reset();
             Inventory.Reset();

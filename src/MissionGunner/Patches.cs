@@ -465,6 +465,7 @@ namespace MissionGunner
             private static void Postfix(Actor __instance)
             {
                 SquadPerception.Forget(__instance);
+                Stamina.OnSpawn(__instance);
                 Lltb.OnActorSpawned(__instance);
                 NerveSystem.OnPlayerSpawned(__instance);
                 Suppression.OnPlayerSpawn(__instance);
