@@ -10,11 +10,10 @@ using System.Threading;
 namespace MissionGunner
 {
     /// <summary>
-    /// Runs the squad voice server (voice\MissionGunner.Voice.exe next to the plugin) and talks to
-    /// it over its localhost socket. Plain .NET, no Unity: everything here runs on background
-    /// threads, and PCM chunks wait in <see cref="TryTake"/> for the main thread.
+    /// Connects to a prewarmed Pocket TTS server or starts a voice server. PCM responses wait in
+    /// <see cref="TryTake"/> for the main thread.
     ///
-    /// The server is started with --parent, so it exits with the game even when the game crashes.
+    /// A server started by the game gets --parent. A prewarmed server exits when its client disconnects.
     /// See voice\server\VoiceServer.cs for the protocol.
     /// </summary>
     internal sealed class VoiceClient
@@ -74,11 +73,9 @@ namespace MissionGunner
                 RedirectStandardInput = script != null
             };
 
-            client._process = Process.Start(info);
-            client.Background("voice log", client.ForwardLog);
             client.Background("voice connect", () =>
             {
-                try { client.ConnectAndRead(); }
+                try { client.ConnectAndRead(info, script, device); }
                 finally { client._ended = true; }
             });
             return client;
@@ -130,19 +127,19 @@ namespace MissionGunner
             _stopped = true;
             try
             {
-                if (_client != null)
+                lock (_lock)
                 {
-                    _client.Close();
-                }
+                    CloseSocket();
 
-                if (_process != null && !_process.HasExited)
-                {
-                    if (_process.StartInfo.RedirectStandardInput)
+                    if (_process != null && !_process.HasExited)
                     {
-                        _process.StandardInput.Close();
-                    }
+                        if (_process.StartInfo.RedirectStandardInput)
+                        {
+                            _process.StandardInput.Close();
+                        }
 
-                    _process.Kill();
+                        _process.Kill();
+                    }
                 }
             }
             catch (Exception)
@@ -171,21 +168,80 @@ namespace MissionGunner
             thread.Start();
         }
 
-        private void ForwardLog()
+        private void ForwardLog(Process process)
         {
             string line;
-            while ((line = _process.StandardError.ReadLine()) != null)
+            while ((line = process.StandardError.ReadLine()) != null)
             {
                 _log(line);
             }
         }
 
-        private void ConnectAndRead()
+        private void ConnectAndRead(ProcessStartInfo info, string script, string device)
+        {
+            if (script != null && TryAttach(script, device))
+            {
+                ReadResults();
+                return;
+            }
+
+            Process process;
+            lock (_lock)
+            {
+                if (_stopped) { return; }
+                _process = process = Process.Start(info);
+            }
+            Background("voice log", () => ForwardLog(process));
+
+            int port = ReadReadyPort(process);
+            if (port < 0) { return; }
+            OpenSocket(port);
+            ReadGreeting(port);
+            ReadResults();
+        }
+
+        private bool TryAttach(string script, string device)
+        {
+            string marker = Path.Combine(Path.GetDirectoryName(script), "prewarmed");
+            if (!File.Exists(marker)) { return false; }
+
+            try
+            {
+                string[] fields = File.ReadAllText(marker).Trim().Split(' ');
+                int port;
+                if (fields.Length != 3 || fields[0] != device || fields[2].Length != 48 ||
+                    !int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out port) ||
+                    port <= 0 || port > 65535)
+                {
+                    return false;
+                }
+
+                var stream = OpenSocket(port);
+                stream.ReadTimeout = 3000;
+                byte[] hello = Encoding.ASCII.GetBytes("ATTACH " + fields[2] + "\n");
+                stream.Write(hello, 0, hello.Length);
+                ReadGreeting(port);
+                stream.ReadTimeout = Timeout.Infinite;
+                _log("voice: using prewarmed Pocket TTS on " + device);
+                return true;
+            }
+            catch (Exception e)
+            {
+                lock (_lock) { CloseSocket(); }
+                if (!_stopped)
+                {
+                    _log("voice: prewarm handoff failed: " + e.Message + "; starting Pocket TTS");
+                }
+                return false;
+            }
+        }
+
+        private int ReadReadyPort(Process process)
         {
             // The server prints "READY port" once its models are loaded and warmed up.
             string line;
             int port = -1;
-            while ((line = _process.StandardOutput.ReadLine()) != null)
+            while ((line = process.StandardOutput.ReadLine()) != null)
             {
                 if (line.StartsWith("READY ", StringComparison.Ordinal))
                 {
@@ -194,21 +250,35 @@ namespace MissionGunner
                 }
             }
 
-            if (port < 0)
+            if (port < 0 && !_stopped)
             {
-                if (!_stopped)
-                {
-                    _log("voice: the server exited before it was ready");
-                }
-
-                return;
+                _log("voice: the server exited before it was ready");
             }
+            return port;
+        }
 
-            _client = new TcpClient();
-            _client.NoDelay = true;
-            _client.Connect("127.0.0.1", port);
-            _stream = _client.GetStream();
+        private NetworkStream OpenSocket(int port)
+        {
+            lock (_lock)
+            {
+                if (_stopped) { throw new IOException("voice client stopped"); }
+                _client = new TcpClient();
+                _client.NoDelay = true;
+                _client.Connect("127.0.0.1", port);
+                _stream = _client.GetStream();
+                return _stream;
+            }
+        }
 
+        private void CloseSocket()
+        {
+            if (_client == null) { return; }
+            _client.Close();
+            _client = null;
+        }
+
+        private void ReadGreeting(int port)
+        {
             string[] hello = ReadLine().Split(' ');
             if (hello.Length < 2 || hello[0] != "VOICES")
             {
@@ -216,6 +286,10 @@ namespace MissionGunner
             }
 
             int count = int.Parse(hello[1], CultureInfo.InvariantCulture);
+            if (count <= 0 || count > 1024)
+            {
+                throw new IOException("invalid voice count");
+            }
             var genders = new string[count];
             for (int i = 0; i < count; i++)
             {
@@ -225,7 +299,10 @@ namespace MissionGunner
             Genders = genders;
             VoiceCount = count;
             _log("voice: connected on port " + port + ", " + count + " voices");
+        }
 
+        private void ReadResults()
+        {
             while (!_stopped)
             {
                 string[] header = ReadLine().Split(new[] { ' ' }, 4);

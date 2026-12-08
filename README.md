@@ -774,28 +774,39 @@ Squadmates also say their callouts and orders out loud. Ticking `Squad Voices` o
 `Voice device` setting restarts the server, and the server exits with the game.
 
 Pocket TTS 18.2M ReFL is selected when installed. Contact and incoming-fire reports use the actor's
-stressed recording, and orders use the calm recording. The server streams PCM to the mod, which
-starts playback once it has buffered 250 ms of speech or received the end of a short line. The
-radio and 3D copies play on the same timeline. Pocket uses one synthesis worker and runs on the
-selected NVIDIA GPU through CUDA, or on the CPU when CUDA is unavailable.
+stressed recording, and orders use the calm recording. The mod plays each line as a complete clip so
+synthesis delays cannot interrupt it once it starts. Pocket reuses recently generated lines for the
+same voice and stress level. It uses one synthesis worker on the selected NVIDIA GPU through CUDA,
+or on the CPU when selected or when CUDA is unavailable.
+
+Run `.\prewarm-voice.ps1` in PowerShell before starting Ravenfield to load Pocket TTS and hold its
+CUDA working set in VRAM. When it prints `Ready for Ravenfield`, open the game with `Squad Voices`
+enabled and leave the PowerShell window open. The command defaults to `cuda:0`, the first NVIDIA GPU.
+Use `-Device cuda:1` for the second NVIDIA GPU or `-Device cpu` for CPU warm-up and select the
+corresponding device in the mutator. The sidecar exits when the game disconnects or after 15 minutes
+without a connection. Use `-GameDir` for a non-default Steam library.
 
 The Kokoro + OpenVoice server remains available when Pocket is missing or exits unexpectedly.
 Kokoro uses DirectML for the selected GPU and sends completed clips. Its benchmark is available
 through `MissionGunner.Voice.exe --bench 12`.
 
 Each bot keeps one voice for the whole level, and no two members of the fire team share one.
-When you are a squad member, squadmates are heard in positional 3D through both ears. The 3D voice follows
-the speaker and begins falling off after 3 m. It fades by 5 dB at the distance set in
-`Voice falloff range (m)` (120 by default), then hold that level while keeping their direction.
-These voices go through ear protection with the rest of the world audio. Squadmates can talk over
-each other, up to the limit set in `Overlapping voices` (3 by default).
+When you are a squad member, the radio sounds like it is coming from the teammate who is speaking.
+It begins falling off after 3 m and fades by 5 dB at the distance set in `Voice falloff range (m)`
+(120 by default), then holds that level while keeping the speaker's direction. The Ear Pro
+`Squad radio in the ear` setting routes the transmission past the hear-through filter.
+Squadmates can talk over each other, up to the limit set in `Overlapping voices` (3 by default).
 
 When you lead, squad radio plays in the left ear and platoon radio plays in the right.
-Squad members hear only their squad's 3D voices. Nobody talks over
+Squad members hear only their squad's positional radio. Nobody talks over
 themselves; a squadmate's next line waits until their last one ends. A line that has waited more
 than 8 seconds is dropped. A new deployment clears the previous life's voice queue.
 
 ### What it says
+
+Contact reports mix three-digit compass bearings with directions such as "to our left". Relative
+directions use the line from the center of the living squad members to their current objective as
+front. Without a usable objective heading, reports give compass bearings.
 
 The chat box is read, so it shows an anti-air gun as `AA`. The voice is heard
 once, with no chance to look again, so it says what a soldier would say:
@@ -2408,11 +2419,9 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   writes". A squad is the men still standing, and the player is one of them; the election is over all
   of them, and the log says what the odds were. A leader is installed through `Squad.MakeLeader`
   *and* the front of `members`, because the game reads both.
-- A voice in the world and a voice in the ear are two different things, and the same word - comms -
-  was doing both. A squadmate standing next to you is a source in the world: 3D, rolling off with
-  distance, through the ear pro like any other sound. A leader on another squad calling the platoon
-  net is not in the world at all, so that one stays a transmission in the ear - `spatialBlend` 0 and
-  `bypassListenerEffects`, so it is not muffled by the earpieces.
+- A squadmate's radio transmission keeps its 3D direction for a squad member. When the player leads,
+  the squad and platoon nets use separate stereo channels. Both routes use `bypassListenerEffects`
+  when Ear Pro's in-ear radio is active.
 - Three wordings of one line is not variety, it is a rotation: a squad that calls the same contact
   four times in a minute says the same sentence every fourth time. What the ear notices is not the
   count but whether a sentence could plausibly be said twice in ten seconds. Every set is now long

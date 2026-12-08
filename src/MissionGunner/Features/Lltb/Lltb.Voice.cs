@@ -11,12 +11,12 @@ namespace MissionGunner
     /// server (<see cref="VoiceClient"/>). Each bot keeps one voice for the whole level, and no two
     /// members of the fire team share one while there are voices to spare.
     ///
-    /// Squad members hear their teammates in 3D, from where each voice originates, with distance
-    /// falloff and ear protection. The squad leader hears squad radio on the left and platoon radio
+    /// Squad members hear their radio in 3D, with each transmission following its speaker.
+    /// The squad leader hears squad radio on the left and platoon radio
     /// on the right. Squadmates talk over each other the way they would in a firefight: up
     /// to <see cref="VoiceOverlap"/> lines play at once. Nobody talks over themselves - a squadmate's
     /// next line waits until their last one is finished - and a line that waited too long to be
-    /// spoken is dropped as stale. Pocket TTS sends PCM as it synthesizes each line.
+    /// spoken is dropped as stale. Playback starts once the complete line is available.
     ///
     /// Each actor has two voices, from a calm and a stressed recording. Contact and incoming-fire
     /// reports use the stressed one, orders the calm one. Turning off <see cref="VoiceStressed"/>
@@ -51,7 +51,6 @@ namespace MissionGunner
             internal float Requested;
             internal bool Platoon;
             internal VoicePcmBuffer Pcm;
-            internal bool Started;
         }
 
         private static VoiceClient _voice;
@@ -64,11 +63,10 @@ namespace MissionGunner
         {
             internal Actor Speaker;
             internal AudioSource Source;
-            internal AudioSource Radio;
             internal bool Spatial;
             internal bool Platoon;
-            internal VoicePcmBuffer Pcm;
-            internal double StartDsp;
+            internal bool Radio;
+            internal double ReleaseDsp;
         }
 
         private static readonly Dictionary<int, VoiceLine> VoicePending = new Dictionary<int, VoiceLine>();
@@ -129,7 +127,8 @@ namespace MissionGunner
                 {
                     MissionGunnerPlugin.Log.LogWarning("voice: Pocket TTS stopped; switching to Kokoro");
                     StopVoice();
-                    ClearVoice();
+                    VoicePending.Clear();
+                    VoiceOf.Clear();
                     StartVoice(wanted, false);
                 }
 
@@ -155,7 +154,7 @@ namespace MissionGunner
                 try
                 {
                     string pocketDevice = Mutators.VoiceDevice(true);
-                    MissionGunnerPlugin.Log.LogInfo("voice: starting Pocket TTS on " + pocketDevice);
+                    MissionGunnerPlugin.Log.LogInfo("voice: preparing Pocket TTS on " + pocketDevice);
                     _voice = VoiceClient.Start(python, script, pocketDevice, LogVoice);
                     _usingPocket = true;
                     return;
@@ -281,13 +280,6 @@ namespace MissionGunner
             return voice;
         }
 
-        /// <summary>
-        /// How loud a squadmate's own voice in the world is, 0 to 1, on top of the configured volume.
-        /// NerveSystem fades this down with the rest of the world after the player dies. The radio
-        /// stays audible until redeployment.
-        /// </summary>
-        internal static float RadioGain = 1f;
-
         private static void ClearVoice()
         {
             if (_voice != null)
@@ -300,7 +292,6 @@ namespace MissionGunner
             for (int i = 0; i < VoicePlaying.Count; i++)
             {
                 StopVoiceSource(VoicePlaying[i].Source);
-                StopVoiceSource(VoicePlaying[i].Radio);
             }
 
             VoicePlaying.Clear();
@@ -313,7 +304,7 @@ namespace MissionGunner
             _lastLivingVoiceLeader = false;
         }
 
-        /// <summary>Accepts PCM chunks and starts playback once there is enough audio buffered.</summary>
+        /// <summary>Plays completed lines as audio clips, independent of synthesis timing.</summary>
         internal static void UpdateVoice()
         {
             bool hearsPlatoon = PlayerHearsPlatoon();
@@ -328,11 +319,9 @@ namespace MissionGunner
                     continue;
                 }
 
-                if (!line.Started && (now - line.Requested > StaleSeconds ||
-                                      !CanHearVoice(line.Speaker, line.Platoon, hearsPlatoon)))
+                if (now - line.Requested > StaleSeconds || !CanHearVoice(line.Speaker, line.Platoon, hearsPlatoon))
                 {
                     VoicePending.Remove(line.Id);
-                    VoiceReady.Remove(line);
                     continue;
                 }
 
@@ -341,26 +330,22 @@ namespace MissionGunner
                     if (line.Pcm == null)
                     {
                         line.Pcm = new VoicePcmBuffer(result.SampleRate);
-                        VoiceReady.Add(line);
                     }
 
-                    if (line.Pcm.Rate == result.SampleRate)
+                    if (line.Pcm.Rate != result.SampleRate)
                     {
-                        line.Pcm.Append(result.Samples);
+                        VoicePending.Remove(line.Id);
+                        continue;
                     }
+                    line.Pcm.Append(result.Samples);
                 }
 
                 if (result.Complete)
                 {
                     VoicePending.Remove(line.Id);
-                    if (result.Error != null && !line.Started)
+                    if (result.Error == null && line.Pcm != null && line.Pcm.Count > 0)
                     {
-                        VoiceReady.Remove(line);
-                    }
-
-                    if (line.Pcm != null)
-                    {
-                        line.Pcm.Finish();
+                        VoiceReady.Add(line);
                     }
 
                     if (Diagnostic.Value && result.Error != null && result.Error != "cleared")
@@ -374,39 +359,18 @@ namespace MissionGunner
             {
                 var playing = VoicePlaying[i];
                 if (!CanHearVoice(playing.Speaker, playing.Platoon, hearsPlatoon) ||
-                    (playing.Speaker != LocalPlayer.actor && playing.Spatial == hearsPlatoon) ||
-                    dspNow >= playing.StartDsp + playing.Pcm.Duration(playing.Radio != null) + TransmissionGap)
+                    dspNow >= playing.ReleaseDsp)
                 {
                     StopVoiceSource(playing.Source);
-                    StopVoiceSource(playing.Radio);
                     VoicePlaying.RemoveAt(i);
-                }
-            }
-
-            // The gain is read live rather than baked in at play time, so a fade that starts halfway
-            // through a line still applies to it. A line that comes from where the man is follows him
-            // as he talks, because nobody stops walking to say it.
-            for (int i = 0; i < VoicePlaying.Count; i++)
-            {
-                var playing = VoicePlaying[i];
-                // The radio is in the player's ear, not in the world: the death deafen does not reach
-                // it, so the net is heard for as long as the player is dead.
-                if (playing.Radio != null)
-                {
-                    playing.Radio.volume = VoiceVolume.Value;
-                }
-
-                var source = playing.Source;
-                if (source == null)
-                {
                     continue;
                 }
 
-                source.volume = VoiceVolume.Value * (playing.Spatial ? RadioGain : 1f);
-
-                if (playing.Spatial && playing.Speaker != null)
+                playing.Source.volume = VoiceVolume.Value;
+                playing.Source.bypassListenerEffects = playing.Radio && EarPro.RadioBypasses;
+                if (playing.Spatial)
                 {
-                    source.transform.position = playing.Speaker.CenterPosition();
+                    playing.Source.transform.position = playing.Speaker.CenterPosition();
                 }
             }
 
@@ -421,13 +385,12 @@ namespace MissionGunner
                     continue;
                 }
 
-                if (VoicePlaying.Count >= overlap || !line.Pcm.Ready || IsTalking(line.Speaker))
+                if (VoicePlaying.Count >= overlap || IsTalking(line.Speaker))
                 {
                     continue;
                 }
 
                 VoiceReady.RemoveAt(i--);
-                line.Started = true;
                 VoicePlaying.Add(Play(line, hearsPlatoon));
             }
         }
@@ -494,66 +457,48 @@ namespace MissionGunner
 
         private static PlayingLine Play(VoiceLine line, bool leadsSquad)
         {
-            bool own = line.Speaker == LocalPlayer.actor;
-            bool spatial = !own && !leadsSquad;
-            bool useRadio = !own && leadsSquad;
-            var playing = new PlayingLine
-            {
-                Speaker = line.Speaker,
-                Spatial = spatial,
-                Platoon = line.Platoon,
-                Pcm = line.Pcm
-            };
-
-            if (spatial || own)
-            {
-                var source = MakeVoiceSource(line.Pcm, false, !useRadio);
-                playing.Source = source;
-                source.spatialBlend = spatial ? 1f : 0f;
-                if (spatial)
-                {
-                    source.volume = VoiceVolume.Value * RadioGain;
-                    source.rolloffMode = AudioRolloffMode.Custom;
-                    source.minDistance = NearMetres;
-                    source.maxDistance = CarryMetres;
-                    float near = NearMetres / source.maxDistance;
-                    float floorGain = Mathf.Pow(10f, DistanceFloorDb / 20f);
-                    float slope = (floorGain - 1f) / (1f - near);
-                    source.SetCustomCurve(AudioSourceCurveType.CustomRolloff, new AnimationCurve(
-                        new Keyframe(0f, 1f),
-                        new Keyframe(near, 1f, 0f, slope),
-                        new Keyframe(1f, floorGain, slope, 0f)));
-                    source.transform.position = line.Speaker.CenterPosition();
-                }
-            }
-
-            if (useRadio)
-            {
-                playing.Radio = MakeVoiceSource(line.Pcm, true, false);
-                playing.Radio.panStereo = line.Platoon ? 1f : -1f;
-                playing.Radio.bypassListenerEffects = EarPro.RadioBypasses;
-            }
-
-            // Schedule both sources on the same DSP clock. The dry stream carries silence under the
-            // opening squelch, and both readers use the same sample timeline through any underrun.
-            playing.StartDsp = AudioSettings.dspTime + 0.05;
-            if (playing.Source != null) { playing.Source.PlayScheduled(playing.StartDsp); }
-            if (playing.Radio != null) { playing.Radio.PlayScheduled(playing.StartDsp); }
-            return playing;
-        }
-
-        private static AudioSource MakeVoiceSource(VoicePcmBuffer pcm, bool radio, bool skipLead)
-        {
-            int offset = skipLead ? pcm.Lead : 0;
-            int cursor = offset;
-            var clip = AudioClip.Create("MissionGunner voice", pcm.Capacity - offset, 1, pcm.Rate, true,
-                data => pcm.Read(radio, data, ref cursor), position => cursor = position + offset);
+            bool radio = line.Speaker != LocalPlayer.actor;
+            bool spatial = radio && !leadsSquad;
+            float[] samples = line.Pcm.Samples(radio);
+            var clip = AudioClip.Create("MissionGunner voice", samples.Length, 1, line.Pcm.Rate, false);
+            clip.SetData(samples, 0);
             var source = new GameObject("MissionGunner voice").AddComponent<AudioSource>();
             source.playOnAwake = false;
             source.clip = clip;
             source.volume = VoiceVolume.Value;
             source.dopplerLevel = 0f;
-            return source;
+            source.bypassListenerEffects = radio && EarPro.RadioBypasses;
+            source.spatialBlend = spatial ? 1f : 0f;
+            if (spatial)
+            {
+                source.rolloffMode = AudioRolloffMode.Custom;
+                source.minDistance = NearMetres;
+                source.maxDistance = CarryMetres;
+                float near = NearMetres / source.maxDistance;
+                float floorGain = Mathf.Pow(10f, DistanceFloorDb / 20f);
+                float slope = (floorGain - 1f) / (1f - near);
+                source.SetCustomCurve(AudioSourceCurveType.CustomRolloff, new AnimationCurve(
+                    new Keyframe(0f, 1f),
+                    new Keyframe(near, 1f, 0f, slope),
+                    new Keyframe(1f, floorGain, slope, 0f)));
+                source.transform.position = line.Speaker.CenterPosition();
+            }
+            else if (radio)
+            {
+                source.panStereo = line.Platoon ? 1f : -1f;
+            }
+
+            double start = AudioSettings.dspTime + 0.05;
+            source.PlayScheduled(start);
+            return new PlayingLine
+            {
+                Speaker = line.Speaker,
+                Source = source,
+                Spatial = spatial,
+                Platoon = line.Platoon,
+                Radio = radio,
+                ReleaseDsp = start + samples.Length / (double)line.Pcm.Rate + TransmissionGap
+            };
         }
 
         /// <summary>An RBJ cookbook biquad filter, Butterworth Q.</summary>

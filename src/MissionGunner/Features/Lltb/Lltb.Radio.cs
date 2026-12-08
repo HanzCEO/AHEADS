@@ -515,28 +515,55 @@ namespace MissionGunner
                     return;
             }
 
-            // Direction and range to the objective, in the same words the callouts use. The leader
-            // faces the way it is about to move, but the player may not, so the direction is given
-            // relative to the player's own facing.
+            // The current objective defines squad front, so announce its actual compass bearing.
             if (order.type != Order.OrderType.Roam && order.type != Order.OrderType.PatrolWaypoints &&
                 (order.target != null || order.targetSquad != null || order.hasOverrideTargetPosition))
             {
                 Vector3 objective = order.ResolveCurrentTargetPosition();
-                Vector3 from = leader.actor.Position();
-                var flat = objective - from;
-                flat.y = 0f;
+                Vector3 from = SquadCalloutOrigin(squad, leader.actor.Position());
+                float distance = Flat(objective - from).magnitude;
 
-                if (flat.magnitude >= 30f)
+                if (distance >= 30f)
                 {
-                    var player = LocalPlayer.actor;
-                    message += ", " + PerceptionMath.RelativeDirection(
-                        Compass.Heading(player != null ? player : leader.actor),
-                        Compass.BearingOf(player != null ? player.Position() : from, objective)) +
-                               " about " + FormatDistance(flat.magnitude);
+                    message += ", " + BearingWords(Compass.BearingOf(from, objective)) +
+                               ", about " + FormatDistance(distance);
                 }
             }
 
             SayAsLeader(leader, "order:" + key, message + "!");
+        }
+
+        private static Vector3 SquadCalloutOrigin(Squad squad, Vector3 fallback)
+        {
+            if (squad == null || squad.members == null) { return fallback; }
+
+            Vector3 sum = Vector3.zero;
+            int living = 0;
+            foreach (var member in squad.members)
+            {
+                var actor = member != null ? member.actor : null;
+                if (actor == null || actor.dead) { continue; }
+                sum += actor.Position();
+                living++;
+            }
+            return living > 0 ? sum / living : fallback;
+        }
+
+        private static string SquadDirectionWords(Squad squad, Vector3 center, float bearing)
+        {
+            Vector3 objective;
+            string label;
+            if (SquadObjective.TryGet(squad, out objective, out label) &&
+                Flat(objective - center).sqrMagnitude > 0.0001f)
+            {
+                return PerceptionMath.RelativeDirection(Compass.BearingOf(center, objective), bearing);
+            }
+            return BearingWords(bearing);
+        }
+
+        private static string BearingWords(float bearing)
+        {
+            return "bearing " + (Mathf.RoundToInt(bearing) % 360).ToString("000");
         }
 
         /// <summary>Called from the <c>Squad.ExitVehicle</c> postfix.</summary>

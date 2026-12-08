@@ -362,7 +362,6 @@ namespace MissionGunner
                 if (_recoverAt > 0f)
                 {
                     float t = (now - _recoverAt) / RecoverSeconds;
-                    Lltb.RadioGain = Out(t);
 
                     if (t >= 1f)
                     {
@@ -392,11 +391,6 @@ namespace MissionGunner
             {
                 StartDeafen(now);
             }
-
-            if (_deafenAt > 0f)
-            {
-                Lltb.RadioGain = 1f - Out((now - _deafenAt) / DeafenSeconds);
-            }
         }
 
         /// <summary>
@@ -418,7 +412,6 @@ namespace MissionGunner
             _deathAt = 0f;
             _deafenAt = now;
             _recoverAt = 0f;
-            Lltb.RadioGain = 0f;
 
             Fade(true, 0f);
             Begin(Phase.Opening, now);
@@ -483,7 +476,6 @@ namespace MissionGunner
             _deathAt = 0f;
             _deafenAt = 0f;
             _recoverAt = 0f;
-            Lltb.RadioGain = 1f;
 
             if (was)
             {

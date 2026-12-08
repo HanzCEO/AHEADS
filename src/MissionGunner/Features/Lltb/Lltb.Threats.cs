@@ -108,8 +108,8 @@ namespace MissionGunner
         // A callout is one of several wordings of the same report, so a long firefight does not say
         // the same sentence over and over. Placeholders: the target, the bearing, the range.
         private static readonly PhraseSet FireReport = new PhraseSet(
-            "Taking fire {0}!", "Incoming {0}!", "Under fire {0}!",
-            "Shots {0}!", "Taking rounds {0}!");
+            "Taking fire, {0}!", "Incoming, {0}!", "Under fire, {0}!",
+            "Shots, {0}!", "Taking rounds, {0}!");
 
         private static readonly PhraseSet CloseReport = new PhraseSet(
             "{0} close, {1}, {2}!", "Close contact, {0} {1}, {2}!",
@@ -293,14 +293,16 @@ namespace MissionGunner
         {
             var speaker = threat.Reporter;
             Vector3 from = speaker.actor.Position();
-            int bearing = Mathf.RoundToInt(Compass.BearingOf(from, threat.Position)) % 360;
-            var player = LocalPlayer.actor;
-            Vector3 reference = player != null ? player.Position() : from;
-            string direction = PerceptionMath.RelativeDirection(Compass.Heading(player != null ? player : speaker.actor),
-                Compass.BearingOf(reference, threat.Position));
+            float observedBearing = Compass.BearingOf(from, threat.Position);
+            var squad = PlayerSquad();
+            Vector3 center = SquadCalloutOrigin(squad, from);
+            // Incoming fire without a known shooter has a direction, but its stored point is an estimate.
+            float bearing = threat.Located ? Compass.BearingOf(center, threat.Position) : observedBearing;
+            string direction = UnityEngine.Random.Range(0, 3) == 0
+                ? BearingWords(bearing) : SquadDirectionWords(squad, center, bearing);
             string what = threat.Sample != null ? DescribeTarget(threat.Sample) : "Enemy";
             string range = FormatDistance(threat.Aircraft
-                ? (threat.Position - from).magnitude : Flat(threat.Position - from).magnitude);
+                ? (threat.Position - center).magnitude : Flat(threat.Position - center).magnitude);
 
             // Spoken like a soldier would say it, one of several wordings: "Enemy squad of 4,
             // bearing 280, 100 meters!"
@@ -348,7 +350,7 @@ namespace MissionGunner
             }
 
             threat.Reported = true;
-            threat.ReportedBearing = bearing;
+            threat.ReportedBearing = observedBearing;
             threat.ReportedPosition = threat.Position;
             threat.Pending = News.None;
             _lastReport = Time.time;

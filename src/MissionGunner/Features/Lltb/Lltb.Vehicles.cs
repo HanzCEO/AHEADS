@@ -33,7 +33,7 @@ namespace MissionGunner
         private const float RefuseAfterGiveUp = 60f;
 
         // Vehicle calls, each in several wordings. Placeholders: the vehicle name, the bearing and
-        // range phrase from WhereFromPlayer.
+        // range phrase from WhereVehicle.
         private static readonly PhraseSet MountNow = new PhraseSet(
             "Mount up!",
             "Everybody in!",
@@ -188,7 +188,7 @@ namespace MissionGunner
                 {
                     SayAsLeader(leader, "mount:" + vehicle.GetInstanceID(), PlayerAboard(vehicle)
                         ? MountNow.Pick()
-                        : MountPrompt.Format(vehicle.name, WhereFromPlayer(vehicle.transform.position)));
+                        : MountPrompt.Format(vehicle.name, WhereVehicle(vehicle.transform.position)));
                 }
             }
 
@@ -386,7 +386,7 @@ namespace MissionGunner
             {
                 _mountReminded = Time.time;
                 SayAsLeader(leader, "remind:" + vehicle.GetInstanceID(),
-                            MountWait.Format(vehicle.name, WhereFromPlayer(vehicle.transform.position)));
+                            MountWait.Format(vehicle.name, WhereVehicle(vehicle.transform.position)));
             }
         }
 
@@ -493,8 +493,8 @@ namespace MissionGunner
             return true;
         }
 
-        /// <summary>", bearing 120, 40 meters" from the player, who is the one who has to walk there.</summary>
-        private static string WhereFromPlayer(Vector3 position)
+        /// <summary>Gives the squad a direction and range to a vehicle the player needs to walk to.</summary>
+        private static string WhereVehicle(Vector3 position)
         {
             var player = LocalPlayer.actor;
             if (player == null)
@@ -502,15 +502,15 @@ namespace MissionGunner
                 return "";
             }
 
-            Vector3 from = player.Position();
-            float distance = Flat(position - from).magnitude;
-            if (distance < 10f)
+            if (Flat(position - player.Position()).sqrMagnitude < 100f)
             {
                 return "";
             }
 
-            return ", " + PerceptionMath.RelativeDirection(Compass.Heading(player), Compass.BearingOf(from, position)) +
-                   ", " + FormatDistance(distance);
+            var squad = PlayerSquad();
+            Vector3 center = SquadCalloutOrigin(squad, player.Position());
+            return ", " + SquadDirectionWords(squad, center, Compass.BearingOf(center, position)) +
+                   ", " + FormatDistance(Flat(position - center).magnitude);
         }
     }
 }

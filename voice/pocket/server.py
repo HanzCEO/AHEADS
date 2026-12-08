@@ -1,15 +1,17 @@
 """Pocket TTS sidecar for Mission Gunner's localhost voice protocol."""
 
 import argparse
-from collections import deque
+from collections import OrderedDict, deque
 from contextlib import closing
 import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass, field
 from importlib.resources import files
 import json
+import msvcrt
 import os
 from pathlib import Path
+import secrets
 import socket
 import sys
 import tempfile
@@ -25,6 +27,9 @@ ROOT = Path(__file__).resolve().parent
 VARIANT = "english_18m_refl_2026-10"
 MAX_QUEUED = 8
 STALE_SECONDS = 8
+MAX_CACHED_LINES = 64
+MAX_AUDIO_SECONDS = 30
+PREWARM_TIMEOUT = 15 * 60
 
 
 def log(message):
@@ -117,18 +122,42 @@ def serve(connection, model, states, genders):
     # Only the synthesis thread writes to the socket. Dropped IDs are reported
     # by that thread before it starts another line.
     dropped = {}
+    cache = OrderedDict()
 
     def send(message, pcm=b""):
         connection.sendall(message.encode() + b"\n" + pcm)
 
     def speak(request):
+        key = (request.voice, request.stressed, request.text)
+        if key in cache:
+            cache.move_to_end(key)
+            return cache[key]
+
+        audio = []
+        samples = 0
         with closing(model.generate_audio_stream(states[request.voice][request.stressed], request.text)) as chunks:
             for chunk in chunks:
                 if request.cancelled.is_set():
-                    return
-                pcm = (chunk.float().clamp(-1, 1) * 32767).round().short().cpu().numpy().astype("<i2", copy=False)
-                if pcm.size:
-                    send(f"CHUNK {request.ident} {model.sample_rate} {pcm.size}", pcm.tobytes())
+                    return None
+                if monotonic() - request.created > STALE_SECONDS:
+                    return None
+                count = chunk.numel()
+                samples += count
+                if samples > model.sample_rate * MAX_AUDIO_SECONDS:
+                    raise ValueError("line exceeds the audio length limit")
+                if count:
+                    audio.append(chunk)
+        if not audio:
+            raise ValueError("empty audio")
+
+        # Convert and copy the complete line once to avoid synchronizing CUDA for each frame.
+        pcm = (torch.cat(audio).float().clamp(-1, 1) * 32767).round().short().cpu()
+        data = pcm.numpy().astype("<i2", copy=False).tobytes()
+        cache[key] = data
+        if len(cache) > MAX_CACHED_LINES:
+            cache.popitem(last=False)
+        return data
+
     def work():
         nonlocal active
         try:
@@ -146,11 +175,13 @@ def serve(connection, model, states, genders):
                 if request is None:
                     continue
                 failure = None
+                pcm = None
+                started = monotonic()
                 if monotonic() - request.created > STALE_SECONDS:
                     failure = "stale"
                 elif not request.cancelled.is_set():
                     try:
-                        speak(request)
+                        pcm = speak(request)
                     except OSError:
                         raise
                     except Exception as error:
@@ -160,7 +191,14 @@ def serve(connection, model, states, genders):
                     active = None
                     if request.cancelled.is_set():
                         failure = "cleared"
-                send(f"FAIL {request.ident} {failure}" if failure else f"END {request.ident}")
+                if failure is None and (pcm is None or monotonic() - request.created > STALE_SECONDS):
+                    failure = "stale"
+                if failure:
+                    send(f"FAIL {request.ident} {failure}")
+                else:
+                    send(f"AUDIO {request.ident} {model.sample_rate} {len(pcm) // 2}", pcm)
+                    log(f"say {request.ident} voice {request.voice}: {len(pcm) * 500 // model.sample_rate} ms audio"
+                        f" in {round((monotonic() - started) * 1000)} ms")
         except OSError:
             try:
                 connection.shutdown(socket.SHUT_RDWR)
@@ -212,39 +250,97 @@ def serve(connection, model, states, genders):
         worker.join()
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--parent", type=int)
-    parser.add_argument("--device", default="cpu")
-    parser.add_argument("--prepare", nargs=2, type=Path, metavar=("REFERENCES", "MANIFEST"))
-    args = parser.parse_args()
-    torch.set_num_threads(2)
-    if args.prepare:
-        prepare(*args.prepare)
-        return
-    if args.parent:
-        watch_parent(args.parent)
-
-    device = torch.device(args.device)
-    if device.type == "cuda" and (not torch.cuda.is_available() or
-                                  (device.index is not None and device.index >= torch.cuda.device_count())):
-        log(f"CUDA device {device} unavailable; using CPU")
-        device = torch.device("cpu")
+def run(device_name, prewarm):
+    device = torch.device(device_name)
+    if device.type == "cuda":
+        cuda_available = torch.cuda.is_available() and (device.index or 0) < torch.cuda.device_count()
+        if prewarm and not cuda_available:
+            raise RuntimeError(f"CUDA device {device} is unavailable")
+        if cuda_available:
+            torch.set_float32_matmul_precision("high")
+        else:
+            log(f"CUDA device {device} unavailable; using CPU")
+            device = torch.device("cpu")
     genders = json.loads((ROOT / "ready").read_text(encoding="utf-8"))
     model = load_model().to(device).eval()
     states = [
         tuple(model.get_state_for_audio_prompt(state_path(voice, stressed)) for stressed in (False, True))
         for voice in range(len(genders))
     ]
-    model.generate_audio(states[0][False], "Ready.")
+    model.generate_audio(states[0][False], "Squad, ready to move. Stay with the team.")
+    model.generate_audio(states[0][True], "Contact, enemy infantry bearing two eight zero, one hundred meters!")
     log(f"Pocket TTS 18.2M ReFL ready on {device}, {len(genders)} voices")
+    if device.type == "cuda":
+        log(f"CUDA allocator holding {torch.cuda.memory_reserved(device) // (1024 ** 2)} MiB after warm-up")
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
-        print(f"READY {listener.getsockname()[1]}", flush=True)
-        connection, _ = listener.accept()
+        port = listener.getsockname()[1]
+        if prewarm:
+            connection = accept_prewarmed(listener, device_name, port)
+        else:
+            print(f"READY {port}", flush=True)
+            connection, _ = listener.accept()
+        if connection is None:
+            return
         with connection:
             serve(connection, model, states, genders)
+
+
+def accept_prewarmed(listener, device, port):
+    token = secrets.token_hex(24)
+    marker = ROOT / "prewarmed"
+    temporary = marker.with_suffix(".tmp")
+    temporary.write_text(f"{device} {port} {token}\n", encoding="ascii")
+    temporary.replace(marker)
+    log(f"Ready for Ravenfield on {device}. Waiting up to {PREWARM_TIMEOUT // 60} minutes for Squad Voices.")
+    try:
+        deadline = monotonic() + PREWARM_TIMEOUT
+        while monotonic() < deadline:
+            listener.settimeout(max(0.001, deadline - monotonic()))
+            try:
+                connection, _ = listener.accept()
+            except TimeoutError:
+                break
+            try:
+                connection.settimeout(2)
+                with connection.makefile("rb") as reader:
+                    authenticated = secrets.compare_digest(reader.readline(128), f"ATTACH {token}\n".encode("ascii"))
+                if authenticated:
+                    connection.settimeout(None)
+                    log("Ravenfield connected to the prewarmed voice server")
+                    return connection
+            except OSError:
+                pass
+            connection.close()
+        log("Prewarm timed out waiting for Squad Voices")
+    finally:
+        marker.unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--parent", type=int)
+    parser.add_argument("--device", default="cpu")
+    parser.add_argument("--prewarm", action="store_true")
+    parser.add_argument("--prepare", nargs=2, type=Path, metavar=("REFERENCES", "MANIFEST"))
+    args = parser.parse_args()
+    torch.set_num_threads(2)
+    if args.prepare:
+        prepare(*args.prepare)
+    elif args.prewarm:
+        # Hold the lock through the game session so a second warm-up cannot replace our marker.
+        with (ROOT / "prewarm.lock").open("a+b") as lock:
+            lock.seek(0)
+            try:
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError:
+                parser.error("a prewarmed voice server is already running")
+            run(args.device, prewarm=True)
+    else:
+        if args.parent:
+            watch_parent(args.parent)
+        run(args.device, prewarm=False)
 
 
 if __name__ == "__main__":

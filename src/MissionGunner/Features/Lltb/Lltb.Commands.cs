@@ -2078,7 +2078,7 @@ namespace MissionGunner
 
         /// <summary>
         /// A point as words: the objective's own name when it is one, and bearing and range from the
-        /// player when it is only a spot on the ground.
+        /// squad when it is only a spot on the ground.
         /// </summary>
         private static string WhereWords(Vector3 point)
         {
@@ -2112,9 +2112,10 @@ namespace MissionGunner
                 return PlaceNames.Of(nearest);
             }
 
-            Vector3 from = player.Position();
-            return "the point " + PerceptionMath.RelativeDirection(Compass.Heading(player), Compass.BearingOf(from, point)) +
-                   ", " + FormatDistance(Vector3.Distance(from, point));
+            var squad = PlayerSquad();
+            Vector3 center = SquadCalloutOrigin(squad, player.Position());
+            return "the point " + SquadDirectionWords(squad, center, Compass.BearingOf(center, point)) +
+                   ", " + FormatDistance(Flat(point - center).magnitude);
         }
 
         /// <summary>
