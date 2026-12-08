@@ -55,8 +55,6 @@ namespace MissionGunner
         [ThreadStatic]
         internal static Weapon CompletingReload;
 
-        private static GUIStyle _hudLabel;
-
         internal static bool On { get { return Mutators.Active(Feature); } }
 
         private static bool HasMagazine(Weapon part)
@@ -265,51 +263,24 @@ namespace MissionGunner
                 (chance > 0f && UnityEngine.Random.value < chance);
         }
 
-        internal static void Draw()
+        internal static void UpdateHud()
         {
-            if (Event.current.type != EventType.Repaint || !On || !Mutators.Bool(Feature, HudId, true)) { return; }
             var actor = LocalPlayer.actor;
-            if (actor == null || actor.dead || actor.activeWeapon == null) { return; }
+            if (!On || !Mutators.Bool(Feature, HudId, true) || actor == null || actor.dead || actor.activeWeapon == null)
+            {
+                HideHud();
+                return;
+            }
+
             var root = actor.activeWeapon;
             var weapon = root.GetActiveSubWeapon();
-            if (weapon == null || !HasMagazine(weapon) || weapon.ammo < 0 || weapon.spareAmmo < 0) { return; }
-
-            var pack = GetPack(weapon, root);
-            int count = pack != null ? pack.Count : 1;
-            int shown = Math.Min(count, 10);
-            float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
-            float step = 25f * scale;
-            float width = IconWidth * scale;
-            float height = IconHeight * scale;
-
-            bool overflow = count > shown;
-            float labelWidth = overflow ? 40f * scale : 0f;
-
-            Rect safe = Screen.safeArea;
-            if (safe.width <= 0f || safe.height <= 0f) { safe = new Rect(0f, 0f, Screen.width, Screen.height); }
-            float x = safe.xMax - 24f * scale - width - (shown - 1) * step - labelWidth;
-            float y = Screen.height - safe.yMin - 119f * scale;
-            // The selected magazine is marked without revealing its remaining rounds.
-            GUI.DrawTexture(new Rect(x, y, width, height), MagazineIcon(MagazineStatus.Selected));
-            for (int offset = 1; offset < shown; offset++)
+            if (weapon == null || !HasMagazine(weapon) || weapon.ammo < 0 || weapon.spareAmmo < 0)
             {
-                x += step;
-                int rounds = pack.RoundsAt((pack.Selected + offset) % count);
-                var status = MagazineStatus.Partial;
-                if (rounds == 0) { status = MagazineStatus.Empty; }
-                else if (rounds >= pack.Capacity) { status = MagazineStatus.Full; }
-                GUI.DrawTexture(new Rect(x, y, width, height), MagazineIcon(status));
+                HideHud();
+                return;
             }
-            if (overflow)
-            {
-                int fontSize = Mathf.RoundToInt(16f * scale);
-                if (!HudStyle.IsCurrent(_hudLabel) || _hudLabel.fontSize != fontSize)
-                {
-                    _hudLabel = HudStyle.Label(fontSize, TextAnchor.MiddleLeft);
-                }
-                HudStyle.Text(new Rect(x + step, y, labelWidth, height), "+" + (count - shown),
-                    _hudLabel, Color.white, HudStyle.Outline(scale));
-            }
+
+            ShowMagazineHud(GetPack(weapon, root));
         }
     }
 }

@@ -63,6 +63,7 @@ $References = @(
     'Assembly-CSharp.dll', 'AstarPathfindingProject.dll', 'UnityEngine.dll', 'UnityEngine.CoreModule.dll', 'UnityEngine.TerrainModule.dll',
     'UnityEngine.PhysicsModule.dll', 'UnityEngine.AnimationModule.dll', 'UnityEngine.IMGUIModule.dll', 'UnityEngine.InputLegacyModule.dll', 'UnityEngine.AudioModule.dll',
     'UnityEngine.TextRenderingModule.dll', 'UnityEngine.UIModule.dll', 'UnityEngine.UI.dll', 'UnityEngine.AssetBundleModule.dll', 'UnityEngine.ScreenCaptureModule.dll',
+    'UnityEngine.ImageConversionModule.dll',
     'Unity.Postprocessing.Runtime.dll', 'com.rlabrecque.steamworks.net.dll'
 )
 
@@ -72,6 +73,7 @@ foreach ($ref in $References) {
 }
 $CscArgs += "/r:$(Join-Path $Core 'BepInEx.dll')"
 $CscArgs += "/r:$(Join-Path $Core '0Harmony.dll')"
+$CscArgs += "/resource:$(Join-Path $SourceDir 'Assets\MagazineNextgenSilhouette.png'),MissionGunner.MagazineNextgenSilhouette.png"
 $CscArgs += $Sources
 
 Write-Host "Compiling MissionGunner.dll..." -ForegroundColor Cyan

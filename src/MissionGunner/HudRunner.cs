@@ -30,6 +30,7 @@ namespace MissionGunner
             }
 
             UnityEngine.Object.Destroy(_instance.gameObject);
+            Ammunition.DestroyHud();
             _instance = null;
         }
 
@@ -76,7 +77,6 @@ namespace MissionGunner
             Visor.Draw,
             Compass.Draw,
             Lltb.Draw,
-            Ammunition.Draw,
             Inventory.Draw
         };
 
@@ -134,6 +134,8 @@ namespace MissionGunner
             HudScreen screen = HudLayers.Foreground;
             if (screen != HudScreen.Inventory && Inventory.BackpackOpen) { Guard(Inventory.CloseBackpack); }
             if (screen != HudScreen.CommandPalette && Lltb.CommandPaletteOpen) { Guard(Lltb.CloseCommandMenu); }
+            if (screen == HudScreen.Gameplay) { Guard(Ammunition.UpdateHud); }
+            else { Ammunition.HideHud(); }
 
             Guard(Suppression.UpdatePostFx);
             Guard(Fx.LateUpdate);

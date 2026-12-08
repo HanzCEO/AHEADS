@@ -1,101 +1,116 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
+using UnityEngine.UI;
+using Object = UnityEngine.Object;
 
 namespace MissionGunner
 {
     internal static partial class Ammunition
     {
-        private enum MagazineStatus { Full, Selected, Partial, Empty }
+        private const string MagazineAsset = "MissionGunner.MagazineNextgenSilhouette.png";
+        private static readonly Color32 SelectedColor = new Color32(62, 146, 255, 255);
+        private static readonly Color32 PartialColor = new Color32(255, 219, 54, 255);
+        private static readonly List<RawImage> MagazineImages = new List<RawImage>();
+        private static RectTransform _magazineCanvas;
+        private static Texture2D _magazineSilhouette;
 
-        private const int IconWidth = 24;
-        private const int IconHeight = 36;
-        private static readonly Texture2D[] MagazineIcons = new Texture2D[4];
-        private static readonly Color[] MagazineColors =
+        internal static void HideHud()
         {
-            Color.white, new Color32(62, 146, 255, 255), new Color32(255, 219, 54, 255), Color.black
-        };
+            if (_magazineCanvas != null) { _magazineCanvas.gameObject.SetActive(false); }
+        }
 
-        // Side profile of a curved box magazine, drawn from its feed lips down to the floorplate.
-        private static readonly Vector2[] MagazineProfile =
+        internal static void DestroyHud()
         {
-            new Vector2(5, 2), new Vector2(8, 2), new Vector2(9, 4), new Vector2(14, 3),
-            new Vector2(16, 5), new Vector2(15, 10), new Vector2(15, 15), new Vector2(16, 21),
-            new Vector2(18, 26), new Vector2(20, 29), new Vector2(22, 30), new Vector2(23, 33),
-            new Vector2(11, 35), new Vector2(9, 32), new Vector2(10, 31), new Vector2(7, 26),
-            new Vector2(5, 21), new Vector2(4, 16), new Vector2(4, 10), new Vector2(3, 7)
-        };
+            if (_magazineCanvas != null) { Object.Destroy(_magazineCanvas.gameObject); }
+            if (_magazineSilhouette != null) { Object.Destroy(_magazineSilhouette); }
+            _magazineCanvas = null;
+            _magazineSilhouette = null;
+            MagazineImages.Clear();
+        }
 
-        private static readonly Vector2[] MagazineBody =
+        private static void ShowMagazineHud(MagazinePack pack)
         {
-            new Vector2(6, 3), new Vector2(7, 3), new Vector2(8, 5), new Vector2(14, 4),
-            new Vector2(15, 5), new Vector2(14, 10), new Vector2(14, 15), new Vector2(15, 21),
-            new Vector2(17, 26), new Vector2(19, 29), new Vector2(11, 31), new Vector2(8, 26),
-            new Vector2(6, 21), new Vector2(5, 16), new Vector2(5, 10), new Vector2(4, 7)
-        };
+            if (_magazineCanvas == null) { CreateMagazineHud(); }
 
-        private static readonly Vector2[] MagazineFloorplate =
-        {
-            new Vector2(10, 32), new Vector2(21, 30), new Vector2(22, 32), new Vector2(12, 34)
-        };
+            int count = pack != null ? pack.Count : 1;
+            float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
+            float height = 36f * scale;
+            float width = height * _magazineSilhouette.width / _magazineSilhouette.height;
+            float step = width + 5f * scale;
+            Rect safe = Screen.safeArea;
+            if (safe.width <= 0f || safe.height <= 0f) { safe = new Rect(0f, 0f, Screen.width, Screen.height); }
+            int columns = Mathf.Max(1, Mathf.FloorToInt((safe.width - 48f * scale) / step));
+            float right = safe.xMax - 24f * scale;
+            float y = Screen.height - safe.yMin - 119f * scale;
 
-        private static readonly Vector2[] MagazineRib =
-        {
-            new Vector2(8, 10), new Vector2(9.5f, 10), new Vector2(10, 17), new Vector2(11, 22),
-            new Vector2(14, 28), new Vector2(12.5f, 28.5f), new Vector2(9.5f, 22.5f), new Vector2(8.5f, 17)
-        };
-
-        private static Texture2D MagazineIcon(MagazineStatus status)
-        {
-            int index = (int)status;
-            if (MagazineIcons[index] != null) { return MagazineIcons[index]; }
-
-            const int resolution = 3;
-            const int width = IconWidth * resolution;
-            const int height = IconHeight * resolution;
-            var pixels = new Color32[width * height];
-            Color fill = MagazineColors[index];
-            Color rim = status == MagazineStatus.Empty ? new Color32(154, 162, 170, 255) : new Color32(16, 20, 25, 255);
-            Color detail = Color.Lerp(fill, rim, 0.24f);
-
-            for (int y = 0; y < height; y++)
+            while (MagazineImages.Count < count)
             {
-                for (int x = 0; x < width; x++)
-                {
-                    var point = new Vector2((x + 0.5f) / resolution, (height - y - 0.5f) / resolution);
-                    if (!Inside(MagazineProfile, point)) { continue; }
-                    Color color = rim;
-                    if (Inside(MagazineBody, point)) { color = Inside(MagazineRib, point) ? detail : fill; }
-                    else if (Inside(MagazineFloorplate, point)) { color = detail; }
-                    pixels[y * width + x] = color;
-                }
+                var icon = TacticalOverlay.Node(_magazineCanvas, "Magazine").gameObject.AddComponent<RawImage>();
+                // Magazine Nextgen also tints a RawImage through Unity's default UI shader.
+                icon.texture = _magazineSilhouette;
+                icon.raycastTarget = false;
+                MagazineImages.Add(icon);
             }
 
-            var texture = new Texture2D(width, height, TextureFormat.RGBA32, true)
+            for (int offset = 0; offset < count; offset++)
             {
-                name = "Mission Gunner Magazine - " + status,
+                var icon = MagazineImages[offset];
+                int column = offset % columns;
+                int row = offset / columns;
+                int rowCount = Math.Min(count - row * columns, columns);
+                float x = right - width - (rowCount - 1 - column) * step;
+                TacticalOverlay.Place(icon.rectTransform, new Rect(x, y - row * (height + 5f * scale), width, height));
+
+                Color color = SelectedColor;
+                if (offset > 0)
+                {
+                    int rounds = pack.RoundsAt((pack.Selected + offset) % count);
+                    if (rounds == 0) { color = Color.black; }
+                    else if (rounds >= pack.Capacity) { color = Color.white; }
+                    else { color = PartialColor; }
+                }
+                icon.color = color;
+                icon.gameObject.SetActive(true);
+            }
+            for (int offset = count; offset < MagazineImages.Count; offset++)
+            {
+                MagazineImages[offset].gameObject.SetActive(false);
+            }
+            _magazineCanvas.gameObject.SetActive(true);
+        }
+
+        private static void CreateMagazineHud()
+        {
+            byte[] png;
+            using (var stream = typeof(Ammunition).Assembly.GetManifestResourceStream(MagazineAsset))
+            using (var reader = new BinaryReader(stream))
+            {
+                png = reader.ReadBytes((int)stream.Length);
+            }
+
+            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, true)
+            {
+                name = "Magazine Nextgen Silhouette",
                 hideFlags = HideFlags.HideAndDontSave,
                 filterMode = FilterMode.Trilinear,
                 wrapMode = TextureWrapMode.Clamp
             };
-            texture.SetPixels32(pixels);
-            texture.Apply(true, true);
-            MagazineIcons[index] = texture;
-            return texture;
-        }
-
-        private static bool Inside(Vector2[] profile, Vector2 point)
-        {
-            bool inside = false;
-            for (int i = 0, previous = profile.Length - 1; i < profile.Length; previous = i++)
+            if (!texture.LoadImage(png, true))
             {
-                Vector2 a = profile[previous];
-                Vector2 b = profile[i];
-                if ((a.y > point.y) != (b.y > point.y) &&
-                    point.x < a.x + (b.x - a.x) * (point.y - a.y) / (b.y - a.y))
-                {
-                    inside = !inside;
-                }
+                Object.Destroy(texture);
+                throw new InvalidDataException("Could not decode the magazine silhouette.");
             }
-            return inside;
+            _magazineSilhouette = texture;
+
+            var go = new GameObject("MissionGunner.Magazines", typeof(RectTransform), typeof(Canvas));
+            go.SetActive(false);
+            Object.DontDestroyOnLoad(go);
+            var canvas = go.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = HudLayers.CommandPaletteOrder - 1;
+            _magazineCanvas = (RectTransform)go.transform;
         }
     }
 }
