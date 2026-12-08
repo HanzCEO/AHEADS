@@ -466,6 +466,7 @@ namespace MissionGunner
             {
                 SquadPerception.Forget(__instance);
                 Stamina.OnSpawn(__instance);
+                Injuries.Forget(__instance);
                 Lltb.OnActorSpawned(__instance);
                 NerveSystem.OnPlayerSpawned(__instance);
                 Suppression.OnPlayerSpawn(__instance);

@@ -57,6 +57,7 @@ namespace MissionGunner
             SquadPerception.Tick,
             Tactics.Tick,
             Stamina.Tick,
+            Injuries.Tick,
             Inventory.Tick,
             Lltb.Tick,
             Platoon.Tick,
@@ -78,6 +79,7 @@ namespace MissionGunner
             Visor.Draw,
             Compass.Draw,
             Stamina.Draw,
+            Injuries.Draw,
             Lltb.Draw,
             Inventory.Draw
         };

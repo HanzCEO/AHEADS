@@ -20,10 +20,13 @@ namespace MissionGunner
         private static readonly InventoryItemDefinition FieldDressing = new InventoryItemDefinition(
             "local.missiongunner.field-dressing", "Field dressing", "Medical", 1, 1, 3, onUse: player =>
             {
-                if (player.health >= player.maxHealth) { return false; }
+                bool treated = Injuries.Treat(player);
+                if (player.health >= player.maxHealth) { return treated; }
                 player.SetHealth(Mathf.Min(player.health + 25f, player.maxHealth));
                 return true;
             });
+
+        internal static bool SpendDressing() { return InventoryApi.IsActive && TakeCustom(FieldDressing, 1); }
 
         internal static void RegisterBuiltInItems()
         {

@@ -670,6 +670,7 @@ namespace MissionGunner
                     fields.Add(Slider(Suppression.SaturationId, "Saturation shift", order++, Suppression.DefaultSaturation, 0f, 1f, false));
                     fields.Add(Slider(Suppression.ConcussionId, "Concussion strength", order++, Suppression.DefaultConcussion, 0f, 1f, false));
                     fields.Add(Slider(Suppression.ConcussionSecondsId, "Afterimage (s)", order++, Suppression.DefaultConcussionSeconds, 0.5f, 8f, false));
+                    fields.Add(Checkbox(Injuries.ShellShockId, "Shell shock knocks actors down", order++, false));
                     break;
 
                 // Movement doctrine is part of Bot Navigation: BotDirector resolves the navigation
@@ -743,6 +744,14 @@ namespace MissionGunner
                 case Feature.Stamina:
                     fields.Add(Slider(Stamina.ExertionId, "Movement exertion", order++, 1f, 0.25f, 3f, false));
                     fields.Add(Checkbox(Stamina.DisplayId, "Show stamina", order++, true));
+                    break;
+
+                case Feature.Injuries:
+                    fields.Add(Choice(Injuries.HandId, "Player dominant hand", order++, new[] { "Right", "Left", "Random" }, 0));
+                    fields.Add(Checkbox(Injuries.BotHandsId, "Vary bot handedness", order++, true));
+                    fields.Add(Checkbox(Injuries.MedicalId, "Medical supplies required to treat wounds", order++, true));
+                    fields.Add(Checkbox(Injuries.RescueId, "Bots rescue casualties", order++, true));
+                    fields.Add(Slider(Injuries.VarietyId, "Bullet damage variation", order++, 0.12f, 0f, 0.35f, false));
                     break;
 
                 case Feature.Fragmentation:

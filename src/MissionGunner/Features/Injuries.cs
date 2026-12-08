@@ -1,0 +1,597 @@
+using System.Collections.Generic;
+using HarmonyLib;
+using UnityEngine;
+
+namespace MissionGunner
+{
+    internal static class Injuries
+    {
+        internal const string HandId = "dominantHand";
+        internal const string BotHandsId = "botHands";
+        internal const string MedicalId = "medicalTreatment";
+        internal const string RescueId = "aiRescue";
+        internal const string VarietyId = "damageVariation";
+        internal const string ShellShockId = "shellShock";
+        internal const KeyCode AidKey = KeyCode.N;
+        private const Mutators.Feature Feature = Mutators.Feature.Injuries;
+        private const int Cover = 32769 | (1 << 12);
+        private const float AidReach = 2.6f;
+        private const float ClotFraction = 0.7f;
+        private const float DragDelay = 0.4f;
+        private const float BleedoutSeconds = 55f;
+
+        private enum Region { Core, Head, LeftArm, RightArm, LeftLeg, RightLeg }
+
+        private static readonly HumanBodyBones[,] Limbs =
+        {
+            { HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand },
+            { HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand },
+            { HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot },
+            { HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.RightFoot }
+        };
+
+        private sealed class Wounds
+        {
+            internal bool LeftHanded;
+            internal int Lost;
+            internal float Bleeding;
+            internal float DownUntil;
+            internal float StunnedUntil;
+            internal Actor Attacker;
+            internal Weapon Source;
+            internal AiActorController Rescuer;
+            internal Vector3 Refuge;
+            internal float RescueEnds;
+            internal readonly Dictionary<Transform, Vector3> BoneScales = new Dictionary<Transform, Vector3>();
+        }
+
+        private struct Hit
+        {
+            internal bool Valid;
+            internal bool Limb;
+            internal bool Grazed;
+            internal Region Region;
+            internal float InjuryDamage;
+            internal float BeforeHealth;
+            internal bool Shock;
+        }
+
+        private static readonly Dictionary<Actor, Wounds> Records = new Dictionary<Actor, Wounds>();
+        private static readonly Dictionary<AiActorController, Actor> Rescues = new Dictionary<AiActorController, Actor>();
+        private static readonly List<Actor> Patients = new List<Actor>();
+        private static Actor _held;
+        private static float _holdStarted;
+        private static float _nextCare;
+        private static float _careAt;
+        private static GUIStyle _label;
+
+        internal static bool On { get { return Mutators.Active(Feature); } }
+        private static bool ShellShock
+        {
+            get { return Suppression.On && Mutators.Bool(Mutators.Feature.Suppression, ShellShockId, false); }
+        }
+        private static bool RequireMedical { get { return Mutators.Bool(Feature, MedicalId, true); } }
+
+        private static Wounds Record(Actor actor)
+        {
+            Wounds wounds;
+            if (Records.TryGetValue(actor, out wounds)) { return wounds; }
+            int hand = Mutators.Dropdown(Feature, HandId, 0);
+            wounds = new Wounds
+            {
+                LeftHanded = actor.aiControlled ? Mutators.Bool(Feature, BotHandsId, true) && Random.value < 0.15f :
+                    hand == 1 || (hand == 2 && Random.value < 0.5f)
+            };
+            Records.Add(actor, wounds);
+            return wounds;
+        }
+
+        internal static bool LeftHanded(Actor actor)
+        {
+            return On && actor != null && !actor.dead && Record(actor).LeftHanded;
+        }
+
+        internal static bool IsDowned(Actor actor)
+        {
+            Wounds wounds;
+            return actor != null && !actor.dead && Records.TryGetValue(actor, out wounds) &&
+                ((On && wounds.DownUntil > 0f) || (ShellShock && wounds.StunnedUntil > Time.time));
+        }
+
+        internal static float RecoilScale(Actor actor)
+        {
+            Wounds wounds;
+            if (!On || actor == null || !Records.TryGetValue(actor, out wounds)) { return 1f; }
+            int offHand = wounds.LeftHanded ? 2 : 1;
+            return (wounds.Lost & offHand) != 0 ? 1.8f : 1f;
+        }
+
+        internal static float MoveScale(Actor actor)
+        {
+            Wounds wounds;
+            if (!On || actor == null || !Records.TryGetValue(actor, out wounds)) { return 1f; }
+            int legs = wounds.Lost & 12;
+            return legs == 12 ? 0.25f : legs != 0 ? 0.55f : 1f;
+        }
+
+        internal static bool HasWound(Actor actor)
+        {
+            Wounds wounds;
+            return On && actor != null && Records.TryGetValue(actor, out wounds) &&
+                (wounds.DownUntil > 0f || wounds.Bleeding > 0f);
+        }
+
+        internal static bool Treat(Actor actor)
+        {
+            if (!HasWound(actor) || actor.dead) { return false; }
+            var wounds = Records[actor];
+            wounds.Bleeding = 0f;
+            wounds.DownUntil = 0f;
+            wounds.StunnedUntil = 0f;
+            StopRescue(wounds);
+            actor.SetHealth(Mathf.Max(actor.health, actor.maxHealth * 0.3f));
+            return true;
+        }
+
+        internal static void Forget(Actor actor)
+        {
+            Wounds wounds;
+            if (!Records.TryGetValue(actor, out wounds)) { return; }
+            RestoreLimbs(wounds);
+            StopRescue(wounds);
+            Records.Remove(actor);
+        }
+
+        internal static void Reset()
+        {
+            foreach (var wounds in Records.Values) { RestoreLimbs(wounds); }
+            Records.Clear();
+            Rescues.Clear();
+            Patients.Clear();
+            _held = null;
+            _nextCare = 0f;
+            _careAt = 0f;
+        }
+
+        private static void RestoreLimbs(Wounds wounds)
+        {
+            foreach (var bone in wounds.BoneScales)
+            {
+                if (bone.Key != null) { bone.Key.localScale = bone.Value; }
+            }
+            wounds.BoneScales.Clear();
+        }
+
+        private static Transform Bone(Actor actor, HumanBodyBones part, bool ragdoll)
+        {
+            if (actor.ragdoll == null) { return null; }
+            try
+            {
+                return ragdoll ? actor.ragdoll.HumanBoneTransformRagdoll(part) :
+                    actor.ragdoll.HumanBoneTransformAnimated(part);
+            }
+            catch (KeyNotFoundException) { return null; }
+        }
+
+        private static float DistanceTo(Vector3 point, Transform start, Transform end)
+        {
+            if (start == null) { return float.PositiveInfinity; }
+            Vector3 offset = point - start.position;
+            Vector3 segment = end != null ? end.position - start.position : Vector3.zero;
+            float length = segment.sqrMagnitude;
+            if (length > 0.001f) { offset -= segment * Mathf.Clamp01(Vector3.Dot(offset, segment) / length); }
+            return offset.sqrMagnitude;
+        }
+
+        private static Region HitRegion(Actor actor, Vector3 point)
+        {
+            if (actor.ragdoll == null) { return Region.Core; }
+            bool ragdoll = actor.ragdoll.IsRagdoll();
+            var head = Bone(actor, HumanBodyBones.Head, ragdoll);
+            var spine = Bone(actor, HumanBodyBones.Spine, ragdoll);
+            var hips = Bone(actor, HumanBodyBones.Hips, ragdoll);
+            var chest = Bone(actor, HumanBodyBones.Chest, ragdoll) ?? spine;
+            float nearest = Mathf.Min(DistanceTo(point, hips, chest), DistanceTo(point, chest, head)) * 0.75f;
+            Region region = Region.Core;
+            float headDistance = DistanceTo(point, head, null);
+            if (headDistance < 0.035f && headDistance < nearest) { return Region.Head; }
+
+            for (int i = 0; i < Limbs.GetLength(0); i++)
+            {
+                var middle = Bone(actor, Limbs[i, 1], ragdoll);
+                float distance = Mathf.Min(DistanceTo(point, Bone(actor, Limbs[i, 0], ragdoll), middle),
+                    DistanceTo(point, middle, Bone(actor, Limbs[i, 2], ragdoll)));
+                if (distance >= nearest) { continue; }
+                nearest = distance;
+                region = Region.LeftArm + i;
+            }
+            return region;
+        }
+
+        private static void LoseLimb(Actor actor, Wounds wounds, Region region)
+        {
+            int limb = region - Region.LeftArm;
+            int bit = 1 << limb;
+            if ((wounds.Lost & bit) != 0) { return; }
+            wounds.Lost |= bit;
+            // Collapse the lower limb on both poses. Keep its rig and native ragdoll joint intact.
+            for (int pose = 0; pose < 2; pose++)
+            {
+                var bone = Bone(actor, Limbs[limb, 1], pose != 0);
+                if (bone == null || wounds.BoneScales.ContainsKey(bone)) { continue; }
+                wounds.BoneScales.Add(bone, bone.localScale);
+                bone.localScale *= 0.08f;
+            }
+        }
+
+        private static void Down(Actor actor, Wounds wounds, float until, bool shock)
+        {
+            if (shock) { wounds.StunnedUntil = Mathf.Max(wounds.StunnedUntil, until); }
+            else { wounds.DownUntil = until; }
+            if (!actor.fallenOver) { actor.FallOver(); }
+        }
+
+        internal static void Tick()
+        {
+            if (!On && !ShellShock)
+            {
+                if (Records.Count != 0) { Reset(); }
+                return;
+            }
+            if (GameManager.instance == null || GameManager.IsPaused() || GameManager.gameplayIsFrozen) { return; }
+
+            if (On) { TickAidInput(); }
+            float now = Time.time;
+            if (now < _nextCare) { return; }
+            float elapsed = _careAt > 0f ? Mathf.Clamp(now - _careAt, 0f, 0.5f) : 0.2f;
+            _careAt = now;
+            _nextCare = now + 0.2f;
+            Patients.Clear();
+            Patients.AddRange(Records.Keys);
+            foreach (var actor in Patients)
+            {
+                if (actor == null || actor.isDeactivated) { Forget(actor); continue; }
+                var wounds = Records[actor];
+                if (actor.dead) { StopRescue(wounds); continue; }
+                if (!On) { continue; }
+
+                if (wounds.Bleeding > 0f)
+                {
+                    if (!RequireMedical && actor.health >= actor.maxHealth * ClotFraction) { wounds.Bleeding = 0f; }
+                    else if (!actor.isInvulnerable)
+                    {
+                        float loss = wounds.Bleeding * elapsed;
+                        if (actor.health > loss) { actor.SetHealth(actor.health - loss); }
+                        else { BleedOut(actor, wounds); }
+                    }
+                }
+                if (actor.dead || wounds.DownUntil <= 0f) { continue; }
+                if (now >= wounds.DownUntil && !actor.isInvulnerable) { BleedOut(actor, wounds); }
+                else if (Mutators.Bool(Feature, RescueId, true)) { FindRescuer(actor, wounds, now); }
+            }
+        }
+
+        private static void BleedOut(Actor actor, Wounds wounds)
+        {
+            var damage = new DamageInfo(DamageInfo.DamageSourceType.Unknown, wounds.Attacker, wounds.Source)
+            {
+                healthDamage = Mathf.Max(1f, actor.health + 1f),
+                isPiercing = true,
+                point = actor.CenterPosition()
+            };
+            // Let the native death path run with the original attacker's credit.
+            actor.Kill(damage);
+            wounds.DownUntil = 0f;
+            wounds.Bleeding = 0f;
+            StopRescue(wounds);
+        }
+
+        private static void TickAidInput()
+        {
+            var player = LocalPlayer.actor;
+            if (player == null || player.dead || player.fallenOver || player.IsSeated() || player.IsOnLadder() ||
+                !Application.isFocused || !HudLayers.GameplayInputAvailable)
+            {
+                _held = null;
+                return;
+            }
+            if (Input.GetKeyDown(AidKey)) { _held = AimedCasualty(player); _holdStarted = Time.time; }
+            if (_held == null || !CanDrag(_held) || Vector3.Distance(player.Position(), _held.Position()) > AidReach + 0.7f)
+            {
+                _held = null;
+                return;
+            }
+            bool dragging = Time.time - _holdStarted >= DragDelay;
+            if (Input.GetKeyUp(AidKey))
+            {
+                if (!dragging && _held.team == player.team && HasWound(_held) &&
+                    (!RequireMedical || Inventory.SpendDressing() || SpendMedipack(player)))
+                {
+                    Treat(_held);
+                }
+                _held = null;
+            }
+            else if (Input.GetKey(AidKey) && dragging)
+            {
+                Pull(_held, player.Position() - player.transform.forward.ToGround() * 1.05f);
+            }
+        }
+
+        private static Actor AimedCasualty(Actor player)
+        {
+            var camera = PlayerView.Current();
+            if (camera == null || ActorManager.instance == null || ActorManager.instance.actors == null) { return null; }
+            Vector3 origin = camera.transform.position;
+            Vector3 forward = camera.transform.forward;
+            Actor target = null;
+            float best = 0.78f;
+            foreach (var actor in ActorManager.instance.actors)
+            {
+                if (actor == player || !CanDrag(actor) ||
+                    (actor.Position() - player.Position()).sqrMagnitude > AidReach * AidReach) { continue; }
+                Vector3 point = actor.CenterPosition();
+                float aim = Vector3.Dot((point - origin).normalized, forward);
+                if (aim <= best || Physics.Linecast(origin, point, Cover, QueryTriggerInteraction.Ignore)) { continue; }
+                target = actor;
+                best = aim;
+            }
+            return target;
+        }
+
+        private static bool CanDrag(Actor actor)
+        {
+            return actor != null && !actor.isDeactivated && !actor.IsSeated() && actor.ragdoll != null &&
+                (actor.dead || actor.fallenOver) && actor.ragdoll.IsRagdoll();
+        }
+
+        private static void Pull(Actor actor, Vector3 destination)
+        {
+            if (!CanDrag(actor)) { return; }
+            var body = actor.ragdoll.MainRigidbody();
+            if (body == null || body.isKinematic) { return; }
+            Vector3 direction = (destination - body.position).ToGround();
+            if (direction.sqrMagnitude < 0.2f ||
+                Physics.Linecast(body.position, body.position + Vector3.ClampMagnitude(direction, 0.8f),
+                    Cover, QueryTriggerInteraction.Ignore)) { return; }
+            Vector3 velocity = Vector3.ClampMagnitude(direction * 3f, 3.5f);
+            body.velocity = new Vector3(velocity.x, body.velocity.y, velocity.z);
+        }
+
+        private static Weapon MedicalWeapon(Actor actor)
+        {
+            if (actor.weapons == null) { return null; }
+            foreach (var weapon in actor.weapons)
+            {
+                if (weapon != null && weapon.weaponEntry != null &&
+                    weapon.weaponEntry.type == WeaponManager.WeaponEntry.LoadoutType.ResupplyHealth &&
+                    (weapon.HasLoadedAmmo() || weapon.HasSpareAmmo())) { return weapon; }
+            }
+            return null;
+        }
+
+        private static bool SpendMedipack(Actor actor)
+        {
+            var weapon = MedicalWeapon(actor);
+            if (weapon == null) { return false; }
+            if (!weapon.HasLoadedAmmo()) { weapon.InstantlyReload(); }
+            if (!weapon.HasLoadedAmmo()) { return false; }
+            if (weapon.ammo > 0) { weapon.ammo--; }
+            weapon.OnAmmoChanged();
+            Inventory.OnWeaponUsed(weapon);
+            return true;
+        }
+
+        private static void FindRescuer(Actor patient, Wounds wounds, float now)
+        {
+            if (wounds.Rescuer != null && now < wounds.RescueEnds) { return; }
+            StopRescue(wounds);
+            if (!CanDrag(patient) || patient.immersedInWater ||
+                (wounds.RescueEnds > 0f && now - wounds.RescueEnds < 3f)) { return; }
+
+            Vector3 at = patient.Position();
+            AiActorController best = null;
+            float nearest = 7f * 7f;
+            foreach (var actor in ActorManager.AliveActorsInRange(at, 7f))
+            {
+                var bot = actor.controller as AiActorController;
+                if (bot == null || actor.team != patient.team || actor.fallenOver || actor.IsSeated() ||
+                    actor.IsOnLadder() || Rescues.ContainsKey(bot) || BotDirector.Exempt(bot) ||
+                    !patient.aiControlled && actor.immersedInWater) { continue; }
+                float range = (actor.Position() - at).sqrMagnitude;
+                if (range >= nearest || Physics.Linecast(actor.CenterPosition(), patient.CenterPosition(),
+                    Cover, QueryTriggerInteraction.Ignore)) { continue; }
+                nearest = range;
+                best = bot;
+            }
+            if (best == null) { return; }
+
+            Vector3 away = wounds.Attacker != null && !wounds.Attacker.dead ?
+                (at - wounds.Attacker.Position()).ToGround().normalized : -patient.transform.forward.ToGround().normalized;
+            if (away.sqrMagnitude < 0.1f) { away = -best.actor.transform.forward.ToGround().normalized; }
+            wounds.Refuge = at;
+            for (int i = 0; i < 3; i++)
+            {
+                Vector3 direction = Quaternion.Euler(0f, i == 1 ? -55f : i == 2 ? 55f : 0f, 0f) * away;
+                Vector3 point = at + direction * 4.5f;
+                RaycastHit ground;
+                if (!Physics.Raycast(point + Vector3.up * 1.2f, Vector3.down, out ground, 2.8f, Cover) ||
+                    Physics.Linecast(at + Vector3.up * 0.5f, ground.point + Vector3.up * 0.5f,
+                        Cover, QueryTriggerInteraction.Ignore)) { continue; }
+                wounds.Refuge = ground.point;
+                break;
+            }
+            wounds.Rescuer = best;
+            wounds.RescueEnds = now + 9f;
+            Rescues[best] = patient;
+        }
+
+        private static void StopRescue(Wounds wounds)
+        {
+            if (!ReferenceEquals(wounds.Rescuer, null)) { Rescues.Remove(wounds.Rescuer); }
+            wounds.Rescuer = null;
+        }
+
+        internal static bool RescueVelocity(AiActorController bot, Vector3 original, out Vector3 velocity)
+        {
+            velocity = original;
+            Actor patient;
+            if (!On || !Mutators.Bool(Feature, RescueId, true) || !Rescues.TryGetValue(bot, out patient) ||
+                !CanDrag(patient) || patient.dead || bot.actor.dead) { return false; }
+
+            var wounds = Records[patient];
+            Vector3 at = bot.actor.Position();
+            Vector3 delta = (patient.Position() - at).ToGround();
+            if (delta.sqrMagnitude < 1.8f * 1.8f)
+            {
+                delta = (wounds.Refuge - at).ToGround();
+                if (delta.sqrMagnitude < 1.2f * 1.2f)
+                {
+                    if (!RequireMedical || SpendMedipack(bot.actor)) { Treat(patient); }
+                    else { StopRescue(wounds); }
+                    return false;
+                }
+                Pull(patient, at - delta.normalized * 1.15f);
+            }
+            velocity = Vector3.ClampMagnitude(delta * 2f, 2f);
+            velocity.y = original.y;
+            return true;
+        }
+
+        internal static void Draw()
+        {
+            if (Event.current.type != EventType.Repaint) { return; }
+            var player = LocalPlayer.actor;
+            Wounds wounds;
+            if (player == null || player.dead || !Records.TryGetValue(player, out wounds)) { return; }
+            string message;
+            if (IsDowned(player)) { message = wounds.DownUntil > 0f ? "DOWNED  ·  WAITING FOR AID" : "SHELL SHOCK"; }
+            else if (On && wounds.Bleeding > 0f) { message = "BLEEDING"; }
+            else { return; }
+            if (_label == null || !HudStyle.IsCurrent(_label))
+            {
+                _label = HudStyle.Label(16f, TextAnchor.MiddleCenter);
+                _label.normal.textColor = new Color(1f, 0.70f, 0.65f);
+            }
+            GUI.Label(new Rect(Screen.width * 0.5f - 180f, Screen.height * 0.65f, 360f, 34f), message, _label);
+        }
+
+        private static bool Projectile(DamageInfo info)
+        {
+            return info.type == DamageInfo.DamageSourceType.Projectile;
+        }
+
+        [HarmonyPatch(typeof(Actor), "Damage")]
+        private static class InjuryDamagePatch
+        {
+            private static void Prefix(Actor __instance, ref DamageInfo info, out Hit __state)
+            {
+                __state = new Hit();
+                if (__instance.dead || __instance.isInvulnerable || info.isScripted ||
+                    __instance.IsSeated() && __instance.seat.enclosed && !info.isPiercing) { return; }
+                __state.BeforeHealth = __instance.health;
+                __state.Shock = ShellShock && info.isSplashDamage &&
+                    (info.type == DamageInfo.DamageSourceType.Explosion || info.type == DamageInfo.DamageSourceType.StickyExplosive)
+                    && info.balanceDamage > 36f;
+                if (__state.Shock)
+                {
+                    info.balanceDamage = Mathf.Max(0f, info.balanceDamage) * 1.2f;
+                }
+                if (!On || !Projectile(info) || info.healthDamage <= 0f) { return; }
+
+                __state.Valid = true;
+                __state.Region = HitRegion(__instance, info.point);
+                __state.Limb = __state.Region >= Region.LeftArm;
+                float spread = Mutators.Range(Feature, VarietyId, 0.12f);
+                float damage = info.healthDamage * (spread > 0f ? Random.Range(1f - spread, 1f + spread) : 1f);
+                __state.InjuryDamage = damage;
+                __state.Grazed = __state.Limb && damage < 24f && !info.isCriticalHit;
+                if (__state.Limb)
+                {
+                    damage *= __state.Grazed ? 0.32f : 0.75f;
+                }
+                if (__state.Limb || (__state.Region == Region.Core && !info.isCriticalHit &&
+                    __instance.health > 1f && !IsDowned(__instance)))
+                {
+                    damage = Mathf.Min(damage, Mathf.Max(0f, __instance.health - 1f));
+                }
+                info.healthDamage = damage;
+            }
+
+            private static void Postfix(Actor __instance, DamageInfo info, Hit __state, bool __result)
+            {
+                if (!__result || __instance.dead || (!__state.Valid && !__state.Shock)) { return; }
+                var wounds = Record(__instance);
+                if (__state.Shock && info.balanceDamage >= 105f)
+                {
+                    Down(__instance, wounds, Time.time + Mathf.Clamp(info.balanceDamage / 55f, 1.5f, 7f), true);
+                }
+                if (!__state.Valid || __state.BeforeHealth - __instance.health <= 0.01f && __instance.health > 1.01f)
+                {
+                    return;
+                }
+                wounds.Attacker = info.sourceActor;
+                wounds.Source = info.sourceWeapon;
+                if (__state.Limb && __state.InjuryDamage >= 58f)
+                {
+                    LoseLimb(__instance, wounds, __state.Region);
+                }
+                float rate = __state.Grazed ? 0.14f : Mathf.Clamp(__state.InjuryDamage * 0.053f, 0.25f, 4.5f);
+                if (__instance.health <= 1.01f) { rate = Mathf.Min(rate, 0.25f); }
+                wounds.Bleeding = Mathf.Min(7f, Mathf.Max(wounds.Bleeding, rate) + rate * 0.15f);
+                if (__instance.health <= 1.01f && wounds.DownUntil <= 0f)
+                {
+                    // Give allies time to reach a new casualty. Further wounds shorten that window.
+                    __instance.SetHealth(Mathf.Max(__instance.health, __instance.maxHealth * 0.08f));
+                    Down(__instance, wounds, Time.time + BleedoutSeconds, false);
+                }
+            }
+        }
+
+        [HarmonyPatch(typeof(Actor), "GetUp")]
+        private static class GetUpPatch
+        {
+            private static bool Prefix(Actor __instance) { return !IsDowned(__instance); }
+        }
+
+        [HarmonyPatch(typeof(Actor), "ApplyRecoil")]
+        private static class InjuryRecoilPatch
+        {
+            private static void Prefix(Actor __instance, ref Vector3 impulse) { impulse *= RecoilScale(__instance); }
+        }
+
+        [HarmonyPatch(typeof(Actor), "SpawnWeapon")]
+        private static class MedicalChargePatch
+        {
+            private static void Postfix(Weapon __result)
+            {
+                if (!On || __result == null || __result.weaponEntry == null || __result.configuration == null ||
+                    __result.weaponEntry.type != WeaponManager.WeaponEntry.LoadoutType.ResupplyHealth ||
+                    __result.configuration.ammo <= 0 || __result.HasInfiniteSpareAmmo()) { return; }
+                __result.ammo = Mathf.Min(4, __result.configuration.ammo);
+                __result.spareAmmo = 4 - __result.ammo;
+            }
+        }
+
+        [HarmonyPatch(typeof(Projectile), "Start")]
+        private static class MedicalLifetimePatch
+        {
+            private static void Postfix(Projectile __instance, ref float ___expireTime)
+            {
+                if (On && __instance is Medipack) { ___expireTime = Mathf.Min(___expireTime, Time.time + 15f); }
+            }
+        }
+
+        [HarmonyPatch(typeof(Medipack), "Resupply")]
+        private static class MedicalTreatmentPatch
+        {
+            private static void Postfix(Medipack __instance)
+            {
+                if (!On) { return; }
+                foreach (var actor in ActorManager.AliveActorsInRange(__instance.transform.position, 6f))
+                {
+                    if (__instance.killCredit == null || actor.team == __instance.killCredit.team) { Treat(actor); }
+                }
+            }
+        }
+    }
+}
