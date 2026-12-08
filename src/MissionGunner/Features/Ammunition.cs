@@ -58,15 +58,23 @@ namespace MissionGunner
         private static readonly Color HudEmpty = new Color(0.65f, 0.73f, 0.75f, 0.26f);
         private static readonly Color HudFill = new Color(0.83f, 0.87f, 0.85f, 0.84f);
         private static readonly Color HudLoaded = new Color(0.94f, 0.72f, 0.44f, 0.96f);
+        private static GUIStyle _hudLabel;
 
         internal static bool On { get { return Mutators.Active(Feature); } }
+
+        private static bool HasMagazine(Weapon part)
+        {
+            var config = part.configuration;
+            return config != null && config.ammo > 1 &&
+                !(part is ThrowableWeapon) && !(part is ShellLoadedWeapon) && !(part is MeleeWeapon) &&
+                !part.IsMountedWeapon();
+        }
 
         private static bool Eligible(Weapon part)
         {
             var config = part.configuration;
-            return config != null && config.ammo > 1 && config.ammo <= MaxCapacity && config.spareAmmo > 0 &&
-                !(part is ThrowableWeapon) && !(part is ShellLoadedWeapon) && !(part is MeleeWeapon) &&
-                !part.IsMountedWeapon() && !config.advancedReload && !config.useMaxAmmoPerReload &&
+            return HasMagazine(part) && config.ammo <= MaxCapacity && config.spareAmmo > 0 &&
+                !config.advancedReload && !config.useMaxAmmoPerReload &&
                 !config.unholsterIsReload && !config.changeFireModeIsReload;
         }
 
@@ -265,28 +273,52 @@ namespace MissionGunner
             if (Event.current.type != EventType.Repaint || !On || !Mutators.Bool(Feature, HudId, true)) { return; }
             var actor = LocalPlayer.actor;
             if (actor == null || actor.dead || actor.activeWeapon == null) { return; }
-            var weapon = actor.activeWeapon.GetActiveSubWeapon();
-            var pack = GetPack(weapon);
-            if (pack == null) { return; }
+            var root = actor.activeWeapon;
+            var weapon = root.GetActiveSubWeapon();
+            if (weapon == null || !HasMagazine(weapon) || weapon.ammo < 0 || weapon.spareAmmo < 0) { return; }
 
-            const int maxVisible = 10;
-            const float step = 15f;
-            int shown = Math.Min(pack.Count, maxVisible);
+            var pack = GetPack(weapon, root);
+            int count = pack != null ? pack.Count : 1;
+            int capacity = pack != null ? pack.Capacity : weapon.configuration.ammo;
+            int shown = Math.Min(count, 10);
+            float scale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
+            float step = 20f * scale;
+            float height = 26f * scale;
+            float iconWidth = 13f * scale;
+
+            bool overflow = count > shown;
+            float labelWidth = overflow ? 40f * scale : 0f;
+
             Rect safe = Screen.safeArea;
-            float x = safe.xMax - shown * step - 24f - (pack.Count > shown ? 33f : 0f);
-            float y = Screen.height - safe.yMin - 103f;
-            Paint(new Rect(x - 7f, y - 5f, safe.xMax - x - 10f, 30f), HudBacking);
-            for (int offset = 0; offset < shown; offset++)
+            if (safe.width <= 0f || safe.height <= 0f) { safe = new Rect(0f, 0f, Screen.width, Screen.height); }
+            float x = safe.xMax - 24f * scale - shown * step - labelWidth;
+            float y = Screen.height - safe.yMin - 112f * scale;
+            Paint(new Rect(x - 7f * scale, y - 5f * scale, shown * step + labelWidth + 14f * scale,
+                height + 12f * scale), HudBacking);
+            // The selected magazine is marked without revealing its remaining rounds.
+            Paint(new Rect(x, y, iconWidth, height), HudLoaded);
+            Paint(new Rect(x, y + height + 2f * scale, iconWidth, scale), HudLoaded);
+            for (int offset = 1; offset < shown; offset++)
             {
-                int index = (pack.Selected + offset) % pack.Count;
-                int rounds = offset == 0 ? weapon.ammo : pack.RoundsAt(index);
-                float height = 19f * Mathf.Clamp01(rounds / (float)pack.Capacity);
-                Paint(new Rect(x, y, 10f, 19f), HudEmpty);
-                Paint(new Rect(x, y + 19f - height, 10f, height), offset == 0 ? HudLoaded : HudFill);
-                if (offset == 0) { Paint(new Rect(x, y + 21f, 10f, 1f), HudLoaded); }
                 x += step;
+                int rounds = pack.RoundsAt((pack.Selected + offset) % count);
+                Paint(new Rect(x, y, iconWidth, height), HudEmpty);
+                if (rounds > 0)
+                {
+                    float fill = rounds >= capacity ? height : height * 0.5f;
+                    Paint(new Rect(x, y + height - fill, iconWidth, fill), HudFill);
+                }
             }
-            if (pack.Count > shown) { GUI.Label(new Rect(x, y - 1f, 37f, 22f), "+" + (pack.Count - shown)); }
+            if (overflow)
+            {
+                int fontSize = Mathf.RoundToInt(16f * scale);
+                if (!HudStyle.IsCurrent(_hudLabel) || _hudLabel.fontSize != fontSize)
+                {
+                    _hudLabel = HudStyle.Label(fontSize, TextAnchor.MiddleLeft);
+                }
+                HudStyle.Text(new Rect(x + step, y, labelWidth, height), "+" + (count - shown),
+                    _hudLabel, Color.white, HudStyle.Outline(scale));
+            }
         }
 
         private static void Paint(Rect rect, Color color)

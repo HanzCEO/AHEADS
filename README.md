@@ -1764,7 +1764,8 @@ Under `[Shoot through walls]` in the config:
 
 Enable **AHEADS: Ammunition** for individual magazines and **AHEADS: Inventory** to carry or loot
 them with their weapons. A reload exchanges the loaded magazine and retains the rounds left in it.
-The HUD marks the loaded magazine in amber and shows the fill of each spare. Inventory shows
+The HUD marks the selected magazine in amber and shows tracked spares as full, partial, or empty.
+Weapons with custom reloads can show the selected magazine alone. Inventory shows
 loaded rounds, reserve rounds, and spare magazine status on hover. Equipping a ground weapon
 through Inventory transfers its loaded rounds and each spare magazine, including for a matching
 weapon already in your kit. The quick **Take ammo** action on a matching weapon fills your own
