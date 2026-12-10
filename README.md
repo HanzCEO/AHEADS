@@ -797,10 +797,11 @@ the game.
 
 Squad Voices uses Pocket TTS 18.2M ReFL. Contact and incoming-fire reports use the actor's
 stressed recording, and orders use the calm recording. A line is played while it is still being
-synthesised: the engine yields audio in 80 ms blocks, each block is queued for playback as it
-arrives, and the radio filter runs on the stream, so a transmission starts within about a tenth of
-a second of the call instead of after it. The squelch lead and tail still wrap the whole line.
-Pocket reuses recently generated lines for the same voice and stress level.
+synthesised: the engine yields audio in 80 ms blocks, the mod feeds them into one streaming clip,
+and the radio filter runs on the stream, so a transmission starts within about a tenth of a second
+of the call instead of after it. A transmission is one voice from start to finish, so its waveform
+is never cut and restarted. The squelch lead and tail still wrap the whole line. Pocket reuses
+recently generated lines for the same voice and stress level.
 
 Squad Voices runs on the CPU by default, in two synthesis processes, because this model is faster
 that way than on a graphics card and because the card belongs to the game. A machine with fewer
@@ -1979,6 +1980,7 @@ src\MissionGunner\
       Lltb.Vehicles.cs                the fire team rides together or walks together
       Lltb.Hud.cs                     deploy status, squad bar, chat box
       Lltb.Voice.cs                   squad voices: voice per bot, spoken where the man is, platoon radio
+      Lltb.VoicePcmBuffer.cs          one transmission's audio, filtered and fed to the engine as it arrives
       VoiceClient.cs                  starts the voice server and talks to it
     Tactics.cs                      feature 8 - squad knowledge, flanks, the commander's memory
     Tactics.Combat.cs               feature 8 - cover quality, support firing positions, suppressing fire

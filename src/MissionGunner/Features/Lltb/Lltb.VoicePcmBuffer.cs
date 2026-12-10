@@ -5,18 +5,28 @@ namespace MissionGunner
     internal static partial class Lltb
     {
         /// <summary>
-        /// One transmission, filtered as its blocks arrive so playback can start on the
-        /// first of them instead of the last. A radio line carries a short lead and tail
-        /// of squelch noise, and the filter state runs on across blocks.
+        /// One transmission, filtered as its blocks arrive, and read by the audio thread
+        /// while the rest of the line is still being synthesised. A whole line is a single
+        /// voice and a single waveform, so the engine never cuts it and restarts it.
+        ///
+        /// A radio line carries a short lead and tail of squelch noise, and the filter
+        /// state runs on across blocks. Both ends of the line are faded, so starting and
+        /// stopping the voice never steps from or to silence.
         /// </summary>
         private sealed class VoicePcmBuffer
         {
-            private const int MaxSeconds = 30;
+            internal const int MaxSeconds = 30;
 
+            // The main thread appends and filters, the audio thread copies out.
+            private readonly object _lock = new object();
             private float[] _speech = new float[0];
             private int _speechCount;
             private float[] _filtered = new float[0];
             private int _count;
+            private int _read;
+            private int _starved;
+            private int _fade;
+            private int _fadedIn;
             private Biquad _highPass;
             private Biquad _lowPass;
             private Biquad _secondLowPass;
@@ -29,6 +39,7 @@ namespace MissionGunner
             {
                 Rate = rate;
                 Radio = radio;
+                _fade = Math.Max(1, rate / 100);
                 if (!radio)
                 {
                     return;
@@ -48,36 +59,69 @@ namespace MissionGunner
             /// <summary>Whether this is a radio line, filtered and wrapped in squelch noise.</summary>
             internal bool Radio { get; private set; }
 
-            /// <summary>How many samples are ready to play.</summary>
-            internal int Count { get { return Radio ? _count : _speechCount; } }
+            /// <summary>How many samples the line has produced so far.</summary>
+            internal int Count
+            {
+                get { lock (_lock) { return _count; } }
+            }
+
+            /// <summary>
+            /// How many samples the audio thread had to fill with silence because the line
+            /// had not caught up. Playback of those lasts longer than the audio does.
+            /// </summary>
+            internal int Starved
+            {
+                get { lock (_lock) { return _starved; } }
+            }
 
             internal void Append(float[] samples)
             {
-                int capacity = Rate * MaxSeconds;
-                int count = Math.Min(samples.Length, capacity - _speechCount);
-                if (count <= 0)
+                lock (_lock)
                 {
-                    return;
-                }
-
-                if (_speechCount == 0 && count == samples.Length)
-                {
-                    _speech = samples;
-                }
-                else
-                {
-                    int end = _speechCount + count;
-                    if (end > _speech.Length)
+                    int capacity = Rate * MaxSeconds;
+                    if (!Radio)
                     {
-                        Array.Resize(ref _speech, Math.Min(capacity, Math.Max(end, _speech.Length * 2)));
+                        int plain = Math.Min(samples.Length, capacity - _count);
+                        if (plain <= 0)
+                        {
+                            return;
+                        }
+
+                        int plainEnd = _count + plain;
+                        if (plainEnd > _filtered.Length)
+                        {
+                            Array.Resize(ref _filtered,
+                                         Math.Min(capacity, Math.Max(plainEnd, _filtered.Length * 2)));
+                        }
+
+                        Array.Copy(samples, 0, _filtered, _count, plain);
+                        _count = plainEnd;
+                        FadeIn();
+                        return;
                     }
 
-                    Array.Copy(samples, 0, _speech, _speechCount, count);
-                }
+                    int count = Math.Min(samples.Length, capacity - _speechCount);
+                    if (count <= 0)
+                    {
+                        return;
+                    }
 
-                _speechCount += count;
-                if (Radio)
-                {
+                    if (_speechCount == 0 && count == samples.Length)
+                    {
+                        _speech = samples;
+                    }
+                    else
+                    {
+                        int end = _speechCount + count;
+                        if (end > _speech.Length)
+                        {
+                            Array.Resize(ref _speech, Math.Min(capacity, Math.Max(end, _speech.Length * 2)));
+                        }
+
+                        Array.Copy(samples, 0, _speech, _speechCount, count);
+                    }
+
+                    _speechCount += count;
                     Extend();
                 }
             }
@@ -85,27 +129,71 @@ namespace MissionGunner
             /// <summary>The line is complete, so the squelch tail can be produced.</summary>
             internal void Finish()
             {
-                _finished = true;
-                if (Radio)
+                lock (_lock)
                 {
-                    Extend();
+                    if (_finished)
+                    {
+                        return;
+                    }
+
+                    _finished = true;
+                    if (Radio)
+                    {
+                        Extend();
+                    }
+
+                    // The voice stops at the end of the line, so leave it at silence rather
+                    // than at whatever sample the recording happened to end on.
+                    int fade = Math.Min(_fade, _count);
+                    for (int i = 0; i < fade; i++)
+                    {
+                        _filtered[_count - fade + i] *= 1f - (i + 1) / (float)(fade + 1);
+                    }
                 }
             }
 
-            /// <summary>A copy of <paramref name="count"/> samples starting at <paramref name="from"/>.</summary>
-            internal float[] Slice(int from, int count)
+            /// <summary>
+            /// Fills the engine's request from where the last one stopped, so the waveform
+            /// runs on unbroken across the blocks that arrived in between. Silence past the
+            /// end of what has been produced so far, never a repeat of earlier audio.
+            /// </summary>
+            internal void Read(float[] data)
             {
-                var slice = new float[count];
-                if (Radio)
+                lock (_lock)
                 {
-                    Array.Copy(_filtered, from, slice, 0, count);
+                    int available = Math.Min(data.Length, _count - _read);
+                    if (available > 0)
+                    {
+                        Array.Copy(_filtered, _read, data, 0, available);
+                        _read += available;
+                    }
+
+                    int missing = data.Length - available;
+                    if (missing <= 0)
+                    {
+                        return;
+                    }
+
+                    Array.Clear(data, available, missing);
+
+                    // Silence after the last sample is the end of the line, not a stall.
+                    if (!_finished)
+                    {
+                        _starved += missing;
+                    }
                 }
-                else
+            }
+
+            /// <summary>Ramps the start of the line up from silence, once, as it arrives.</summary>
+            private void FadeIn()
+            {
+                int fade = Math.Min(_fade, _count);
+                for (int i = _fadedIn; i < fade; i++)
                 {
-                    Array.Copy(_speech, from, slice, 0, count);
+                    _filtered[i] *= (i + 1) / (float)(_fade + 1);
                 }
 
-                return slice;
+                _fadedIn = fade;
             }
 
             private void Extend()
@@ -131,6 +219,7 @@ namespace MissionGunner
                 }
 
                 _count = target;
+                FadeIn();
             }
         }
     }

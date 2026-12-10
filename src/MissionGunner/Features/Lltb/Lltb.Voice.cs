@@ -17,7 +17,9 @@ namespace MissionGunner
     /// on the right. Squadmates talk over each other the way they would in a firefight: up
     /// to <see cref="VoiceOverlap"/> lines play at once. Nobody talks over themselves - a squadmate's
     /// next line waits until their last one is finished - and a line that waited too long to be
-    /// spoken is dropped as stale. Playback starts once the complete line is available.
+    /// spoken is dropped as stale. Playback starts as soon as a line has a little audio, on one
+    /// streaming clip the engine keeps reading from while the rest is synthesised, so a
+    /// transmission is a single voice and a single unbroken waveform.
     ///
     /// Each actor has two voices, from a calm and a stressed recording. Contact and incoming-fire
     /// reports use the stressed one, orders the calm one. Turning off <see cref="VoiceStressed"/>
@@ -44,12 +46,9 @@ namespace MissionGunner
         private const float StaleSeconds = 8f;
 
         // Playback starts once this much of a line is ready, so a transmission begins well
-        // before its synthesis finishes.
-        private const float StartSeconds = 0.35f;
-
-        // Upper bound on one scheduled block, so a burst of ready audio cannot build a
-        // clip larger than a transmission ever gets.
-        private const float MaxBlockSeconds = 2f;
+        // before its synthesis finishes. The engine reads a little ahead of the playhead and
+        // the server runs several times faster than realtime, so the lead only grows.
+        private const float StartSeconds = 0.5f;
 
         private sealed class VoiceLine
         {
@@ -62,9 +61,8 @@ namespace MissionGunner
             internal bool Complete;
             internal bool Started;
             internal bool Spatial;
-            internal int Scheduled;
-            internal double NextDsp;
-            internal double EndDsp;
+            internal double StartDsp;
+            internal bool StarveWarned;
         }
 
         private static VoiceClient _voice;
@@ -78,7 +76,9 @@ namespace MissionGunner
         {
             internal VoiceLine Line;
             internal AudioSource Source;
-            internal double EndDsp;
+
+            // Held so the engine's callback is never collected while the clip plays.
+            internal AudioClip.PCMReaderCallback Reader;
         }
 
         private static readonly List<VoiceLine> VoiceLines = new List<VoiceLine>();
@@ -375,8 +375,9 @@ namespace MissionGunner
         }
 
         /// <summary>
-        /// Starts a line as soon as it has a little audio and plays each block as it
-        /// arrives, so a transmission begins long before its synthesis finishes.
+        /// Starts a line as soon as it has a little audio, on a clip the engine keeps pulling
+        /// from while the rest of the line is synthesised, so a transmission begins long
+        /// before its synthesis finishes and stays one unbroken voice.
         /// </summary>
         internal static void UpdateVoice()
         {
@@ -429,9 +430,10 @@ namespace MissionGunner
             {
                 var line = VoiceLines[i];
                 if (!CanHearVoice(line.Speaker, line.Platoon, hearsPlatoon) ||
+                    (line.Complete && line.Pcm == null) ||
                     (!line.Started && now - line.Requested > StaleSeconds) ||
                     (line.Started && !LineActive(line, dspNow)) ||
-                    (line.Started && !line.Complete && dspNow > line.EndDsp + 2.0))
+                    (line.Started && !line.Complete && dspNow > LineHeard(line) + 2.0))
                 {
                     DropLine(line);
                 }
@@ -447,32 +449,22 @@ namespace MissionGunner
             for (int i = 0; i < VoiceLines.Count; i++)
             {
                 var line = VoiceLines[i];
-                if (line.Pcm == null) { continue; }
+                if (line.Pcm == null || line.Started) { continue; }
+                if (!line.Complete && line.Pcm.Count < line.Pcm.Rate * StartSeconds) { continue; }
+                if (active >= overlap || IsTalking(line.Speaker)) { continue; }
 
-                if (!line.Started)
-                {
-                    if (!line.Complete && line.Pcm.Count < line.Pcm.Rate * StartSeconds) { continue; }
-                    if (active >= overlap || IsTalking(line.Speaker)) { continue; }
-
-                    line.Started = true;
-                    line.Spatial = line.Radio && !hearsPlatoon &&
-                        Mutators.Bool(Mutators.Feature.Voices, RadioLocalization.SpatialId, true);
-                    line.NextDsp = dspNow + 0.05;
-                    line.EndDsp = line.NextDsp;
-                    active++;
-                }
-
-                Pump(line, dspNow);
+                Play(line, hearsPlatoon, dspNow);
+                active++;
             }
 
-            for (int i = VoicePlaying.Count - 1; i >= 0; i--)
+            for (int i = 0; i < VoicePlaying.Count; i++)
             {
                 var playing = VoicePlaying[i];
-                if (dspNow >= playing.EndDsp)
+                if (!playing.Line.StarveWarned && playing.Line.Pcm.Starved > 0)
                 {
-                    StopVoiceSource(playing.Source);
-                    VoicePlaying.RemoveAt(i);
-                    continue;
+                    playing.Line.StarveWarned = true;
+                    MissionGunnerPlugin.Log.LogWarning("voice: line " + playing.Line.Id +
+                        " ran dry; the engine asked for more audio than the server had ready");
                 }
 
                 playing.Source.volume = VoiceVolume.Value;
@@ -489,11 +481,20 @@ namespace MissionGunner
         {
             if (!line.Started) { return false; }
             if (!line.Complete) { return true; }
-            if (line.Pcm != null && line.Scheduled < line.Pcm.Count) { return true; }
-            return dspNow < line.EndDsp;
+            return dspNow < LineHeard(line);
         }
 
-        /// <summary>Drops a line and everything it has already scheduled.</summary>
+        /// <summary>
+        /// When the audio this line has produced so far runs out, on the audio clock. Samples
+        /// the engine had to fill with silence last as long as any other.
+        /// </summary>
+        private static double LineHeard(VoiceLine line)
+        {
+            var pcm = line.Pcm;
+            return line.StartDsp + (pcm.Count + pcm.Starved) / (double)pcm.Rate;
+        }
+
+        /// <summary>Drops a line and stops the voice that is playing it.</summary>
         private static void DropLine(VoiceLine line)
         {
             for (int i = VoicePlaying.Count - 1; i >= 0; i--)
@@ -568,23 +569,23 @@ namespace MissionGunner
             return Roster.Contains(speaker.actorIndex);
         }
 
-        private static void Pump(VoiceLine line, double dspNow)
-        {
-            int available = line.Pcm.Count - line.Scheduled;
-            if (available <= 0) { return; }
-
-            int count = Math.Min(available, (int)(line.Pcm.Rate * MaxBlockSeconds));
-            float[] samples = line.Pcm.Slice(line.Scheduled, count);
-            line.Scheduled += count;
-            Schedule(line, samples, line.Pcm.Rate, dspNow);
-        }
-
-        /// <summary>One block of a line, queued on the audio thread behind the last one.</summary>
-        private static void Schedule(VoiceLine line, float[] samples, int rate, double dspNow)
+        /// <summary>
+        /// One transmission on one voice. The clip is a stream the engine reads from the
+        /// buffer as it plays, so blocks that arrive later join the waveform already sounding
+        /// instead of starting a voice of their own and cutting it.
+        /// </summary>
+        private static void Play(VoiceLine line, bool hearsPlatoon, double dspNow)
         {
             bool radio = line.Radio;
-            var clip = AudioClip.Create("MissionGunner voice", samples.Length, 1, rate, false);
-            clip.SetData(samples, 0);
+            var pcm = line.Pcm;
+            line.Started = true;
+            line.Spatial = radio && !hearsPlatoon &&
+                Mutators.Bool(Mutators.Feature.Voices, RadioLocalization.SpatialId, true);
+            line.StartDsp = dspNow + 0.05;
+
+            AudioClip.PCMReaderCallback reader = pcm.Read;
+            var clip = AudioClip.Create("MissionGunner voice", pcm.Rate * VoicePcmBuffer.MaxSeconds,
+                                        1, pcm.Rate, true, reader);
             var source = new GameObject("MissionGunner voice").AddComponent<AudioSource>();
             source.playOnAwake = false;
             source.clip = clip;
@@ -611,14 +612,9 @@ namespace MissionGunner
                 source.panStereo = RadioLocalization.Pan(line.Platoon);
             }
 
-            // Back to back with the block before it, and never in the past, so a line that
-            // fell behind the audio clock gets a small gap rather than a burst.
-            double start = Math.Max(line.NextDsp, dspNow + 0.02);
-            source.PlayScheduled(start);
-            double end = start + samples.Length / (double)rate;
-            line.NextDsp = end;
-            line.EndDsp = end;
-            VoicePlaying.Add(new PlayingLine { Line = line, Source = source, EndDsp = end });
+            // Far enough ahead that the engine has the voice ready when its turn comes.
+            source.PlayScheduled(line.StartDsp);
+            VoicePlaying.Add(new PlayingLine { Line = line, Source = source, Reader = reader });
         }
 
         /// <summary>An RBJ cookbook biquad filter, Butterworth Q.</summary>
