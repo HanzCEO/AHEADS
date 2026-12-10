@@ -8,18 +8,14 @@ namespace MissionGunner
     /// The bag the player packs before spawning.
     ///
     /// Ravenfield's loadout screen fills five weapon slots and nothing else. Anything a soldier
-    /// carries besides a weapon, a dressing or a spare magazine, had no way to be chosen at all.
-    /// This is the missing half. A Bags button under the native loadout opens a small editor, the
-    /// player spends points on supplies. The kit is issued into the backpack on every spawn.
+    /// carries besides a weapon had no way to be chosen at all. This is the missing half. A Bags
+    /// button under the native loadout opens the bag screen, the player spends points on supplies.
+    /// The kit is issued into the backpack on every spawn.
     ///
-    /// Two kinds of thing go in it.
-    ///
-    ///   * <b>Bag items.</b> A dressing is an entry in the same 6x6 grid the in-match backpack uses,
-    ///     which packs the bag the way it is later looted.
-    ///   * <b>Magazines.</b> A magazine is not a loose item here. It is one whole spare magazine for
-    ///     one weapon entry, issued straight into that weapon's reserve at spawn, where the magazine
-    ///     HUD already draws it. A weapon the player is not carrying gets the magazine as a bag item
-    ///     instead, which means a loadout change after packing never loses anything.
+    /// Everything in it is an item in the same 6x6 grid the in-match backpack uses, which packs the
+    /// bag the way it is later looted. A dressing is one cell. A magazine is one cell too, because a
+    /// spare magazine is something a soldier carries, not a round count handed to the weapon. Using
+    /// it fills the weapon that takes it, and the magazine HUD takes over from there.
     ///
     /// The kit lives for the match, not the level. It survives a respawn and is cleared by the same
     /// reset that clears the ground. The points are a mutator setting. The size of a bag is
@@ -32,12 +28,6 @@ namespace MissionGunner
         internal const int ItemCost = 1;
         internal const int MagazineCost = 2;
 
-        internal sealed class MagazineChoice
-        {
-            internal WeaponManager.WeaponEntry Entry;
-            internal int Count;
-        }
-
         /// <summary>One row of the supplies list.</summary>
         internal struct CatalogItem
         {
@@ -47,11 +37,9 @@ namespace MissionGunner
             internal int Cost;
             internal int Count;
             internal InventoryItemDefinition Item;
-            internal WeaponManager.WeaponEntry Weapon;
         }
 
         private static readonly InventoryGrid Grid = new InventoryGrid();
-        private static readonly List<MagazineChoice> Chosen = new List<MagazineChoice>();
         private static KitView _view;
         private static GameObject _button;
         private static bool _warned;
@@ -75,17 +63,26 @@ namespace MissionGunner
             }
         }
 
-        internal static int Spent { get { return Grid.Entries.Count * ItemCost + MagazineCopies * MagazineCost; } }
-        internal static int Remaining { get { return Mathf.Max(0, Budget - Spent); } }
-
-        internal static int MagazineCopies
+        internal static int Spent
         {
             get
             {
                 int total = 0;
-                foreach (var choice in Chosen) { total += choice.Count; }
+                foreach (var entry in Grid.Entries) { total += Cost(entry.Item); }
                 return total;
             }
+        }
+
+        internal static int Remaining { get { return Mathf.Max(0, Budget - Spent); } }
+
+        /// <summary>
+        /// What one copy of an item costs. A magazine is a whole spare magazine and costs more than a
+        /// dressing. It also takes a cell in the grid, like anything else, which is what a bag of
+        /// magazines is.
+        /// </summary>
+        internal static int Cost(InventoryItemDefinition item)
+        {
+            return Magazines.IsMagazine(item) ? MagazineCost : ItemCost;
         }
 
         // ------------------------------------------------------------------ what the player can pick
@@ -117,19 +114,21 @@ namespace MissionGunner
         private static void AddMagazineRow(List<CatalogItem> rows, string slot, WeaponManager.WeaponEntry entry)
         {
             if (entry == null || !Magazines.Supports(entry)) { return; }
+            var definition = Magazines.Definition(entry);
+            if (definition == null) { return; }
             // Two gear slots can hold the same entry. Two identical rows would be one choice.
             foreach (var row in rows)
             {
-                if (row.Weapon == entry) { return; }
+                if (row.Item == definition) { return; }
             }
             rows.Add(new CatalogItem
             {
                 Name = string.IsNullOrEmpty(entry.name) ? "Magazine" : entry.name,
                 Detail = slot + " magazine, " + Magazines.Capacity(entry) + " rounds",
-                Icon = Ammunition.MagazineSprite(),
+                Icon = definition.Icon,
                 Cost = MagazineCost,
-                Count = CountMagazines(entry),
-                Weapon = entry
+                Count = CountItem(definition),
+                Item = definition
             });
         }
 
@@ -153,43 +152,10 @@ namespace MissionGunner
             return null;
         }
 
-        internal static int CountMagazines(WeaponManager.WeaponEntry entry)
-        {
-            var choice = Find(entry);
-            return choice != null ? choice.Count : 0;
-        }
-
-        /// <summary>
-        /// A line for the editor, naming every weapon the bag carries spare magazines for. Magazines
-        /// are issued into a weapon's reserve rather than carried as loose items, so they take no
-        /// grid space, and this is what says they were packed.
-        /// </summary>
-        internal static string MagazineSummary()
-        {
-            if (Chosen.Count == 0) { return "No magazines packed"; }
-            var text = new System.Text.StringBuilder("Magazines");
-            foreach (var choice in Chosen)
-            {
-                string name = choice.Entry != null && !string.IsNullOrEmpty(choice.Entry.name)
-                    ? choice.Entry.name : "weapon";
-                text.Append("    ").Append(name).Append(" x").Append(choice.Count);
-            }
-            return text.ToString();
-        }
-
-        private static MagazineChoice Find(WeaponManager.WeaponEntry entry)
-        {
-            foreach (var choice in Chosen)
-            {
-                if (choice.Entry == entry) { return choice; }
-            }
-            return null;
-        }
-
-        /// <summary>Adds one bag item when the grid and the points allow it.</summary>
+        /// <summary>Adds one item when the grid and the points allow it.</summary>
         internal static bool AddItem(InventoryItemDefinition item)
         {
-            if (item == null || Remaining < ItemCost) { return false; }
+            if (item == null || Remaining < Cost(item)) { return false; }
             if (!Grid.TryAdd(new InventoryEntry { Item = item })) { return false; }
             Version++;
             return true;
@@ -202,37 +168,16 @@ namespace MissionGunner
             return true;
         }
 
-        /// <summary>Adds one whole spare magazine for a weapon.</summary>
-        internal static bool AddMagazine(WeaponManager.WeaponEntry entry)
-        {
-            if (!Magazines.Supports(entry) || Remaining < MagazineCost) { return false; }
-            var choice = Find(entry);
-            if (choice == null)
-            {
-                choice = new MagazineChoice { Entry = entry };
-                Chosen.Add(choice);
-            }
-            choice.Count++;
-            Version++;
-            return true;
-        }
-
-        internal static bool RemoveMagazine(WeaponManager.WeaponEntry entry)
-        {
-            var choice = Find(entry);
-            if (choice == null) { return false; }
-            choice.Count--;
-            if (choice.Count <= 0) { Chosen.Remove(choice); }
-            Version++;
-            return true;
-        }
-
         // ------------------------------------------------------------------ issuing the kit
 
         /// <summary>
         /// Puts the packed bag on a freshly spawned player. Called from the game's own
         /// <c>Actor.SpawnAt</c> postfix. That runs after the loadout weapons exist and before the
         /// first frame of the spawn.
+        ///
+        /// Every packed thing is a backpack item, magazines included. A magazine in the bag is a
+        /// magazine the soldier is carrying, not a round count added to the weapon, and using it
+        /// fills the weapon that takes it.
         ///
         /// The bag is merged rather than emptied first. On a respawn after death the game has
         /// already dropped the old bag on the body, which leaves nothing to keep, but a spawn that
@@ -248,26 +193,6 @@ namespace MissionGunner
                 var entry = new InventoryEntry { Item = stored.Item, Weapon = stored.Weapon, Ammo = stored.Ammo };
                 if (Inventory.StoreKitEntry(entry)) { continue; }
                 MissionGunnerPlugin.Log.LogInfo("loadout kit: the bag has no room for " + NameOf(entry));
-            }
-
-            foreach (var choice in Chosen)
-            {
-                Issue(player, choice);
-            }
-        }
-
-        private static void Issue(Actor player, MagazineChoice choice)
-        {
-            var weapon = Magazines.Equipped(player, choice.Entry);
-            int capacity = Magazines.Capacity(choice.Entry);
-            if (capacity <= 0) { return; }
-            for (int i = 0; i < choice.Count; i++)
-            {
-                if (weapon != null && Ammunition.AddMagazine(weapon, capacity) > 0) { continue; }
-
-                // The weapon is not in the hands any more. The magazine waits in the bag.
-                var definition = Magazines.Definition(choice.Entry);
-                if (definition == null || !Inventory.StoreKitEntry(new InventoryEntry { Item = definition })) { return; }
             }
         }
 
@@ -406,30 +331,9 @@ namespace MissionGunner
         internal static void OpenEditor()
         {
             if (!Inventory.On) { return; }
-            PruneChosen();
             if (_view == null || !_view.Alive) { _view = new KitView(); }
             SetNativePanel(false);
             _view.Show();
-        }
-
-        /// <summary>
-        /// Drops magazines chosen for a weapon that is no longer in the loadout. The points come
-        /// back, which means changing a weapon before deploying never costs the bag part of its
-        /// budget.
-        /// </summary>
-        private static void PruneChosen()
-        {
-            var ui = LoadoutUi.instance;
-            if (ui == null || ui.loadout == null) { return; }
-            var loadout = ui.loadout;
-            for (int i = Chosen.Count - 1; i >= 0; i--)
-            {
-                var entry = Chosen[i].Entry;
-                if (entry == loadout.primary || entry == loadout.secondary || entry == loadout.gear1 ||
-                    entry == loadout.gear2 || entry == loadout.gear3) { continue; }
-                Chosen.RemoveAt(i);
-                Version++;
-            }
         }
 
         internal static void CloseEditor()
@@ -478,9 +382,8 @@ namespace MissionGunner
         /// <summary>A new match, or the feature switched off. The bag is empty and the editor is shut.</summary>
         internal static void Reset()
         {
-            if (Grid.Entries.Count > 0 || Chosen.Count > 0) { Version++; }
+            if (Grid.Entries.Count > 0) { Version++; }
             Grid.Entries.Clear();
-            Chosen.Clear();
             if (_view != null) { _view.Destroy(); }
             _view = null;
             _warned = false;

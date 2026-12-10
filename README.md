@@ -1607,18 +1607,18 @@ Two things can be packed.
 them means no self-treatment unless you find some on a body.
 - **Magazines.** Two points each, one whole spare magazine for one weapon in the loadout. The
 weapon's own round count sets the size. A modded rifle therefore works the same as a vanilla one.
-The magazine is issued straight into that weapon's reserve at spawn and drawn by the magazine HUD.
-Magazines take no room in the grid, so a line under the grid names the weapons you packed for and how
-many each. If the weapon is no longer in your hands at spawn, the magazine waits in the bag as an
-item instead, and right-clicking it fills the matching weapon.
+A magazine is an item, the same as a dressing. It takes a cell in the grid, it goes into your
+backpack on spawn, and it drops with the rest of your kit when you die. Using it loads it into the
+matching weapon, where the magazine HUD takes over. A magazine for a weapon you are not carrying
+stays in the bag until you are.
 
-The budget is the **Bag points** setting, ten by default. A loadout change clears the magazines
-chosen for the weapon that left and gives the points back.
+The budget is the **Bag points** setting, ten by default. Points are only spent on what is in the
+grid, so taking something back always gives its points back.
 
 The vanilla **medipack** and **ammo box** are no longer offered to the player. Both are area supplies
 with their own economy. A medipack heals everyone within six metres every three seconds. The bag
-replaces them. Bots keep both. They now also carry a dressing or two and one spare magazine in the
-primary, which drop with the body.
+replaces them. Bots keep both. They now also carry a dressing or two and one spare magazine for
+their primary, all of it on the body to be searched.
 
 Drag any item into any equipment slot. The primary and sidearm slots each hold one item of any
 size. In the gear row, an item uses adjacent slots based on the larger of its width and height, up
@@ -1843,11 +1843,10 @@ with AHEADS Ammunition. The migration carries over the settings for skipping emp
 Explicitly selecting AHEADS Ammunition uses its own settings. For a local copy of Magazine Nextgen,
 switch its entry off in the picker and enable AHEADS Ammunition.
 
-Magazines can also be packed before spawning, in the **Bags** panel under the loadout. Each one is a
-whole spare magazine for one weapon entry, issued into that weapon's reserve at spawn and drawn as
-its own icon on the magazine HUD. A magazine that does not match the weapon in your hands becomes a
-backpack item instead, and right-clicking it fills the matching weapon. The vanilla ammo box is no
-longer offered to the player, because the magazines replace it. Bots still carry theirs.
+Magazines can also be packed before spawning, in the **Bags** screen under the loadout. Each one is a
+whole spare magazine for one weapon entry, carried as a backpack item and drawn as its own icon on
+the magazine HUD once it is loaded into the matching weapon. The vanilla ammo box is no longer
+offered to the player, because the magazines replace it. Bots still carry theirs.
 
 Each weapon starts with one loaded magazine plus its starting reserve divided by its magazine
 capacity. A remainder gives one partially filled spare. Each tracked magazine keeps its HUD

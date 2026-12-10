@@ -28,7 +28,6 @@ namespace MissionGunner
             private const float Padding = 14f;
             private const float Gap = 18f;
             private const float RowHeight = 68f;
-            private const float MagazineLine = 30f;
             private const float MinusWidth = 30f;
             private const float CountWidth = 54f;
             private const float CostWidth = 118f;
@@ -51,7 +50,6 @@ namespace MissionGunner
             private readonly Panel _catalog;
             private readonly RectTransform _grid;
             private readonly Image[] _cells = new Image[InventoryGrid.Columns * InventoryGrid.Rows];
-            private readonly Text _magazines;
             private readonly Text _status;
             private readonly List<KitTile> _tiles = new List<KitTile>();
             private readonly List<Row> _rows = new List<Row>();
@@ -101,8 +99,6 @@ namespace MissionGunner
                 {
                     _cells[i] = TacticalOverlay.Block(_grid, "Cell", TacticalOverlay.Well);
                 }
-                _magazines = TacticalOverlay.SingleLine(_bag.Root, "Magazines", 14, TacticalOverlay.Accent,
-                    TextAnchor.MiddleLeft);
 
                 _status = TacticalOverlay.SingleLine(root, "Status", 15, TacticalOverlay.Muted, TextAnchor.MiddleLeft);
             }
@@ -170,7 +166,7 @@ namespace MissionGunner
 
                 float bagWidth = Mathf.Min(width * 0.55f, InventoryGrid.Columns * 96f + 2f * Padding + 6f);
                 _cell = Mathf.Max(1f, Mathf.Floor(Mathf.Min(
-                    (bodyHeight - PanelHead - Padding - MagazineLine) / InventoryGrid.Rows,
+                    (bodyHeight - PanelHead - Padding) / InventoryGrid.Rows,
                     (bagWidth - 2f * Padding) / InventoryGrid.Columns)));
                 bagWidth = InventoryGrid.Columns * _cell + 2f * Padding + 6f;
                 float catalogWidth = Mathf.Max(220f, width - bagWidth - Gap);
@@ -186,8 +182,6 @@ namespace MissionGunner
 
                 TacticalOverlay.Place(_grid, new Rect(Padding, PanelHead,
                     InventoryGrid.Columns * _cell, InventoryGrid.Rows * _cell));
-                TacticalOverlay.Place(_magazines.rectTransform, new Rect(Padding,
-                    PanelHead + InventoryGrid.Rows * _cell + 6f, bagWidth - 2f * Padding, MagazineLine - 6f));
                 for (int i = 0; i < _cells.Length; i++)
                 {
                     TacticalOverlay.Place(_cells[i].rectTransform, CellRect(i % InventoryGrid.Columns,
@@ -225,8 +219,6 @@ namespace MissionGunner
             {
                 RebuildTiles();
                 RebuildRows();
-                _magazines.text = MagazineSummary();
-                _magazines.color = MagazineCopies > 0 ? TacticalOverlay.Accent : TacticalOverlay.Muted;
                 _built = Version;
             }
 
@@ -269,18 +261,16 @@ namespace MissionGunner
             {
                 if (Remaining < item.Cost)
                 {
-                    Notice(item.Weapon != null ? "Not enough points for a magazine" : "Not enough points for a dressing");
+                    Notice("Not enough points for " + (item.Cost == 1 ? "another dressing" : "another magazine"));
                     return;
                 }
-                bool added = item.Weapon != null ? AddMagazine(item.Weapon) : AddItem(item.Item);
-                if (added) { return; }
+                if (AddItem(item.Item)) { return; }
                 Notice("The bag has no room for another item");
             }
 
             private void Remove(CatalogItem item)
             {
-                if (item.Weapon != null) { RemoveMagazine(item.Weapon); }
-                else { RemoveItem(FindItem(item.Item)); }
+                RemoveItem(FindItem(item.Item));
             }
 
             private void Remove(InventoryEntry entry)
@@ -478,7 +468,7 @@ namespace MissionGunner
 
                 internal void Refresh()
                 {
-                    int count = _item.Weapon != null ? CountMagazines(_item.Weapon) : CountItem(_item.Item);
+                    int count = CountItem(_item.Item);
                     _count.text = count > 0 ? "x" + count : "";
                     _cost.text = _item.Cost + (_item.Cost == 1 ? " point" : " points");
                     bool afford = Remaining >= _item.Cost;

@@ -69,6 +69,15 @@ namespace MissionGunner
             return definition;
         }
 
+        /// <summary>
+        /// Whether an item is a magazine. The category is the mark, so the answer survives a reset
+        /// that drops the cached definitions while an item is still lying on the ground.
+        /// </summary>
+        internal static bool IsMagazine(InventoryItemDefinition item)
+        {
+            return item != null && item.Category == Category;
+        }
+
         private static string NameOf(WeaponManager.WeaponEntry entry)
         {
             return string.IsNullOrEmpty(entry.name) ? "Weapon" : entry.name;
