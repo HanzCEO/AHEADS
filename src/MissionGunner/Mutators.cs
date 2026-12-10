@@ -778,6 +778,7 @@ namespace MissionGunner
                     fields.Add(Checkbox(Injuries.MedicalId, "Medical supplies required to treat wounds", order++, true));
                     fields.Add(Checkbox(Injuries.RescueId, "Bots rescue casualties", order++, true));
                     fields.Add(Slider(Injuries.VarietyId, "Bullet damage variation", order++, 0.12f, 0f, 0.35f, false));
+                    fields.Add(Slider(Injuries.DownChanceId, "Chance a hit knocks an actor down", order++, Injuries.DefaultDownChance, 0f, 0.5f, false));
                     break;
 
                 case Feature.Fragmentation:

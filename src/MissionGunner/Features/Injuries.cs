@@ -11,7 +11,11 @@ namespace MissionGunner
         internal const string MedicalId = "medicalTreatment";
         internal const string RescueId = "aiRescue";
         internal const string VarietyId = "damageVariation";
+        internal const string DownChanceId = "knockdownChance";
         internal const string ShellShockId = "shellShock";
+
+        /// <summary>Chance that one damaging hit puts an actor on the ground with health to spare.</summary>
+        internal const float DefaultDownChance = 0.08f;
         private const Mutators.Feature Feature = Mutators.Feature.Injuries;
         private const int Cover = 32769 | (1 << 12);
         private const float AidReach = 2.6f;
@@ -49,6 +53,7 @@ namespace MissionGunner
             internal bool Valid;
             internal bool Limb;
             internal bool Grazed;
+            internal bool Knockdown;
             internal Region Region;
             internal float InjuryDamage;
             internal float BeforeHealth;
@@ -262,7 +267,17 @@ namespace MissionGunner
                     else if (!actor.isInvulnerable)
                     {
                         float loss = wounds.Bleeding * elapsed;
-                        if (actor.health > loss) { actor.SetHealth(actor.health - loss); }
+                        // A casualty on the ground has until DownUntil to be reached. Bleeding takes
+                        // them down to one point and holds them there, because the timer, not the
+                        // loss of blood, is what ends a downed actor. Without this a rifle burst
+                        // left a few points of health and the 55 second window never happened.
+                        if (wounds.DownUntil > 0f)
+                        {
+                            float next = actor.health - loss;
+                            if (next > 1f) { actor.SetHealth(next); }
+                            else { actor.SetHealth(Mathf.Min(actor.health, 1f)); }
+                        }
+                        else if (actor.health > loss) { actor.SetHealth(actor.health - loss); }
                         else { BleedOut(actor, wounds); }
                     }
                 }
@@ -525,6 +540,11 @@ namespace MissionGunner
                 {
                     damage *= __state.Grazed ? 0.32f : 0.75f;
                 }
+                // Any solid hit can put an actor down while they still have health left. This is
+                // what makes a casualty something to reach rather than a death that already
+                // happened. A graze is a scratch and never knocks anyone over.
+                __state.Knockdown = !__state.Grazed &&
+                    Random.value < Mutators.Range(Feature, DownChanceId, DefaultDownChance);
                 if (__state.Limb || (__state.Region == Region.Core && !info.isCriticalHit &&
                     __instance.health > 1f && !IsDowned(__instance)))
                 {
@@ -554,10 +574,18 @@ namespace MissionGunner
                 float rate = __state.Grazed ? 0.14f : Mathf.Clamp(__state.InjuryDamage * 0.053f, 0.25f, 4.5f);
                 if (__instance.health <= 1.01f) { rate = Mathf.Min(rate, 0.25f); }
                 wounds.Bleeding = Mathf.Min(7f, Mathf.Max(wounds.Bleeding, rate) + rate * 0.15f);
-                if (__instance.health <= 1.01f && wounds.DownUntil <= 0f)
+                if (wounds.DownUntil > 0f) { return; }
+
+                if (__instance.health <= 1.01f)
                 {
                     // Give allies time to reach a new casualty. Further wounds shorten that window.
                     __instance.SetHealth(Mathf.Max(__instance.health, __instance.maxHealth * 0.08f));
+                    Down(__instance, wounds, Time.time + BleedoutSeconds, false);
+                }
+                else if (__state.Knockdown)
+                {
+                    // Down on a solid hit, health untouched. The casualty lies there until treated
+                    // or until the window runs out.
                     Down(__instance, wounds, Time.time + BleedoutSeconds, false);
                 }
             }

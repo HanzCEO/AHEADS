@@ -1863,6 +1863,13 @@ treated or until they bleed out. Set the player's dominant hand to right, left, 
 Losing the supporting arm increases recoil, and leg loss slows movement. Bullet damage variation
 is configurable on the same mutator.
 
+Any solid hit can also knock an actor down while they still have most of their health, at the
+chance set by the mutator's "Chance a hit knocks an actor down" slider (eight percent by default,
+zero turns it off). A graze never does. An actor on the ground is alive, keeps their health, and
+lies there for 55 seconds. Bleeding cannot take them below one point during that window, so the
+timer is what ends a casualty, not the loss of blood. A second hit on a downed actor is not held
+back by any of this and still finishes them.
+
 Tap `N` while aiming at a nearby injured teammate to treat them. Treatment spends a carried
 field dressing or a medkit charge if medical supplies are required. When that requirement is off,
 bleeding also stops above 70% health. Hold `N` while aiming at a fallen actor to drag them.
