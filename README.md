@@ -1593,10 +1593,12 @@ footprint or slot fits before release. Hold the item and press `R` to rotate its
 
 ### Packing the bag before spawning
 
-A **Bags** button sits under the native loadout section, below the gear row. It opens the same 6 × 6
-backpack grid you get in the match, next to a list of supplies. Click a supply to pack one and click
-a packed item to take it back. The kit is issued into your backpack on every spawn. It drops with
-the rest of your kit when you die and is there again on the next life.
+A **Bags** button sits under the native loadout section, below the gear row. It opens a bag screen of
+its own, the same 6 × 6 backpack grid you get in the match, next to a list of supplies. The native
+loadout panel goes away while the bag is up and comes back when you close it, so nothing is hidden
+behind the buttons. Click a supply to pack one, click a bag item to take it back, or click the minus
+beside a supply to take one back that way. The kit is issued into your backpack on every spawn. It
+drops with the rest of your kit when you die and is there again on the next life.
 
 Two things can be packed.
 
@@ -1605,8 +1607,9 @@ them means no self-treatment unless you find some on a body.
 - **Magazines.** Two points each, one whole spare magazine for one weapon in the loadout. The
 weapon's own round count sets the size. A modded rifle therefore works the same as a vanilla one.
 The magazine is issued straight into that weapon's reserve at spawn and drawn by the magazine HUD.
-If the weapon is no longer in your hands at spawn, the magazine waits in the bag as an item instead,
-and right-clicking it fills the matching weapon.
+Magazines take no room in the grid, so a line under the grid names the weapons you packed for and how
+many each. If the weapon is no longer in your hands at spawn, the magazine waits in the bag as an
+item instead, and right-clicking it fills the matching weapon.
 
 The budget is the **Bag points** setting, ten by default. A loadout change clears the magazines
 chosen for the weapon that left and gives the points back.

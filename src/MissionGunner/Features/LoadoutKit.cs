@@ -55,8 +55,15 @@ namespace MissionGunner
         private static KitView _view;
         private static GameObject _button;
         private static bool _warned;
+        private static int _closedFrame = -1;
 
         internal static IList<InventoryEntry> Items { get { return Grid.Entries; } }
+
+        /// <summary>
+        /// Bumped whenever the packed kit changes. The editor redraws on a new number instead of
+        /// comparing every item it draws, so a change made here is never missed on screen.
+        /// </summary>
+        internal static int Version { get; private set; }
 
         internal static int Budget
         {
@@ -135,10 +142,38 @@ namespace MissionGunner
             return total;
         }
 
+        /// <summary>The first packed copy of a definition, or null when the bag has none.</summary>
+        internal static InventoryEntry FindItem(InventoryItemDefinition item)
+        {
+            foreach (var entry in Grid.Entries)
+            {
+                if (entry.Item == item) { return entry; }
+            }
+            return null;
+        }
+
         internal static int CountMagazines(WeaponManager.WeaponEntry entry)
         {
             var choice = Find(entry);
             return choice != null ? choice.Count : 0;
+        }
+
+        /// <summary>
+        /// A line for the editor, naming every weapon the bag carries spare magazines for. Magazines
+        /// are issued into a weapon's reserve rather than carried as loose items, so they take no
+        /// grid space, and this is what says they were packed.
+        /// </summary>
+        internal static string MagazineSummary()
+        {
+            if (Chosen.Count == 0) { return "No magazines packed"; }
+            var text = new System.Text.StringBuilder("Magazines");
+            foreach (var choice in Chosen)
+            {
+                string name = choice.Entry != null && !string.IsNullOrEmpty(choice.Entry.name)
+                    ? choice.Entry.name : "weapon";
+                text.Append("    ").Append(name).Append(" x").Append(choice.Count);
+            }
+            return text.ToString();
         }
 
         private static MagazineChoice Find(WeaponManager.WeaponEntry entry)
@@ -154,12 +189,16 @@ namespace MissionGunner
         internal static bool AddItem(InventoryItemDefinition item)
         {
             if (item == null || Remaining < ItemCost) { return false; }
-            return Grid.TryAdd(new InventoryEntry { Item = item });
+            if (!Grid.TryAdd(new InventoryEntry { Item = item })) { return false; }
+            Version++;
+            return true;
         }
 
         internal static bool RemoveItem(InventoryEntry entry)
         {
-            return entry != null && Grid.Entries.Remove(entry);
+            if (entry == null || !Grid.Entries.Remove(entry)) { return false; }
+            Version++;
+            return true;
         }
 
         /// <summary>Adds one whole spare magazine for a weapon.</summary>
@@ -173,6 +212,7 @@ namespace MissionGunner
                 Chosen.Add(choice);
             }
             choice.Count++;
+            Version++;
             return true;
         }
 
@@ -182,6 +222,7 @@ namespace MissionGunner
             if (choice == null) { return false; }
             choice.Count--;
             if (choice.Count <= 0) { Chosen.Remove(choice); }
+            Version++;
             return true;
         }
 
@@ -317,11 +358,43 @@ namespace MissionGunner
             get { return _view != null; }
         }
 
+        /// <summary>
+        /// True on the frame the editor was closed. The game's own pause menu listens for the same
+        /// key, and the loadout screen does not shield it, so the frame of the close has to count as
+        /// ours as well as the frames the editor is up.
+        /// </summary>
+        internal static bool ClosedThisFrame
+        {
+            get { return _closedFrame == Time.frameCount; }
+        }
+
+        /// <summary>
+        /// Shows or puts away the native loadout panel. The bag editor is a screen of its own, so
+        /// the panel behind it goes away while it is up. This is the same call the game makes when
+        /// it shows its own weapon picker, and the canvas itself stays up, which keeps the loadout
+        /// screen open and the deploy button live.
+        /// </summary>
+        private static void SetNativePanel(bool visible)
+        {
+            var ui = LoadoutUi.instance;
+            if (ui == null || ui.loadoutContainer == null) { return; }
+            if (ui.loadoutContainer.gameObject.activeSelf == visible) { return; }
+            try
+            {
+                ui.SetLoadoutVisible(visible);
+            }
+            catch (System.Exception e)
+            {
+                MissionGunnerPlugin.Log.LogWarning("loadout kit: the loadout panel did not switch: " + e.Message);
+            }
+        }
+
         internal static void OpenEditor()
         {
             if (!Inventory.On) { return; }
             PruneChosen();
             if (_view == null || !_view.Alive) { _view = new KitView(); }
+            SetNativePanel(false);
             _view.Show();
         }
 
@@ -341,12 +414,15 @@ namespace MissionGunner
                 if (entry == loadout.primary || entry == loadout.secondary || entry == loadout.gear1 ||
                     entry == loadout.gear2 || entry == loadout.gear3) { continue; }
                 Chosen.RemoveAt(i);
+                Version++;
             }
         }
 
         internal static void CloseEditor()
         {
             if (_view != null) { _view.Hide(); }
+            _closedFrame = Time.frameCount;
+            SetNativePanel(true);
         }
 
         /// <summary>Polled with the rest of the overlays, from <see cref="HudRunner"/>'s Update.</summary>
@@ -359,7 +435,14 @@ namespace MissionGunner
             if (_view != null && !_view.Alive) { _view = null; }
             if (_view == null) { return; }
 
-            if (!loadoutOpen || !Inventory.On) { CloseEditor(); return; }
+            if (!loadoutOpen || !Inventory.On)
+            {
+                CloseEditor();
+                return;
+            }
+            // The game brings the panel back whenever it refreshes the screen. It goes away again
+            // while the bag is up, which is the point of the editor being a screen of its own.
+            SetNativePanel(false);
             if (Application.isFocused && AheadsInput.Pressed(AheadsInput.Action.Dismiss))
             {
                 CloseEditor();
@@ -371,11 +454,13 @@ namespace MissionGunner
         /// <summary>A new match, or the feature switched off. The bag is empty and the editor is shut.</summary>
         internal static void Reset()
         {
+            if (Grid.Entries.Count > 0 || Chosen.Count > 0) { Version++; }
             Grid.Entries.Clear();
             Chosen.Clear();
             if (_view != null) { _view.Destroy(); }
             _view = null;
             _warned = false;
+            SetNativePanel(true);
         }
     }
 }

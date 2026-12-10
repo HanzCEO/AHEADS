@@ -714,7 +714,8 @@ namespace MissionGunner
         {
             private static bool Prefix(ref bool __result)
             {
-                if (AheadsInputSection.BlocksPause || (AheadsInput.Pressed(AheadsInput.Action.Dismiss) &&
+                if (AheadsInputSection.BlocksPause || BlocksLoadoutDismiss() ||
+                    (AheadsInput.Pressed(AheadsInput.Action.Dismiss) &&
                     HudLayers.NativeScreen == HudScreen.Gameplay &&
                     (Inventory.CancelBackpackFromPause() || Lltb.CancelCommandMenuFromPause() || FieldMap.Cancel())))
                 {
@@ -722,6 +723,13 @@ namespace MissionGunner
                     return false;
                 }
                 return true;
+            }
+
+            // The bag editor is on the loadout screen, where the game does not shield the pause key.
+            private static bool BlocksLoadoutDismiss()
+            {
+                return AheadsInput.Pressed(AheadsInput.Action.Dismiss) &&
+                    (LoadoutKit.EditorOpen || LoadoutKit.ClosedThisFrame);
             }
         }
 
