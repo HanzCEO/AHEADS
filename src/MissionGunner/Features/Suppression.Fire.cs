@@ -42,6 +42,7 @@ namespace MissionGunner
         private sealed class BotState
         {
             internal float DownUntil;
+            internal float Pressure;
             internal float NextLaneCheck;
             internal Vector3 CheckedEnd;
             internal bool LaneHot;
@@ -184,6 +185,19 @@ namespace MissionGunner
                    Time.time < state.DownUntil;
         }
 
+        /// <summary>
+        /// How hard the fire on this bot is pressing it down, 0 to 1, or 0 when it is not
+        /// suppressed. Its marksmanship is degraded in proportion (see
+        /// <see cref="SuppressionResponse.ShakenSpread"/>): a man keeping his head down behind his
+        /// cover is firing blind over it, not aiming.
+        /// </summary>
+        internal static float Shaken(AiActorController bot)
+        {
+            BotState state;
+            if (!BotSuppressed(bot) || !Bots.TryGetValue(bot.GetInstanceID(), out state)) { return 0f; }
+            return Mathf.Clamp01(state.Pressure);
+        }
+
         private static void UpdateBots(float now)
         {
             if (now < _nextBotScan) { return; }
@@ -211,6 +225,9 @@ namespace MissionGunner
                 if (pressure < DuckThreshold) { continue; }
 
                 var state = StateFor(bot);
+                // Keep the strongest pressure across the suppression window: a weaker round
+                // arriving while the bot is still down must not make its aim better.
+                state.Pressure = now < state.DownUntil ? Mathf.Max(state.Pressure, pressure) : pressure;
                 if (now >= state.DownUntil && Diagnostic.Value && _loggedDown < 20)
                 {
                     _loggedDown++;
@@ -296,8 +313,14 @@ namespace MissionGunner
                 float freshness = Mathf.Clamp01(2f * (1f - age / memory));
                 float weight = SuppressionResponse.Proximity(distance, radius) * freshness;
                 if (weight <= second || (trace.ShotId == strongestShot && weight <= strongest)) { continue; }
+                // A round that stopped on a surface is heard through the cover that stopped it,
+                // so an impact suppresses without a clear line to it: rounds striking the sandbag
+                // in front of your face are the classic case. Demanding the line was what made
+                // fire into cover do nothing at all, because the bot's own cover is what blocked
+                // it. A round still in flight only cracks past an exposed ear, so it keeps the
+                // exposure test.
                 bool endImpact = trace.Stopped && (shotPoint - trace.To).sqrMagnitude < 0.0025f;
-                if (!Exposed(shotPoint, at, trace.To - trace.From, endImpact)) { continue; }
+                if (!endImpact && !Exposed(shotPoint, at, trace.To - trace.From, false)) { continue; }
 
                 // Adjacent samples from a single projectile can improve its score, but only a
                 // different projectile can corroborate a lane under sustained fire.

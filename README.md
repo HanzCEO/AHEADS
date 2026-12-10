@@ -1190,12 +1190,20 @@ A blast deafens through `FpsActorController.Deafen` and the game's deafened mix.
 `Ear Pro` (feature 9) shortens that effect.
 
 **Fire lanes.** Bots remember where hostile projectiles actually travelled. At the default 10 m
-fire-zone radius, one fresh, exposed round within about 7 m can make a bot stop and crouch.
-Repeated fire builds enough pressure farther out. Bots also check the next few
+fire-zone radius, one fresh round within about 7 m can make a bot stop and crouch. A round still in
+flight only counts if the bot has a clear line to it, but a round that has stopped counts wherever it
+landed inside the radius: the impact is heard through the cover that stopped it, so a burst into the
+sandbag in front of a bot suppresses it just as surely as a round cracking past its ear. Repeated
+fire builds enough pressure farther out. Bots also check the next few
 metres of their movement and wait at a lane under fire, even when their destination is farther
 away. They keep their path and resume when the lane clears or the crossing delay expires. A
 bot can take a route away from a hot lane, and cover moves, player move orders, and scripted
 paths take priority.
+
+A suppressed bot is also shaken: its own shot cone widens with the square of the pressure on it, up
+to three and a half times the weapon's spread. One round is a flinch, a sustained burst is a man
+firing blind over his cover. That is the point of suppression - the enemy's fire has to get worse
+while yours keeps him down.
 
 Friendly fire has no suppression effect. Explosive projectiles are handled by the blast effects.
 
@@ -1251,7 +1259,7 @@ Under `[Suppression]`.
 | `Concussion radius (metres)` | `20` | Ceiling on a blast's reach. Each explosion's own size decides the rest. |
 | `Bot fire-zone radius (metres)` | `10` | Maximum distance bots consider for ducking and crossing holds. 0 disables both. |
 | `Bot reluctance (seconds)` | `2.5` | Maximum delay at a crossing under fire. 0 disables crossing holds. |
-| `Bot time down (seconds)` | `1.6` | Time down under heavy fire. 0 disables ducking. |
+| `Bot time down (seconds)` | `1.6` | Time down and shaken under heavy fire. 0 disables both bot reactions. |
 | `Log diagnostics` | `false` | Logs concussions and every advance a bot holds off. |
 
 ### Squad guidance and support
@@ -2199,6 +2207,16 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 - `BotDirector` applies suppression to actual movement while retaining the nav path. Recent
   travel segments are merged per projectile and kept in a bounded buffer. Bot exposure and crossing
   checks run on short timers, with geometry queried only for nearby hostile traces.
+- A round still in flight is tested for exposure, because a supersonic crack only reaches an ear
+  along a clear line. A round that has stopped is not: the impact is heard through the cover that
+  stopped it. Requiring exposure for terminal impacts was the reason blind fire into a bot's cover
+  did nothing - the bot's own cover blocked the test - while a round cracking past in the open
+  worked. `FirePressure` therefore skips `Exposed` only for the final segment of a trace, and only
+  when the closest approach is that terminal point.
+- Suppression has to cost the suppressed bot something, or blind fire is only noise. A bot under
+  suppression has its shot cone widened through `Weapon.GetCurrentSpreadMagnitude`, scaled by the
+  square of the pressure (`SuppressionResponse.ShakenSpread`). The weapon's own spread is the only
+  per-shot error the AI has, so it is the honest lever. The player's spread is never touched.
 - The visor's line-of-sight check is its own `SightRules` ray pair, not `ActorManager.CanSeeRayTest`.
   the game's own test was the reason a target behind a wall could be marked, because its answer is
   cached and sampled with jittered endpoints. The visor raycasts both directions along the sight

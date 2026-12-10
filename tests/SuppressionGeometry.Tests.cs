@@ -65,6 +65,17 @@ internal static class SuppressionGeometryTests
         Check(fire.Startle < 0.2f && fire.Pressure > 0.85f, "the pulse clears before the sustained effect");
         for (int i = 1; i <= 300; i++) { fire.Advance(0.75f + i / 60f, 1f / 60f); }
         Check(fire.Startle == 0f && fire.Pressure == 0f, "the response fully releases after fire stops");
+
+        Check(SuppressionResponse.ShakenSpread(0f) == 1f &&
+              SuppressionResponse.ShakenSpread(-1f) == 1f &&
+              SuppressionResponse.ShakenSpread(2f) == SuppressionResponse.ShakenSpread(1f),
+              "a bot that is not suppressed fires with its own spread");
+        float flinch = SuppressionResponse.ShakenSpread(0.4f);
+        float pinned = SuppressionResponse.ShakenSpread(1f);
+        Check(flinch > 1f && flinch < 1.6f && pinned > 3f && pinned < 3.6f,
+              "a flinch widens the cone a little and a burst on the position widens it a lot");
+        Check(SuppressionResponse.ShakenSpread(0.7f) < (flinch + pinned) * 0.5f,
+              "the cone widens with the square of the pressure, not linearly");
     }
 
     private static void Check(bool condition, string description)

@@ -17,6 +17,24 @@ namespace MissionGunner
             return closeness * (1.42f - 0.42f * closeness);
         }
 
+        // How much a fully suppressed bot's shot cone widens, as a multiple of the weapon's own
+        // spread. Light fire only unsettles it; sustained fire makes its return fire useless.
+        private const float ShakenSpreadGain = 2.5f;
+
+        /// <summary>
+        /// The spread multiplier for a bot that is keeping its head down, 1 when it is not.
+        ///
+        /// Suppression has to cost the suppressed something, or blind fire is just noise: the
+        /// rounds cracking into his cover have to make his own fire worse. The cone widens with
+        /// the square of the pressure, so one round past his ear is a flinch and a burst on his
+        /// position is a man firing blind over his cover.
+        /// </summary>
+        internal static float ShakenSpread(float pressure)
+        {
+            pressure = Mathf.Clamp01(pressure);
+            return 1f + ShakenSpreadGain * pressure * pressure;
+        }
+
         // Only the strongest current pulse takes over the direction of the vignette.
         internal bool RegisterMiss(float strength, float now)
         {

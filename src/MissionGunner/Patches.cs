@@ -913,6 +913,25 @@ namespace MissionGunner
             }
         }
 
+        // Weapon.GetCurrentSpreadMagnitude: the only per-shot error the AI has is the weapon's own
+        // spread, so it is the honest lever for a bot that is keeping its head down. A suppressed
+        // bot fires blind over its cover instead of aiming. The player is never touched.
+        [HarmonyPatch(typeof(Weapon), "GetCurrentSpreadMagnitude")]
+        private static class SuppressedAiSpreadPatch
+        {
+            private static void Postfix(Weapon __instance, ref float __result)
+            {
+                if (!Suppression.On || __instance == null || __instance.user == null ||
+                    !__instance.user.aiControlled)
+                {
+                    return;
+                }
+
+                float shaken = Suppression.Shaken(__instance.user.controller as AiActorController);
+                if (shaken > 0f) { __result *= SuppressionResponse.ShakenSpread(shaken); }
+            }
+        }
+
         // ActorManager.Explode(ExplosionInfo, bool): the single funnel every blast goes through,
         // grenades, rockets and vehicle explosions alike. The prefix runs before the blast's damage,
         // so the still that is burned in is the frame the blast landed on.

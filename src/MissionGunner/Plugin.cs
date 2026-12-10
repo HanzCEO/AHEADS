@@ -489,8 +489,9 @@ namespace MissionGunner
             Suppression.BotDownSeconds = Mutators.Expose(Mutators.Feature.Suppression, "suppressionBotDownSeconds", Config.Bind(
                 "Suppression", "Bot time down (seconds)", 1.6f,
                 new ConfigDescription(
-                    "How long a bot stays low after close or sustained fire. Lighter fire " +
-                    "clears sooner. 0 disables ducking under fire.",
+                    "How long a bot stays low and shaken after close or sustained fire. Lighter " +
+                    "fire clears sooner. A suppressed bot also fires wide, in proportion to the " +
+                    "fire on it. 0 disables both bot reactions to fire.",
                     new AcceptableValueRange<float>(0f, 10f))));
 
             Visor.Enabled = Config.Bind(

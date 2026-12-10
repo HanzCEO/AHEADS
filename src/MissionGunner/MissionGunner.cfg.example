@@ -465,8 +465,9 @@ Bot reluctance (seconds) = 2.5
 # Default value: false
 Log diagnostics = false
 
-## How long a bot stays low after close or sustained fire. Lighter fire clears sooner.
-## 0 disables ducking under fire.
+## How long a bot stays low and shaken after close or sustained fire. Lighter fire clears sooner.
+## A suppressed bot also fires wide, in proportion to the fire on it. 0 disables both bot
+## reactions to fire.
 # Setting type: Single
 # Default value: 1.6
 # Acceptable value range: From 0 to 10
