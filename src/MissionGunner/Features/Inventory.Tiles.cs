@@ -170,28 +170,35 @@ namespace MissionGunner
             }
         }
 
-        private static Sprite GetItemSprite(InventoryItemDefinition definition, WeaponManager.WeaponEntry entry,
-            out Material material)
+    internal static Sprite GetItemSprite(InventoryItemDefinition definition, WeaponManager.WeaponEntry entry,
+        out Material material)
+    {
+        material = null;
+        if (definition != null && definition.Icon != null) { return definition.Icon; }
+        if (entry != null)
         {
-            material = null;
-            if (definition != null && definition.Icon != null) { return definition.Icon; }
-            if (entry != null)
+            Sprite sprite = entry.uiSprite;
+            if (sprite == null && entry.prefab != null)
             {
-                Sprite sprite = entry.uiSprite;
-                if (sprite == null && entry.prefab != null)
-                {
-                    var weapon = entry.prefab.GetComponent<Weapon>();
-                    if (weapon != null) { sprite = weapon.uiSprite; }
-                }
-                if (sprite != null)
-                {
-                    material = InventoryIcons.WeaponMaterial();
-                    if (material != null) { return sprite; }
-                }
-                return InventoryIcons.ForWeapon(entry.slot);
+                var weapon = entry.prefab.GetComponent<Weapon>();
+                if (weapon != null) { sprite = weapon.uiSprite; }
             }
-            return InventoryIcons.ForSupply(definition == FieldDressing);
+            if (sprite != null)
+            {
+                material = InventoryIcons.WeaponMaterial();
+                if (material != null) { return sprite; }
+            }
+            return InventoryIcons.ForWeapon(entry.slot);
         }
+        return InventoryIcons.ForSupply(definition == FieldDressing);
+    }
+
+    /// <summary>The icon a menu shows for an item, with no material to apply.</summary>
+    internal static Sprite IconFor(InventoryItemDefinition definition, WeaponManager.WeaponEntry entry)
+    {
+        Material material;
+        return GetItemSprite(definition, entry, out material);
+    }
     }
 
     internal sealed class InventoryTileInput : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler,

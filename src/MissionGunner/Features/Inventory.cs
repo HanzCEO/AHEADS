@@ -115,6 +115,7 @@ namespace MissionGunner
                 CloseBackpack();
                 Backpack.Entries.Clear();
                 ClearEquippedSupplies();
+                LoadoutKit.Reset();
                 if (Items.Count > 0)
                 {
                     Clear();
@@ -897,6 +898,7 @@ namespace MissionGunner
         {
             internal readonly List<WeaponManager.WeaponEntry> Entries = new List<WeaponManager.WeaponEntry>();
             internal readonly List<Ammo> Ammo = new List<Ammo>();
+            internal readonly List<InventoryEntry> Items = new List<InventoryEntry>();
             internal bool MedicalLoot;
         }
 
@@ -914,6 +916,8 @@ namespace MissionGunner
             if (silent || Enabled == null || !On || actor == null || actor.dead || !actor.aiControlled ||
                 actor.weapons == null)
             {
+                // A silent kill is the game taking a bot out of play. Its kit leaves with it.
+                BotKit.Forget(actor);
                 return null;
             }
 
@@ -937,7 +941,9 @@ namespace MissionGunner
             }
 
             drop.MedicalLoot = Random.value < 0.25f;
-            return drop.Entries.Count > 0 || drop.MedicalLoot ? drop : null;
+            var carried = BotKit.Take(actor);
+            if (carried != null) { drop.Items.AddRange(carried); }
+            return drop.Entries.Count > 0 || drop.MedicalLoot || drop.Items.Count > 0 ? drop : null;
         }
 
         /// <summary>Lays a dead bot's kit on the ground, after the game has finished killing it.</summary>
@@ -950,6 +956,15 @@ namespace MissionGunner
 
             Vector3 at = actor.Position();
             if (drop.MedicalLoot) { DropCustom(FieldDressing, 1, at); }
+
+            for (int i = 0; i < drop.Items.Count; i++)
+            {
+                var item = drop.Items[i];
+                if (item == null || item.Item == null) { continue; }
+                float angle = i * 2.1f + 0.7f;
+                var offset = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * (0.45f + 0.12f * i);
+                DropCustom(item.Item, 1, ShortOfWalls(at, at + offset));
+            }
 
             for (int i = 0; i < drop.Entries.Count; i++)
             {
@@ -1079,6 +1094,8 @@ namespace MissionGunner
             InventoryIcons.ResetWeaponMaterial();
             Backpack.Entries.Clear();
             ClearEquippedSupplies();
+            LoadoutKit.Reset();
+            Magazines.Reset();
             _useFootprints = null;
             SpentConsumables.Clear();
             Vicinity.Clear();

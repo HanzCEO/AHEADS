@@ -61,6 +61,7 @@ namespace MissionGunner
             ViewControls.Tick,
             WeaponHandling.Tick,
             Inventory.Tick,
+            LoadoutKit.Tick,
             FieldMap.Tick,
             Lltb.Tick,
             Platoon.Tick,

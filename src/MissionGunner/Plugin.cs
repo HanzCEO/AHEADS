@@ -715,6 +715,7 @@ namespace MissionGunner
             NerveSystem.Reset();
             Fx.Reset();
             Inventory.Reset();
+            BotKit.Reset();
             Penetration.Reset();
             BotDirector.Reset();
             SquadMap.Reset();

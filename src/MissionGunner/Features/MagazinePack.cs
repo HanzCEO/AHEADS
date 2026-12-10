@@ -13,7 +13,7 @@ namespace MissionGunner
         internal int Reserve { get; private set; }
         internal int Room { get { return (Count - 1) * Capacity - Reserve; } }
 
-        private readonly int[] _rounds;
+        private int[] _rounds;
 
         internal MagazinePack(int capacity, int count, int reserve)
         {
@@ -104,6 +104,23 @@ namespace MissionGunner
             }
             Reserve += rounds - remaining;
             return rounds - remaining;
+        }
+
+        /// <summary>
+        /// Appends one more magazine to the pack, filled with <paramref name="rounds"/>. This is a
+        /// magazine the soldier was issued, not rounds poured into the ones he already has. It takes
+        /// a new slot on the HUD and keeps its own round count. Returns the rounds added.
+        /// </summary>
+        internal int Add(int rounds)
+        {
+            if (Count >= MaxCount) { return 0; }
+            int amount = Math.Max(0, Math.Min(rounds, Capacity));
+            var grown = new int[Count + 1];
+            Array.Copy(_rounds, grown, _rounds.Length);
+            grown[_rounds.Length] = amount;
+            _rounds = grown;
+            Reserve += amount;
+            return amount;
         }
 
         internal void Drain(int rounds)

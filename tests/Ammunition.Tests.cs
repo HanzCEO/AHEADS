@@ -47,6 +47,17 @@ internal static class AmmunitionTests
         Equal(0, empty.Exchange(0, true, false, false), "no spares");
         Equal(0, empty.Supply(10), "no spare magazine capacity");
 
+        var issued = new MagazinePack(30, 1, 0);
+        Equal(30, issued.Add(30), "an issued magazine is full");
+        Equal(2, issued.Count, "an issued magazine takes its own slot");
+        Equal(30, issued.Reserve, "an issued magazine adds its rounds to reserve");
+        Equal(30, issued.RoundsAt(1), "the new magazine keeps its own round count");
+        Equal(0, issued.Room, "a full issued magazine leaves no loose room");
+        Equal(30, issued.Add(120), "a magazine cannot hold more than its capacity");
+        Equal(3, issued.Count, "two magazines were issued");
+        Equal(60, issued.Reserve, "reserve counts every issued magazine");
+        Equal(0, new MagazinePack(30, MagazinePack.MaxCount, 0).Add(30), "the pack stops at its slot limit");
+
         Equal(13, MagazinePack.DisplayCount(31, 360, 360), "AK107 displays the selected magazine and twelve spares");
         Equal(31, MagazinePack.DisplayRounds(31, 360, 10), "AK107's eleventh spare is full");
         Equal(19, MagazinePack.DisplayRounds(31, 360, 11), "AK107's twelfth spare is partial");

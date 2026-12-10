@@ -211,6 +211,47 @@ namespace MissionGunner
             return amount;
         }
 
+        /// <summary>
+        /// Issues one whole spare magazine, full, to a weapon. This is what the pre-spawn bag hands
+        /// over and what a magazine item does when it is used. It goes to a new magazine slot instead
+        /// of topping up the reserve.
+        ///
+        /// A weapon the magazine system does not track - an integral or single-shot one, or any
+        /// weapon while the feature is off - takes the rounds as ordinary reserve instead, which is
+        /// what the game itself would have done with the ammo box this replaces.
+        /// </summary>
+        internal static int AddMagazine(Weapon part, int rounds, Weapon root = null)
+        {
+            if (part == null || part.configuration == null || rounds <= 0) { return 0; }
+            if (part.configuration.ammo <= 0 || part.HasInfiniteSpareAmmo() || part.configuration.spareAmmo < 0)
+            {
+                return 0;
+            }
+
+            var pack = GetPack(part, root);
+            if (pack == null)
+            {
+                int plain = Math.Max(0, Math.Min(rounds, part.configuration.ammo));
+                if (plain == 0) { return 0; }
+                part.spareAmmo = Math.Max(0, part.spareAmmo) + plain;
+                return plain;
+            }
+
+            var state = StateOf(part);
+            if (!HasLiveCounters(state))
+            {
+                part.ammo = part.configuration.ammo;
+                part.spareAmmo = part.configuration.spareAmmo;
+                state.Deferred = true;
+            }
+
+            int added = pack.Add(rounds);
+            if (added <= 0) { return 0; }
+            part.spareAmmo = pack.Reserve;
+            if (state.Awoken) { Notify(part); }
+            return added;
+        }
+
         // Return true to let Ravenfield take rounds from its usual loose reserve.
         internal static bool UseNativeReload(Weapon part, int count)
         {

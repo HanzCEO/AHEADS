@@ -15,6 +15,7 @@ namespace MissionGunner
         private static readonly List<RawImage> MagazineImages = new List<RawImage>();
         private static RectTransform _magazineCanvas;
         private static Texture2D _magazineSilhouette;
+        private static Sprite _magazineSprite;
 
         internal static void HideHud()
         {
@@ -25,9 +26,50 @@ namespace MissionGunner
         {
             if (_magazineCanvas != null) { Object.Destroy(_magazineCanvas.gameObject); }
             if (_magazineSilhouette != null) { Object.Destroy(_magazineSilhouette); }
+            if (_magazineSprite != null) { Object.Destroy(_magazineSprite); }
             _magazineCanvas = null;
             _magazineSilhouette = null;
+            _magazineSprite = null;
             MagazineImages.Clear();
+        }
+
+        /// <summary>The same silhouette the HUD draws, as a sprite for menus and the inventory grid.</summary>
+        internal static Sprite MagazineSprite()
+        {
+            if (_magazineSprite != null) { return _magazineSprite; }
+            var texture = MagazineTexture();
+            if (texture == null) { return null; }
+            _magazineSprite = Sprite.Create(texture, new Rect(0f, 0f, texture.width, texture.height),
+                Vector2.one * 0.5f, 100f, 0, SpriteMeshType.FullRect);
+            _magazineSprite.hideFlags = HideFlags.HideAndDontSave;
+            return _magazineSprite;
+        }
+
+        private static Texture2D MagazineTexture()
+        {
+            if (_magazineSilhouette != null) { return _magazineSilhouette; }
+
+            byte[] png;
+            using (var stream = typeof(Ammunition).Assembly.GetManifestResourceStream(MagazineAsset))
+            using (var reader = new BinaryReader(stream))
+            {
+                png = reader.ReadBytes((int)stream.Length);
+            }
+
+            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, true)
+            {
+                name = "Magazine Nextgen Silhouette",
+                hideFlags = HideFlags.HideAndDontSave,
+                filterMode = FilterMode.Trilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            if (!texture.LoadImage(png, true))
+            {
+                Object.Destroy(texture);
+                throw new InvalidDataException("Could not decode the magazine silhouette.");
+            }
+            _magazineSilhouette = texture;
+            return _magazineSilhouette;
         }
 
         private static void ShowMagazineHud(MagazinePack pack, int count, int capacity, int reserve)
@@ -71,26 +113,9 @@ namespace MissionGunner
 
         private static void CreateMagazineHud()
         {
-            byte[] png;
-            using (var stream = typeof(Ammunition).Assembly.GetManifestResourceStream(MagazineAsset))
-            using (var reader = new BinaryReader(stream))
-            {
-                png = reader.ReadBytes((int)stream.Length);
-            }
-
-            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, true)
-            {
-                name = "Magazine Nextgen Silhouette",
-                hideFlags = HideFlags.HideAndDontSave,
-                filterMode = FilterMode.Trilinear,
-                wrapMode = TextureWrapMode.Clamp
-            };
-            if (!texture.LoadImage(png, true))
-            {
-                Object.Destroy(texture);
-                throw new InvalidDataException("Could not decode the magazine silhouette.");
-            }
-            _magazineSilhouette = texture;
+            if (_magazineCanvas != null) { return; }
+            // The texture loads first, so a decode failure leaves no half-built canvas behind.
+            MagazineTexture();
 
             var go = new GameObject("MissionGunner.Magazines", typeof(RectTransform), typeof(Canvas));
             go.SetActive(false);

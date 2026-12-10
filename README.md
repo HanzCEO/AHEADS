@@ -1583,6 +1583,31 @@ ammunition details. Drag between **Vicinity**, **Backpack**, and **Equipped** to
 drop an item. Each item needs its own space, including duplicates. The preview shows whether the
 footprint or slot fits before release. Hold the item and press `R` to rotate its footprint.
 
+### Packing the bag before spawning
+
+A **Bags** button sits under the native loadout section, below the gear row. It opens the same 6 × 6
+backpack grid you get in the match, next to a list of supplies. Click a supply to pack one and click
+a packed item to take it back. The kit is issued into your backpack on every spawn. It drops with
+the rest of your kit when you die and is there again on the next life.
+
+Two things can be packed.
+
+- **Field dressings.** One point each. They are what `N` spends to treat a wound. A bag without
+them means no self-treatment unless you find some on a body.
+- **Magazines.** Two points each, one whole spare magazine for one weapon in the loadout. The
+weapon's own round count sets the size. A modded rifle therefore works the same as a vanilla one.
+The magazine is issued straight into that weapon's reserve at spawn and drawn by the magazine HUD.
+If the weapon is no longer in your hands at spawn, the magazine waits in the bag as an item instead,
+and right-clicking it fills the matching weapon.
+
+The budget is the **Bag points** setting, ten by default. A loadout change clears the magazines
+chosen for the weapon that left and gives the points back.
+
+The vanilla **medipack** and **ammo box** are no longer offered to the player. Both are area supplies
+with their own economy. A medipack heals everyone within six metres every three seconds. The bag
+replaces them. Bots keep both. They now also carry a dressing or two and one spare magazine in the
+primary, which drop with the body.
+
 Drag any item into any equipment slot. The primary and sidearm slots each hold one item of any
 size. In the gear row, an item uses adjacent slots based on the larger of its width and height, up
 to all three gear slots. The preview highlights every slot it will occupy. Displaced items go into
@@ -1676,6 +1701,7 @@ On the `Inventory` mutator's settings button.
 | --- | --- | --- |
 | `Enabled` | on | The feature's box on the mutator. |
 | `Items last (s)` | `90` | How long dropped kit stays on the ground before it is cleaned up. 10 to 300. |
+| `Bag points` | `10` | The budget for the pre-spawn bag. A dressing costs one point and a magazine two. 4 to 30. |
 
 Under `[Inventory system]` in the config.
 
@@ -1804,6 +1830,12 @@ Existing setups using the Workshop release of Magazine Nextgen (item 3705674324)
 with AHEADS Ammunition. The migration carries over the settings for skipping empty magazines.
 Explicitly selecting AHEADS Ammunition uses its own settings. For a local copy of Magazine Nextgen,
 switch its entry off in the picker and enable AHEADS Ammunition.
+
+Magazines can also be packed before spawning, in the **Bags** panel under the loadout. Each one is a
+whole spare magazine for one weapon entry, issued into that weapon's reserve at spawn and drawn as
+its own icon on the magazine HUD. A magazine that does not match the weapon in your hands becomes a
+backpack item instead, and right-clicking it fills the matching weapon. The vanilla ammo box is no
+longer offered to the player, because the magazines replace it. Bots still carry theirs.
 
 Each weapon starts with one loaded magazine plus its starting reserve divided by its magazine
 capacity. A remainder gives one partially filled spare. Each tracked magazine keeps its HUD
@@ -1954,6 +1986,18 @@ src\MissionGunner\
     NerveSystem.cs                  feature 14 - the death blackout, and what the player feels
     Fx.cs                           feature 15 - explosions: flash, fireball, shockwave, smoke
     Inventory.cs                    feature 16 - dropping and picking up kit, and what the dead leave
+    Inventory.Backpack.cs           feature 16 - the bag, the dressing, and the carried supplies
+    Inventory.Equipment.cs          feature 16 - the five equipment slots and what fits where
+    Inventory.Drag.cs               feature 16 - drag, drop previews and the item tooltip
+    Inventory.Panel.cs              feature 16 - the in-match inventory screen
+    Inventory.Tiles.cs              feature 16 - one drawn item, its footprint and its icon
+    Inventory.Layout.cs             feature 16 - where the inventory panels sit on any screen
+    Inventory.Icons.cs              feature 16 - category silhouettes for items without art
+    InventoryGrid.cs                feature 16 - the 6x6 grid every bag is packed into
+    LoadoutKit.cs                   feature 16 - the pre-spawn bag, its budget and its spawn issue
+    LoadoutKit.View.cs              feature 16 - the Bags editor under the native loadout
+    Magazines.cs                    feature 18 - a spare magazine as an item, per weapon entry
+    BotKit.cs                       feature 16 - what a bot carries besides its weapons
     Penetration.cs                  feature 17 - what a round does to the cover it hits
     BotDirector.cs                  the arbiter: one decision per bot, for every movement seam
   MissionGunner.cfg.example         default config template

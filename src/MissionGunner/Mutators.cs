@@ -746,6 +746,7 @@ namespace MissionGunner
                 case Feature.Inventory:
                     fields.Add(Slider(Inventory.LifetimeId, "Items last (s)", order++, Inventory.DefaultLifetime, 10f, 300f, true));
                     fields.Add(Checkbox(Inventory.FootprintsId, "Use item dimensions in the backpack", order++, true));
+                    fields.Add(Slider(LoadoutKit.PointsId, "Bag points", order++, LoadoutKit.DefaultPoints, 4f, 30f, true));
                     break;
 
                 // How hard rounds hit the world, and what is left of them afterwards.

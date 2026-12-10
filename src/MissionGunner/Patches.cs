@@ -478,6 +478,8 @@ namespace MissionGunner
                 Lltb.OnActorSpawned(__instance);
                 NerveSystem.OnPlayerSpawned(__instance);
                 Suppression.OnPlayerSpawn(__instance);
+                LoadoutKit.Apply(__instance);
+                BotKit.OnSpawn(__instance);
             }
         }
 

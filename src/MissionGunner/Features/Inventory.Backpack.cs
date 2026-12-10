@@ -30,7 +30,7 @@ namespace MissionGunner
             }
         }
 
-        private static readonly InventoryItemDefinition FieldDressing = new InventoryItemDefinition(
+        internal static readonly InventoryItemDefinition FieldDressing = new InventoryItemDefinition(
             "local.missiongunner.field-dressing", "Field dressing", "Medical", 1, 1, onUse: player =>
             {
                 bool treated = Injuries.Treat(player);
@@ -125,6 +125,12 @@ namespace MissionGunner
         internal static bool StoreCustom(InventoryItemDefinition item, int quantity)
         {
             return Backpack.TryAddCopies(item, quantity);
+        }
+
+        /// <summary>Puts one entry in the backpack. Used by the pre-spawn kit, which supplies its own layout.</summary>
+        internal static bool StoreKitEntry(InventoryEntry entry)
+        {
+            return entry != null && Backpack.TryAdd(entry);
         }
 
         internal static int CountCustom(InventoryItemDefinition item)
