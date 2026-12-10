@@ -42,7 +42,14 @@ namespace MissionGunner
         private const bool StressedVoice = true;
         private const bool CalmVoice = false;
         private const float StaleSeconds = 8f;
-        private const float TransmissionGap = 0.25f;
+
+        // Playback starts once this much of a line is ready, so a transmission begins well
+        // before its synthesis finishes.
+        private const float StartSeconds = 0.35f;
+
+        // Upper bound on one scheduled block, so a burst of ready audio cannot build a
+        // clip larger than a transmission ever gets.
+        private const float MaxBlockSeconds = 2f;
 
         private sealed class VoiceLine
         {
@@ -50,7 +57,14 @@ namespace MissionGunner
             internal Actor Speaker;
             internal float Requested;
             internal bool Platoon;
+            internal bool Radio;
             internal VoicePcmBuffer Pcm;
+            internal bool Complete;
+            internal bool Started;
+            internal bool Spatial;
+            internal int Scheduled;
+            internal double NextDsp;
+            internal double EndDsp;
         }
 
         private static VoiceClient _voice;
@@ -62,16 +76,13 @@ namespace MissionGunner
         private static bool _lastLivingVoiceLeader;
         private sealed class PlayingLine
         {
-            internal Actor Speaker;
+            internal VoiceLine Line;
             internal AudioSource Source;
-            internal bool Spatial;
-            internal bool Platoon;
-            internal bool Radio;
-            internal double ReleaseDsp;
+            internal double EndDsp;
         }
 
-        private static readonly Dictionary<int, VoiceLine> VoicePending = new Dictionary<int, VoiceLine>();
-        private static readonly List<VoiceLine> VoiceReady = new List<VoiceLine>();
+        private static readonly List<VoiceLine> VoiceLines = new List<VoiceLine>();
+        private static readonly Dictionary<int, VoiceLine> VoiceById = new Dictionary<int, VoiceLine>();
         private static readonly Dictionary<int, int> VoiceOf = new Dictionary<int, int>();
         private static readonly List<PlayingLine> VoicePlaying = new List<PlayingLine>();
         private static readonly System.Random Hiss = new System.Random();
@@ -128,9 +139,21 @@ namespace MissionGunner
         internal static void OnVoiceSetupRestored()
         {
             _voiceSetupRestored = true;
-            _wantedDevice = CurrentVoiceDevice();
             _nextVoiceSync = Time.realtimeSinceStartup + 1f;
-            MatchVoiceDevice(_wantedDevice);
+            string wanted = CurrentVoiceDevice();
+
+            // The saved setup is restored after this callback, so the mutator can still read
+            // as off here. Stopping the warm-up server now would only make SyncVoice start
+            // another one a second later, paying for a second model load. Keep it and let
+            // the next sync decide.
+            if (wanted == null && _voice != null)
+            {
+                _wantedDevice = _voiceDevice;
+                return;
+            }
+
+            _wantedDevice = wanted;
+            MatchVoiceDevice(wanted);
         }
 
         private static string CurrentVoiceDevice()
@@ -178,7 +201,7 @@ namespace MissionGunner
                 MissionGunnerPlugin.Log.LogWarning("voice: Pocket TTS stopped");
                 _voice.Stop();
                 _voice = null;
-                VoicePending.Clear();
+                ClearVoice();
             }
 
             string saved = wanted ?? "";
@@ -269,13 +292,16 @@ namespace MissionGunner
                 translated != null ? code : "english");
             if (id >= 0)
             {
-                VoicePending[id] = new VoiceLine
+                var line = new VoiceLine
                 {
                     Id = id,
                     Speaker = speaker,
                     Requested = Time.realtimeSinceStartup,
-                    Platoon = platoon
+                    Platoon = platoon,
+                    Radio = speaker != LocalPlayer.actor
                 };
+                VoiceLines.Add(line);
+                VoiceById[id] = line;
 
                 if (Diagnostic.Value && spoken != message)
                 {
@@ -332,14 +358,14 @@ namespace MissionGunner
                 _voice.Clear();
             }
 
-            VoicePending.Clear();
-            VoiceReady.Clear();
             for (int i = 0; i < VoicePlaying.Count; i++)
             {
                 StopVoiceSource(VoicePlaying[i].Source);
             }
 
             VoicePlaying.Clear();
+            VoiceLines.Clear();
+            VoiceById.Clear();
         }
 
         private static void ResetVoice()
@@ -349,7 +375,10 @@ namespace MissionGunner
             _lastLivingVoiceLeader = false;
         }
 
-        /// <summary>Plays completed lines as audio clips, independent of synthesis timing.</summary>
+        /// <summary>
+        /// Starts a line as soon as it has a little audio and plays each block as it
+        /// arrives, so a transmission begins long before its synthesis finishes.
+        /// </summary>
         internal static void UpdateVoice()
         {
             bool hearsPlatoon = PlayerHearsPlatoon();
@@ -359,14 +388,8 @@ namespace MissionGunner
             while (_voice != null && _voice.TryTake(out result))
             {
                 VoiceLine line;
-                if (!VoicePending.TryGetValue(result.Id, out line))
+                if (!VoiceById.TryGetValue(result.Id, out line))
                 {
-                    continue;
-                }
-
-                if (now - line.Requested > StaleSeconds || !CanHearVoice(line.Speaker, line.Platoon, hearsPlatoon))
-                {
-                    VoicePending.Remove(line.Id);
                     continue;
                 }
 
@@ -374,12 +397,12 @@ namespace MissionGunner
                 {
                     if (line.Pcm == null)
                     {
-                        line.Pcm = new VoicePcmBuffer(result.SampleRate);
+                        line.Pcm = new VoicePcmBuffer(result.SampleRate, line.Radio);
                     }
 
                     if (line.Pcm.Rate != result.SampleRate)
                     {
-                        VoicePending.Remove(line.Id);
+                        DropLine(line);
                         continue;
                     }
                     line.Pcm.Append(result.Samples);
@@ -387,10 +410,10 @@ namespace MissionGunner
 
                 if (result.Complete)
                 {
-                    VoicePending.Remove(line.Id);
-                    if (result.Error == null && line.Pcm != null && line.Pcm.Count > 0)
+                    line.Complete = true;
+                    if (line.Pcm != null)
                     {
-                        VoiceReady.Add(line);
+                        line.Pcm.Finish();
                     }
 
                     if (Diagnostic.Value && result.Error != null && result.Error != "cleared")
@@ -400,11 +423,53 @@ namespace MissionGunner
                 }
             }
 
+            // A line nobody can hear any more, one that waited too long to start, and one
+            // that has played everything it has, all leave the same way. A line whose audio
+            // ran dry while the server was still working on it has lost its server.
+            for (int i = VoiceLines.Count - 1; i >= 0; i--)
+            {
+                var line = VoiceLines[i];
+                if (!CanHearVoice(line.Speaker, line.Platoon, hearsPlatoon) ||
+                    (!line.Started && now - line.Requested > StaleSeconds) ||
+                    (line.Started && !LineActive(line, dspNow)) ||
+                    (line.Started && !line.Complete && dspNow > line.EndDsp + 2.0))
+                {
+                    DropLine(line);
+                }
+            }
+
+            int overlap = Mathf.Max(1, VoiceOverlap.Value);
+            int active = 0;
+            for (int i = 0; i < VoiceLines.Count; i++)
+            {
+                if (LineActive(VoiceLines[i], dspNow)) { active++; }
+            }
+
+            for (int i = 0; i < VoiceLines.Count; i++)
+            {
+                var line = VoiceLines[i];
+                if (line.Pcm == null) { continue; }
+
+                if (!line.Started)
+                {
+                    if (!line.Complete && line.Pcm.Count < line.Pcm.Rate * StartSeconds) { continue; }
+                    if (active >= overlap || IsTalking(line.Speaker)) { continue; }
+
+                    line.Started = true;
+                    line.Spatial = line.Radio && !hearsPlatoon &&
+                        Mutators.Bool(Mutators.Feature.Voices, RadioLocalization.SpatialId, true);
+                    line.NextDsp = dspNow + 0.05;
+                    line.EndDsp = line.NextDsp;
+                    active++;
+                }
+
+                Pump(line, dspNow);
+            }
+
             for (int i = VoicePlaying.Count - 1; i >= 0; i--)
             {
                 var playing = VoicePlaying[i];
-                if (!CanHearVoice(playing.Speaker, playing.Platoon, hearsPlatoon) ||
-                    dspNow >= playing.ReleaseDsp)
+                if (dspNow >= playing.EndDsp)
                 {
                     StopVoiceSource(playing.Source);
                     VoicePlaying.RemoveAt(i);
@@ -412,32 +477,35 @@ namespace MissionGunner
                 }
 
                 playing.Source.volume = VoiceVolume.Value;
-                playing.Source.bypassListenerEffects = playing.Radio && EarPro.RadioBypasses;
-                if (playing.Spatial)
+                playing.Source.bypassListenerEffects = playing.Line.Radio && EarPro.RadioBypasses;
+                if (playing.Line.Spatial)
                 {
-                    playing.Source.transform.position = playing.Speaker.CenterPosition();
+                    playing.Source.transform.position = playing.Line.Speaker.CenterPosition();
                 }
             }
+        }
 
-            int overlap = Mathf.Max(1, VoiceOverlap.Value);
-            for (int i = 0; i < VoiceReady.Count; i++)
+        /// <summary>Whether a line still owes audio, either unsynthesised or unplayed.</summary>
+        private static bool LineActive(VoiceLine line, double dspNow)
+        {
+            if (!line.Started) { return false; }
+            if (!line.Complete) { return true; }
+            if (line.Pcm != null && line.Scheduled < line.Pcm.Count) { return true; }
+            return dspNow < line.EndDsp;
+        }
+
+        /// <summary>Drops a line and everything it has already scheduled.</summary>
+        private static void DropLine(VoiceLine line)
+        {
+            for (int i = VoicePlaying.Count - 1; i >= 0; i--)
             {
-                var line = VoiceReady[i];
-                if (now - line.Requested > StaleSeconds || !CanHearVoice(line.Speaker, line.Platoon, hearsPlatoon))
-                {
-                    VoicePending.Remove(line.Id);
-                    VoiceReady.RemoveAt(i--);
-                    continue;
-                }
-
-                if (VoicePlaying.Count >= overlap || IsTalking(line.Speaker))
-                {
-                    continue;
-                }
-
-                VoiceReady.RemoveAt(i--);
-                VoicePlaying.Add(Play(line, hearsPlatoon));
+                if (VoicePlaying[i].Line != line) { continue; }
+                StopVoiceSource(VoicePlaying[i].Source);
+                VoicePlaying.RemoveAt(i);
             }
+
+            VoiceById.Remove(line.Id);
+            VoiceLines.Remove(line);
         }
 
         private static void StopVoiceSource(AudioSource source)
@@ -468,9 +536,10 @@ namespace MissionGunner
 
         private static bool IsTalking(Actor speaker)
         {
-            for (int i = 0; i < VoicePlaying.Count; i++)
+            double dspNow = AudioSettings.dspTime;
+            for (int i = 0; i < VoiceLines.Count; i++)
             {
-                if (VoicePlaying[i].Speaker == speaker)
+                if (VoiceLines[i].Speaker == speaker && LineActive(VoiceLines[i], dspNow))
                 {
                     return true;
                 }
@@ -500,12 +569,22 @@ namespace MissionGunner
             return Roster.Contains(speaker.actorIndex);
         }
 
-        private static PlayingLine Play(VoiceLine line, bool leadsSquad)
+        private static void Pump(VoiceLine line, double dspNow)
         {
-            bool radio = line.Speaker != LocalPlayer.actor;
-            bool spatial = radio && !leadsSquad && Mutators.Bool(Mutators.Feature.Voices, RadioLocalization.SpatialId, true);
-            float[] samples = line.Pcm.Samples(radio);
-            var clip = AudioClip.Create("MissionGunner voice", samples.Length, 1, line.Pcm.Rate, false);
+            int available = line.Pcm.Count - line.Scheduled;
+            if (available <= 0) { return; }
+
+            int count = Math.Min(available, (int)(line.Pcm.Rate * MaxBlockSeconds));
+            float[] samples = line.Pcm.Slice(line.Scheduled, count);
+            line.Scheduled += count;
+            Schedule(line, samples, line.Pcm.Rate, dspNow);
+        }
+
+        /// <summary>One block of a line, queued on the audio thread behind the last one.</summary>
+        private static void Schedule(VoiceLine line, float[] samples, int rate, double dspNow)
+        {
+            bool radio = line.Radio;
+            var clip = AudioClip.Create("MissionGunner voice", samples.Length, 1, rate, false);
             clip.SetData(samples, 0);
             var source = new GameObject("MissionGunner voice").AddComponent<AudioSource>();
             source.playOnAwake = false;
@@ -513,8 +592,8 @@ namespace MissionGunner
             source.volume = VoiceVolume.Value;
             source.dopplerLevel = 0f;
             source.bypassListenerEffects = radio && EarPro.RadioBypasses;
-            source.spatialBlend = spatial ? 1f : 0f;
-            if (spatial)
+            source.spatialBlend = line.Spatial ? 1f : 0f;
+            if (line.Spatial)
             {
                 source.rolloffMode = AudioRolloffMode.Custom;
                 source.minDistance = NearMetres;
@@ -533,17 +612,14 @@ namespace MissionGunner
                 source.panStereo = RadioLocalization.Pan(line.Platoon);
             }
 
-            double start = AudioSettings.dspTime + 0.05;
+            // Back to back with the block before it, and never in the past, so a line that
+            // fell behind the audio clock gets a small gap rather than a burst.
+            double start = Math.Max(line.NextDsp, dspNow + 0.02);
             source.PlayScheduled(start);
-            return new PlayingLine
-            {
-                Speaker = line.Speaker,
-                Source = source,
-                Spatial = spatial,
-                Platoon = line.Platoon,
-                Radio = radio,
-                ReleaseDsp = start + samples.Length / (double)line.Pcm.Rate + TransmissionGap
-            };
+            double end = start + samples.Length / (double)rate;
+            line.NextDsp = end;
+            line.EndDsp = end;
+            VoicePlaying.Add(new PlayingLine { Line = line, Source = source, EndDsp = end });
         }
 
         /// <summary>An RBJ cookbook biquad filter, Butterworth Q.</summary>

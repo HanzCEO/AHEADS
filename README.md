@@ -796,10 +796,18 @@ last active voice device. Changing `Voice device` restarts the server, and the s
 the game.
 
 Squad Voices uses Pocket TTS 18.2M ReFL. Contact and incoming-fire reports use the actor's
-stressed recording, and orders use the calm recording. The mod plays each line as a complete clip so
-synthesis delays cannot interrupt it once it starts. Pocket reuses recently generated lines for the
-same voice and stress level. It uses one synthesis worker on the selected NVIDIA GPU through CUDA,
-or on the CPU when selected or when CUDA is unavailable.
+stressed recording, and orders use the calm recording. A line is played while it is still being
+synthesised: the engine yields audio in 80 ms blocks, each block is queued for playback as it
+arrives, and the radio filter runs on the stream, so a transmission starts within about a tenth of
+a second of the call instead of after it. The squelch lead and tail still wrap the whole line.
+Pocket reuses recently generated lines for the same voice and stress level.
+
+Squad Voices runs on the CPU by default, in two synthesis processes, because this model is faster
+that way than on a graphics card and because the card belongs to the game. A machine with fewer
+than four cores or less than 4 GB of free memory gets one process. Pick a GPU under `Voice device`
+to run it there instead; a GPU gets one process, since each one costs its own context on the card.
+The engine loads in the background as soon as Mission Gunner does, using the last active voice
+device, and the processes exit with the game.
 
 Each bot keeps one voice for the whole level, and no two members of the fire team share one.
 When you are a squad member, the radio sounds like it is coming from the teammate who is speaking.

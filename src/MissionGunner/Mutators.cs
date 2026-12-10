@@ -842,23 +842,16 @@ namespace MissionGunner
             };
         }
 
-        /// <summary>The NVIDIA GPU with the most dedicated memory, or the CPU without one.</summary>
+        /// <summary>
+        /// The CPU, which is the fastest device for this model on most machines and the one
+        /// that leaves the card to the game. A GPU can still be picked in the settings.
+        /// </summary>
         private static int DefaultDevice()
         {
             WaitForProbe();
             lock (Gpus)
             {
-                int best = Gpus.Count; // the CPU entry
-                for (int i = 0; i < Gpus.Count; i++)
-                {
-                    if (Gpus[i].Name.StartsWith("NVIDIA", StringComparison.OrdinalIgnoreCase) &&
-                        (best == Gpus.Count || Gpus[i].Memory > Gpus[best].Memory))
-                    {
-                        best = i;
-                    }
-                }
-
-                return best;
+                return Gpus.Count; // the CPU entry, after every GPU
             }
         }
 

@@ -65,7 +65,8 @@ namespace MissionGunner
             {
                 FileName = python,
                 Arguments = "-I -u \"" + script + "\" " +
-                            "--device " + device + " --parent " + Process.GetCurrentProcess().Id,
+                            "--device " + device + " --parent " + Process.GetCurrentProcess().Id +
+                            " --watch-stdin",
                 WorkingDirectory = Path.GetDirectoryName(script),
                 UseShellExecute = false,
                 CreateNoWindow = true,
