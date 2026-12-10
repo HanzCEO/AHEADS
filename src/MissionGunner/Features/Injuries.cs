@@ -22,6 +22,11 @@ namespace MissionGunner
         private const float ClotFraction = 0.7f;
         private const float DragDelay = 0.4f;
         private const float BleedoutSeconds = 55f;
+        private const float RescueCall = 7f;
+        private const float RescueLost = 12f;
+        private const float RescueReach = 1.9f;
+        private const float RefugeRadius = 1.2f;
+        private const float DragSeconds = 4f;
 
         private enum Region { Core, Head, LeftArm, RightArm, LeftLeg, RightLeg }
 
@@ -45,6 +50,7 @@ namespace MissionGunner
             internal AiActorController Rescuer;
             internal Vector3 Refuge;
             internal float RescueEnds;
+            internal float DragEnds;
             internal readonly Dictionary<Transform, Vector3> BoneScales = new Dictionary<Transform, Vector3>();
         }
 
@@ -348,7 +354,7 @@ namespace MissionGunner
                     (actor.Position() - player.Position()).sqrMagnitude > AidReach * AidReach) { continue; }
                 Vector3 point = actor.CenterPosition();
                 float aim = Vector3.Dot((point - origin).normalized, forward);
-                if (aim <= best || Physics.Linecast(origin, point, Cover, QueryTriggerInteraction.Ignore)) { continue; }
+                if (aim <= best || !Reachable(origin, actor)) { continue; }
                 target = actor;
                 best = aim;
             }
@@ -367,8 +373,11 @@ namespace MissionGunner
             var body = actor.ragdoll.MainRigidbody();
             if (body == null || body.isKinematic) { return; }
             Vector3 direction = (destination - body.position).ToGround();
-            if (direction.sqrMagnitude < 0.2f ||
-                Physics.Linecast(body.position, body.position + Vector3.ClampMagnitude(direction, 0.8f),
+            if (direction.sqrMagnitude < 0.2f) { return; }
+            // Lifted off the ground the body is lying on: a ragdoll settles into the terrain, and a
+            // linecast from inside it is blocked at zero distance.
+            Vector3 from = body.position + Vector3.up * 0.15f;
+            if (Physics.Linecast(from, from + Vector3.ClampMagnitude(direction, 0.8f),
                     Cover, QueryTriggerInteraction.Ignore)) { return; }
             Vector3 velocity = Vector3.ClampMagnitude(direction * 3f, 3.5f);
             body.velocity = new Vector3(velocity.x, body.velocity.y, velocity.z);
@@ -398,25 +407,80 @@ namespace MissionGunner
             return true;
         }
 
+        /// <summary>
+        /// Whether one actor can see a casualty lying on the ground. A body settles a few
+        /// centimetres into the terrain, so a plain linecast to its spine clips the ground on the
+        /// last centimetres and reports the casualty as unreachable - which is why nobody came.
+        /// Probe the chest instead, and read a hit in the final quarter metre as the ground the
+        /// body is lying on rather than as an obstacle between the two.
+        /// </summary>
+        private static bool Reachable(Vector3 from, Actor body)
+        {
+            Vector3 point = body.CenterPosition() + Vector3.up * 0.35f;
+            RaycastHit hit;
+            if (!Physics.Linecast(from, point, out hit, Cover, QueryTriggerInteraction.Ignore)) { return true; }
+            return (point - from).magnitude - hit.distance < 0.3f;
+        }
+
+        /// <summary>
+        /// Whether a bot has anything to treat a casualty with. Without this check a bot with no
+        /// medipack walked all the way over, found nothing in its hands and gave up.
+        /// </summary>
+        private static bool CanAid(Actor actor)
+        {
+            return !RequireMedical || MedicalWeapon(actor) != null || BotKit.HasDressing(actor);
+        }
+
+        /// <summary>
+        /// Spends what a bot carries to treat a casualty: a medipack charge first, then one of the
+        /// dressings from its own kit. With supplies not required it treats with what it has.
+        /// </summary>
+        private static bool SpendAid(Actor actor)
+        {
+            if (SpendMedipack(actor)) { return true; }
+            if (BotKit.TakeDressing(actor)) { return true; }
+            return !RequireMedical;
+        }
+
+        /// <summary>
+        /// Whether the bot already on its way is still worth waiting for. A rescuer that was shot,
+        /// knocked down or pulled out of the area hands the casualty back at once so another bot
+        /// can take over, instead of the casualty waiting out a window nobody is coming for.
+        /// </summary>
+        private static bool StillComing(Wounds wounds, Actor patient, float now)
+        {
+            var bot = wounds.Rescuer;
+            if (bot == null || bot.actor == null || bot.actor.dead || bot.actor.fallenOver ||
+                IsDowned(bot.actor) || BotDirector.Committed(bot)) { return false; }
+            float range = (bot.actor.Position() - patient.Position()).sqrMagnitude;
+            if (now < wounds.RescueEnds) { return range <= RescueLost * RescueLost; }
+            // Past the window the bot keeps the job only while it is actually working on the
+            // casualty: walking to it and dragging it take longer than the assignment itself.
+            return range <= RescueReach * RescueReach && wounds.DragEnds > 0f && now < wounds.DragEnds + 2f;
+        }
+
         private static void FindRescuer(Actor patient, Wounds wounds, float now)
         {
-            if (wounds.Rescuer != null && now < wounds.RescueEnds) { return; }
+            if (wounds.Rescuer != null && StillComing(wounds, patient, now)) { return; }
+
+            // Only an assignment that ran out of its own window waits before the next attempt. A
+            // rescuer that was lost hands the job straight on.
+            bool expired = wounds.RescueEnds > 0f && now >= wounds.RescueEnds;
             StopRescue(wounds);
-            if (!CanDrag(patient) || patient.immersedInWater ||
-                (wounds.RescueEnds > 0f && now - wounds.RescueEnds < 3f)) { return; }
+            if (!CanDrag(patient) || patient.immersedInWater) { return; }
+            if (expired && now - wounds.RescueEnds < 3f) { return; }
 
             Vector3 at = patient.Position();
             AiActorController best = null;
-            float nearest = 7f * 7f;
-            foreach (var actor in ActorManager.AliveActorsInRange(at, 7f))
+            float nearest = RescueCall * RescueCall;
+            foreach (var actor in ActorManager.AliveActorsInRange(at, RescueCall))
             {
                 var bot = actor.controller as AiActorController;
                 if (bot == null || actor.team != patient.team || actor.fallenOver || actor.IsSeated() ||
-                    actor.IsOnLadder() || Rescues.ContainsKey(bot) || BotDirector.Exempt(bot) ||
-                    !patient.aiControlled && actor.immersedInWater) { continue; }
+                    actor.IsOnLadder() || actor.immersedInWater || Rescues.ContainsKey(bot) ||
+                    BotDirector.Committed(bot) || !CanAid(actor)) { continue; }
                 float range = (actor.Position() - at).sqrMagnitude;
-                if (range >= nearest || Physics.Linecast(actor.CenterPosition(), patient.CenterPosition(),
-                    Cover, QueryTriggerInteraction.Ignore)) { continue; }
+                if (range >= nearest || !Reachable(actor.CenterPosition(), patient)) { continue; }
                 nearest = range;
                 best = bot;
             }
@@ -453,38 +517,58 @@ namespace MissionGunner
         {
             if (!ReferenceEquals(wounds.Rescuer, null)) { Rescues.Remove(wounds.Rescuer); }
             wounds.Rescuer = null;
+            wounds.DragEnds = 0f;
         }
 
         internal static bool RescueVelocity(AiActorController bot, Vector3 original, out Vector3 velocity)
         {
             velocity = original;
             Actor patient;
-            if (!On || !Mutators.Bool(Feature, RescueId, true) || !Rescues.TryGetValue(bot, out patient) ||
-                !CanDrag(patient) || patient.dead || bot.actor.dead) { return false; }
+            Wounds wounds;
+            if (!On || !Mutators.Bool(Feature, RescueId, true) || bot == null || bot.actor == null ||
+                !Rescues.TryGetValue(bot, out patient) || !Records.TryGetValue(patient, out wounds)) { return false; }
+            if (bot.actor.dead || IsDowned(bot.actor) || !CanDrag(patient) || patient.dead || !HasWound(patient))
+            {
+                StopRescue(wounds);
+                return false;
+            }
 
-            var wounds = Records[patient];
+            float now = Time.time;
             Vector3 at = bot.actor.Position();
             Vector3 delta = (patient.Position() - at).ToGround();
-            if (delta.sqrMagnitude < 1.8f * 1.8f)
+            if (delta.sqrMagnitude > RescueReach * RescueReach)
             {
-                delta = (wounds.Refuge - at).ToGround();
-                if (delta.sqrMagnitude < 1.2f * 1.2f)
-                {
-                    if (!RequireMedical || SpendMedipack(bot.actor)) { Treat(patient); }
-                    else { StopRescue(wounds); }
-                    return false;
-                }
-                Pull(patient, at - delta.normalized * 1.15f);
+                velocity = Vector3.ClampMagnitude(delta * 2f, 2f);
+                velocity.y = original.y;
+                return true;
             }
-            velocity = Vector3.ClampMagnitude(delta * 2f, 2f);
-            velocity.y = original.y;
-            return true;
+
+            // In reach of the casualty. Drag it toward cover first, but only for a few seconds:
+            // the aid itself is what matters, and a body caught on geometry must not keep the
+            // rescuer walking away from it.
+            if (wounds.DragEnds <= 0f) { wounds.DragEnds = now + DragSeconds; }
+            Vector3 refuge = (wounds.Refuge - at).ToGround();
+            bool home = (patient.Position() - wounds.Refuge).ToGround().sqrMagnitude < RefugeRadius * RefugeRadius;
+            if (!home && now < wounds.DragEnds)
+            {
+                Pull(patient, at - refuge.normalized * 1.15f);
+                if (refuge.sqrMagnitude > RefugeRadius * RefugeRadius)
+                {
+                    velocity = Vector3.ClampMagnitude(refuge * 2f, 2f);
+                    velocity.y = original.y;
+                    return true;
+                }
+            }
+
+            if (SpendAid(bot.actor)) { Treat(patient); }
+            else { StopRescue(wounds); }
+            return false;
         }
 
         internal static bool MovingToRescue(AiActorController bot)
         {
-            return bot != null && On && Rescues.ContainsKey(bot) && !BotDirector.Exempt(bot) &&
-                bot.actor != null && bot.actor.Velocity().ToGround().sqrMagnitude > 0.1f;
+            return bot != null && On && Rescues.ContainsKey(bot) && bot.actor != null &&
+                !bot.actor.dead && bot.actor.Velocity().ToGround().sqrMagnitude > 0.1f;
         }
 
         internal static void Draw()

@@ -30,13 +30,16 @@ namespace MissionGunner
     ///
     /// The priority order, highest first:
     ///
-    ///   1. <b>Exempt</b> - a scripted path, a cover move, a player order, vehicle entry, a repair
-    ///      trip or a smoke deployment is one-shot and has to run to its end.
-    ///   2. <b>Suppressed</b> - the bot goes to ground or waits at a lane under fire.
-    ///   3. <b>Bounding</b> - this element of its squad is covering while the other bounds.
-    ///   4. <b>Corner</b> - a bend in the route, checked before it is rounded.
-    ///   5. <b>Spacing</b> - ease off behind a squadmate. This scales the speed, it does not stop.
-    ///   6. <b>Default</b> - ground locomotion follows the chosen velocity and path.
+    ///   1. <b>Rescue</b> - a bot sent to a casualty walks to it, drags it toward cover and treats
+    ///      it. This outranks a cover move: a bot breaks for a buddy and picks its cover up
+    ///      afterwards.
+    ///   2. <b>Exempt</b> - a scripted path, a player order, vehicle entry, a repair trip or a smoke
+    ///      deployment is one-shot and has to run to its end.
+    ///   3. <b>Suppressed</b> - the bot goes to ground or waits at a lane under fire.
+    ///   4. <b>Bounding</b> - this element of its squad is covering while the other bounds.
+    ///   5. <b>Corner</b> - a bend in the route, checked before it is rounded.
+    ///   6. <b>Spacing</b> - ease off behind a squadmate. This scales the speed, it does not stop.
+    ///   7. <b>Default</b> - ground locomotion follows the chosen velocity and path.
     ///
     /// Everything below the line still works when its feature is off; each policy checks its own
     /// mutator and its own config.
@@ -100,7 +103,7 @@ namespace MissionGunner
             }
 
             Vector3 rescue;
-            if (!HasPriorityMovement(bot) && Injuries.RescueVelocity(bot, velocity, out rescue))
+            if (!Committed(bot) && Injuries.RescueVelocity(bot, velocity, out rescue))
             {
                 Clear(bot);
                 return rescue;
@@ -119,17 +122,17 @@ namespace MissionGunner
                 return BotNav.SmoothVelocity(bot, velocity, waypoint, false, false);
             }
 
-            // 2. Rounds cracking past or crossing the next stretch of the route. Feature 11.
+            // 3. Rounds cracking past or crossing the next stretch of the route. Feature 11.
             bool hold = Suppression.On &&
                         (Suppression.BotSuppressed(bot) || Suppression.HoldsCrossing(bot, velocity));
 
-            // 3. This element is covering while the other bounds. Feature 13.
+            // 4. This element is covering while the other bounds. Feature 13.
             if (!hold)
             {
                 hold = Milsim.On && Milsim.HoldsForBounding(bot);
             }
 
-            // 4. A corner to check before rounding it. Feature 13.
+            // 5. A corner to check before rounding it. Feature 13.
             if (!hold)
             {
                 hold = Milsim.On && Milsim.HoldsForCorner(bot);
@@ -148,7 +151,7 @@ namespace MissionGunner
                 return BotNav.StopGroundMovement(bot, Vector3.zero);
             }
 
-            // 5. Ease off behind a squadmate, then 6. apply the ground gait.
+            // 6. Ease off behind a squadmate, then 7. apply the ground gait.
             Vector3 result = Milsim.On ? Milsim.Spaced(bot, velocity) : velocity;
             return BotNav.SmoothVelocity(bot, result, waypoint,
                                          result.sqrMagnitude < velocity.sqrMagnitude, true);
@@ -226,6 +229,17 @@ namespace MissionGunner
             return NativeTraversal(bot) || HasPriorityMovement(bot);
         }
 
+        /// <summary>
+        /// A movement the bot is already committed to that a rescue must not take over: a scripted
+        /// path, a player order, a vehicle, a repair, smoke, a drill, a squad picking up
+        /// passengers. A cover move is not on this list - a bot breaks for a casualty and picks its
+        /// cover up afterwards, and treating a cover move as a commitment left nobody to send.
+        /// </summary>
+        internal static bool Committed(AiActorController bot)
+        {
+            return NativeTraversal(bot) || Ordered(bot);
+        }
+
         internal static bool NativeTraversal(AiActorController bot)
         {
             var actor = bot.actor;
@@ -236,9 +250,14 @@ namespace MissionGunner
 
         private static bool HasPriorityMovement(AiActorController bot)
         {
-            if (bot.isDefaultMovementOverridden || bot.IsMovingToCover() ||
-                bot.isCompletingPlayerMoveOrder || bot.IsEnteringVehicle() || bot.IsRepairing() ||
-                bot.IsDeployingSmoke())
+            return Ordered(bot) || bot.IsMovingToCover();
+        }
+
+        /// <summary>The one-shot orders and player instructions inside <see cref="HasPriorityMovement"/>.</summary>
+        private static bool Ordered(AiActorController bot)
+        {
+            if (bot.isDefaultMovementOverridden || bot.isCompletingPlayerMoveOrder ||
+                bot.IsEnteringVehicle() || bot.IsRepairing() || bot.IsDeployingSmoke())
             {
                 return true;
             }
