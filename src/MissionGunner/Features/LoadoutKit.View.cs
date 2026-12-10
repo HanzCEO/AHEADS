@@ -34,10 +34,15 @@ namespace MissionGunner
             private const float CostWidth = 118f;
 
             private static readonly Color Dimmed = new Color(0.09f, 0.11f, 0.12f, 0.62f);
+            // The loadout screen's own panel tint, so the bag reads like a page of the same menu.
+            private static readonly Color32 Backdrop = new Color32(31, 40, 45, 255);
+            private static readonly Color32 Sheen = new Color32(104, 124, 132, 96);
+            private static readonly Color32 PanelFill = new Color32(15, 21, 25, 208);
 
             private readonly TacticalOverlay Overlay =
                 new TacticalOverlay("MissionGunner.Kit", HudLayers.InventoryOrder + 10, true);
             private readonly Image _screen;
+            private readonly RawImage _sheen;
             private readonly Text _heading;
             private readonly Text _points;
             private readonly Image _closeHit;
@@ -59,11 +64,16 @@ namespace MissionGunner
 
             internal bool Alive { get { return Overlay.Root != null; } }
 
+            /// <summary>Whether the screen is actually up, as opposed to built and put away.</summary>
+            internal bool Shown { get { return _shown && Overlay.Root != null; } }
+
             internal KitView()
             {
                 var root = Overlay.Root;
-                _screen = TacticalOverlay.Block(root, "Screen", new Color32(8, 13, 16, 246), true);
+                _screen = TacticalOverlay.Block(root, "Screen", Backdrop, true);
                 TacticalOverlay.Stretch(_screen.rectTransform);
+                _sheen = TacticalOverlay.Gradient(root, "Sheen", Sheen);
+                TacticalOverlay.Stretch(_sheen.rectTransform);
 
                 _heading = TacticalOverlay.SingleLine(root, "Title", 34, TacticalOverlay.Paper,
                     TextAnchor.MiddleLeft, true);
@@ -84,8 +94,8 @@ namespace MissionGunner
                     TextAnchor.MiddleCenter);
                 TacticalOverlay.Stretch(_close.rectTransform);
 
-                _bag = new Panel(root, "Bag");
-                _catalog = new Panel(root, "Supplies");
+                _bag = new Panel(root, "Bag", PanelFill);
+                _catalog = new Panel(root, "Supplies", PanelFill);
                 _grid = TacticalOverlay.Node(_bag.Root, "Bag grid");
                 for (int i = 0; i < _cells.Length; i++)
                 {
@@ -193,27 +203,20 @@ namespace MissionGunner
                 return new Rect(x * _cell, y * _cell, width * _cell - 3f, height * _cell - 3f);
             }
 
-            /// <summary>Centres a sprite inside a box, at its own proportions. Never stretches it.</summary>
+            /// <summary>
+            /// Puts a sprite in the middle of a box at its own proportions, the way the in-match
+            /// backpack draws one. The rect is the whole box, and <c>preserveAspect</c> keeps the
+            /// sprite from being pulled to the box. The pivot is the sprite's middle, so the
+            /// position is the middle of the box and nothing drifts to a corner.
+            /// </summary>
             private static void FitIcon(Image icon, Rect area)
             {
                 var rect = icon.rectTransform;
                 rect.anchorMin = rect.anchorMax = Vector2.up;
-                rect.pivot = Vector2.up;
-                Vector2 size = area.size;
-                var sprite = icon.sprite;
-                if (sprite != null)
-                {
-                    Vector2 source = sprite.rect.size;
-                    if (source.x > 0f && source.y > 0f)
-                    {
-                        float scale = Mathf.Min(size.x / source.x, size.y / source.y);
-                        size = new Vector2(source.x * scale, source.y * scale);
-                    }
-                }
-                size = new Vector2(Mathf.Max(1f, size.x), Mathf.Max(1f, size.y));
-                rect.sizeDelta = size;
-                rect.anchoredPosition = new Vector2(area.x + (area.width - size.x) * 0.5f,
-                    -(area.y + (area.height - size.y) * 0.5f));
+                rect.pivot = Vector2.one * 0.5f;
+                rect.sizeDelta = new Vector2(Mathf.Max(1f, area.width), Mathf.Max(1f, area.height));
+                rect.anchoredPosition = new Vector2(area.x + area.width * 0.5f,
+                    -(area.y + area.height * 0.5f));
             }
 
             // ------------------------------------------------------------------ content
@@ -313,10 +316,10 @@ namespace MissionGunner
                 private readonly Text _title;
                 private readonly Image _rule;
 
-                internal Panel(RectTransform parent, string title)
+                internal Panel(RectTransform parent, string title, Color32 fill)
                 {
                     Root = TacticalOverlay.Node(parent, title);
-                    var surface = TacticalOverlay.Gradient(Root, "Glass", TacticalOverlay.Glass);
+                    var surface = TacticalOverlay.Gradient(Root, "Glass", fill);
                     TacticalOverlay.Stretch(surface.rectTransform);
                     _title = TacticalOverlay.SingleLine(Root, "Heading", 19, TacticalOverlay.Paper,
                         TextAnchor.MiddleLeft, true);
@@ -359,6 +362,7 @@ namespace MissionGunner
                     _icon = TacticalOverlay.Block(Root, "Item icon", Color.white);
                     _icon.raycastTarget = false;
                     _icon.preserveAspect = true;
+                    _icon.useSpriteMesh = true;
                 }
 
                 internal void SetEntry(InventoryEntry entry)
@@ -418,6 +422,7 @@ namespace MissionGunner
                     _icon = TacticalOverlay.Block(_surface.rectTransform, "Icon", Color.white);
                     _icon.raycastTarget = false;
                     _icon.preserveAspect = true;
+                    _icon.useSpriteMesh = true;
                     _icon.sprite = item.Icon;
                     _icon.enabled = item.Icon != null;
 

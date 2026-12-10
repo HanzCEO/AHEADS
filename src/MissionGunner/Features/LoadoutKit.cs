@@ -56,6 +56,7 @@ namespace MissionGunner
         private static GameObject _button;
         private static bool _warned;
         private static int _closedFrame = -1;
+        private static bool _panelHidden;
 
         internal static IList<InventoryEntry> Items { get { return Grid.Entries; } }
 
@@ -353,9 +354,13 @@ namespace MissionGunner
             _button = clone;
         }
 
+        /// <summary>
+        /// Whether the bag screen is up. A built screen that has been put away does not count, or the
+        /// close would be undone by the next frame and the loadout panel would never come back.
+        /// </summary>
         internal static bool EditorOpen
         {
-            get { return _view != null; }
+            get { return _view != null && _view.Shown; }
         }
 
         /// <summary>
@@ -378,15 +383,24 @@ namespace MissionGunner
         {
             var ui = LoadoutUi.instance;
             if (ui == null || ui.loadoutContainer == null) { return; }
-            if (ui.loadoutContainer.gameObject.activeSelf == visible) { return; }
+            if (ui.loadoutContainer.gameObject.activeSelf == visible) { _panelHidden = !visible; return; }
             try
             {
                 ui.SetLoadoutVisible(visible);
+                _panelHidden = !visible;
             }
             catch (System.Exception e)
             {
                 MissionGunnerPlugin.Log.LogWarning("loadout kit: the loadout panel did not switch: " + e.Message);
             }
+        }
+
+        /// <summary>Whether the game's own weapon picker is up, which hides the loadout panel too.</summary>
+        private static bool PickerOpen(LoadoutUi ui)
+        {
+            return (ui.primaryWeaponSelection != null && ui.primaryWeaponSelection.gameObject.activeSelf) ||
+                (ui.secondaryWeaponSelection != null && ui.secondaryWeaponSelection.gameObject.activeSelf) ||
+                (ui.gearWeaponSelection != null && ui.gearWeaponSelection.gameObject.activeSelf);
         }
 
         internal static void OpenEditor()
@@ -433,7 +447,17 @@ namespace MissionGunner
             if (_button != null) { _button.SetActive(loadoutOpen && Inventory.On); }
 
             if (_view != null && !_view.Alive) { _view = null; }
-            if (_view == null) { return; }
+            if (_view == null || !_view.Shown)
+            {
+                // The panel is only ever away because of the bag or the game's weapon picker. If it
+                // is away and neither is up, put it back rather than leave a loadout screen with no
+                // loadout on it.
+                if (_panelHidden && loadoutOpen && Inventory.On && ui != null && !PickerOpen(ui))
+                {
+                    SetNativePanel(true);
+                }
+                return;
+            }
 
             if (!loadoutOpen || !Inventory.On)
             {
@@ -460,6 +484,7 @@ namespace MissionGunner
             if (_view != null) { _view.Destroy(); }
             _view = null;
             _warned = false;
+            _panelHidden = false;
             SetNativePanel(true);
         }
     }

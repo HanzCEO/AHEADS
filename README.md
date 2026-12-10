@@ -1597,8 +1597,9 @@ A **Bags** button sits under the native loadout section, below the gear row. It 
 its own, the same 6 × 6 backpack grid you get in the match, next to a list of supplies. The native
 loadout panel goes away while the bag is up and comes back when you close it, so nothing is hidden
 behind the buttons. Click a supply to pack one, click a bag item to take it back, or click the minus
-beside a supply to take one back that way. The kit is issued into your backpack on every spawn. It
-drops with the rest of your kit when you die and is there again on the next life.
+beside a supply to take one back that way. **Back** or `Esc` puts the bag away and returns you to the
+loadout screen, where `Esc` pauses the game as usual. The kit is issued into your backpack on every
+spawn. It drops with the rest of your kit when you die and is there again on the next life.
 
 Two things can be packed.
 
