@@ -85,7 +85,6 @@ namespace MissionGunner
         private static readonly Dictionary<int, VoiceLine> VoiceById = new Dictionary<int, VoiceLine>();
         private static readonly Dictionary<int, int> VoiceOf = new Dictionary<int, int>();
         private static readonly List<PlayingLine> VoicePlaying = new List<PlayingLine>();
-        private static readonly System.Random Hiss = new System.Random();
 
         private static string PocketDirectory
         {
