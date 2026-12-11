@@ -787,6 +787,8 @@ namespace MissionGunner
                     break;
 
                 case Feature.WeaponHandling:
+                    fields.Add(Slider(WeaponHandling.SwayId, "Hip-fire sway", order++, WeaponHandling.DefaultSway, 0f, 2f, false));
+                    fields.Add(Slider(WeaponHandling.AimSwayId, "Sway while aiming", order++, WeaponHandling.DefaultAimSway, 0f, 1f, false));
                     fields.Add(Slider(WeaponHandling.JamId, "Base malfunction chance", order++, 0.002f, 0f, 0.025f, false));
                     break;
             }

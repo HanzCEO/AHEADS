@@ -7,6 +7,10 @@ namespace MissionGunner
     internal static class WeaponHandling
     {
         internal const string JamId = "weaponJamChance";
+        internal const string SwayId = "weaponSway";
+        internal const string AimSwayId = "aimSway";
+        internal const float DefaultSway = 1f;
+        internal const float DefaultAimSway = 0.5f;
         private const Mutators.Feature Feature = Mutators.Feature.WeaponHandling;
         private const int SolidMask = 32769 | (1 << 12);
         private const float BlindCoverDistance = 0.75f;
@@ -446,9 +450,12 @@ namespace MissionGunner
             Vector3 velocity = player.Velocity();
             float movement = Mathf.Clamp01(new Vector2(velocity.x, velocity.z).magnitude / 3f);
             float stance = player.stance == Actor.Stance.Prone ? 0.5f : player.stance == Actor.Stance.Crouch ? 0.75f : 1f;
-            float amount = stance * (1f + 0.35f * movement) * _swayScale;
+            float amount = stance * (1f + 0.35f * movement) * _swayScale *
+                Mutators.Range(Feature, SwayId, DefaultSway);
             if (aiming)
             {
+                // Aiming is steadied far more than hip fire, and the aim slider trims it further.
+                amount *= Mutators.Range(Feature, AimSwayId, DefaultAimSway);
                 // Narrow fields of view magnify angular movement on screen.
                 amount *= Mathf.Min(1f, Mathf.Tan(verticalFov * 0.5f * Mathf.Deg2Rad) / Mathf.Tan(30f * Mathf.Deg2Rad));
             }
