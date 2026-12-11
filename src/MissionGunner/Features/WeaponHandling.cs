@@ -1,4 +1,3 @@
-using System;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 using UnityEngine;
@@ -203,7 +202,7 @@ namespace MissionGunner
             {
                 PoseForRender(camera);
             }
-            catch (Exception e)
+            catch (System.Exception e)
             {
                 // A throw here would also skip later render hooks of the same camera.
                 Debug.LogException(e);
