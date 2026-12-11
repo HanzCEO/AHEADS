@@ -21,9 +21,12 @@ assembly to `..\_tools\RavenfieldDecompiled\<assembly-hash>`. Each snapshot has 
 with its full SHA-256 and source timestamp. The refresh keeps all completed snapshots and reuses
 matching ones. Decompiled game source stays outside this mod's Git repository.
 
-The December 3 refresh uses assembly SHA-256
-`89E1A778BD66CE304382DB343C4D6443664B4E0FD575576702DE3C69F23CC5E5`.
+The December 12 refresh uses assembly SHA-256
+`9DEEBD908AF32D1CFE2C1C98598685BE7ED0EC084FC4CE73CAF083E063C5DE69`.
 `build.ps1` still builds against the installed game's assemblies. Neither script launches Ravenfield.
+
+The December 12 game update changed only `Assembly-CSharp.dll`. Unity stayed at 2020.3.49f1, and
+`Assembly-CSharp-firstpass.dll` and `AstarPathfindingProject.dll` are byte identical to December 3.
 
 Run `powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run.ps1` for standalone callout
 policy tests, `.\tests\run-math.ps1` for the direction-sector and magnification tests, and
