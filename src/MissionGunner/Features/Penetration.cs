@@ -47,8 +47,11 @@ namespace MissionGunner
     /// rather than at the end of its step, so next frame it starts from the hole it just made. That
     /// last part is what keeps a wall from being a shield: a man standing a metre behind plasterboard
     /// is still in front of the round when it comes out, instead of being skipped by a five-metre
-    /// step. The only added work is on the frame a round actually meets something it can cross: one
-    /// reverse raycast to measure the surface, and a dictionary lookup for its budget.
+    /// step. The round is also held short of any body standing in the thickness it is crossing, because
+    /// a ray that starts inside a collider does not report it - without that, a man pressed against the
+    /// far face of a fence is put behind the round and never shot. The only added work is on the frame
+    /// a round actually meets something it can cross: one reverse raycast to measure the surface, one
+    /// short forward ray to find a body in it, and a dictionary lookup for its budget.
     /// </summary>
     internal static class Penetration
     {
@@ -94,6 +97,9 @@ namespace MissionGunner
         // One buffer for the thickness probe, reused: this runs on the frame a round meets something
         // it can cross, and an allocation per impact is an allocation in the middle of a firefight.
         private static readonly RaycastHit[] Hits = new RaycastHit[16];
+
+        // Same for the body probe that keeps the round from being put down on the far side of a man.
+        private static readonly RaycastHit[] Bodies = new RaycastHit[32];
 
         /// <summary>Per-projectile state, kept only for rounds that have crossed something.</summary>
         private sealed class State
@@ -259,6 +265,52 @@ namespace MissionGunner
                 exit = ray.origin + ray.direction * step;
             }
 
+            // A man can be standing flush against the far face of the surface, or inside a gap in it,
+            // and the round is about to be put down on his far side. A ray that starts inside a
+            // collider does not report it, so next frame the round would fly through him and he would
+            // never be shot. Find the nearest body the game itself would have hit across the distance
+            // being skipped, and stop the round just short of it so the game's own raycast resolves
+            // the hit on the next frame. Only bodies the round would actually damage count: a
+            // squadmate the game would pass through must not stall the round inside the wall.
+            Vector3 skipped = exit - hit.point;
+            float reach = skipped.magnitude;
+            if (reach > 0.004f)
+            {
+                Vector3 across = skipped / reach;
+                int bodies = Physics.RaycastNonAlloc(hit.point + across * 0.002f, across, Bodies, reach,
+                                                     Hitbox.ALL_HITBOX_LAYER_MASK, QueryTriggerInteraction.Collide);
+                float stop = reach;
+                string held = null;
+                for (int i = 0; i < bodies; i++)
+                {
+                    Collider body = Bodies[i].collider;
+                    if (body == null) { continue; }
+
+                    var hitbox = body.GetComponent<Hitbox>();
+                    float surface = Bodies[i].distance + 0.002f;
+                    if (!Hittable(projectile, hitbox, projectile.travelDistance + hit.distance + surface)) { continue; }
+                    if (surface - 0.02f >= stop) { continue; }
+
+                    stop = surface - 0.02f;
+                    held = body.name;
+                }
+
+                if (held != null)
+                {
+                    // The floor is two millimetres past the entry face: a round put down exactly on
+                    // it would hit the same wall again next frame. Two millimetres in is inside the
+                    // wall, so its own collider is ignored and the body in front is resolved.
+                    float placed = Mathf.Max(0.002f, stop);
+                    exit = hit.point + across * placed;
+                    advance = hit.distance + placed;
+                    if (Mutators.Bool(Mutators.Feature.ShootThroughWalls, LogId, false))
+                    {
+                        MissionGunnerPlugin.Log.LogInfo("penetration: held short of " + held +
+                            " standing in the " + collider.name + " it was crossing");
+                    }
+                }
+            }
+
             projectile.transform.position = exit - ray.direction * step;
             projectile.travelDistance = Mathf.Max(0f, projectile.travelDistance - (step - advance));
 
@@ -271,6 +323,22 @@ namespace MissionGunner
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Whether the game would treat this body as a hit for this round: the same self and team
+        /// rules <c>Projectile.CanHitHitbox</c> applies. A body the round would pass through anyway
+        /// must not be allowed to stop it short of the far face.
+        /// </summary>
+        private static bool Hittable(Projectile projectile, Hitbox hitbox, float travel)
+        {
+            if (hitbox == null || hitbox.parent == projectile.killCredit)
+            {
+                return false;
+            }
+
+            int ownerTeam = projectile.killCredit != null ? projectile.killCredit.team : -1;
+            return (!projectile.firedByAI && travel > 2f) || hitbox.team != ownerTeam;
         }
 
         /// <summary>

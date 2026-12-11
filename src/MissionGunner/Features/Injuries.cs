@@ -634,8 +634,14 @@ namespace MissionGunner
                 // happened. A graze is a scratch and never knocks anyone over.
                 __state.Knockdown = !__state.Grazed &&
                     Random.value < Mutators.Range(Feature, DownChanceId, DefaultDownChance);
-                if (__state.Limb || (__state.Region == Region.Core && !info.isCriticalHit &&
-                    __instance.health > 1f && !IsDowned(__instance)))
+                // A casualty already on the ground is not held back: a second hit finishes them,
+                // which is what makes a downed man a decision rather than a sponge. Only the first
+                // hit is capped, so it leaves them alive with a window to be reached. Without the
+                // downed check a limb hit on a casualty with a few points left was clamped to zero
+                // and every following limb hit did nothing at all.
+                if (!IsDowned(__instance) &&
+                    (__state.Limb || (__state.Region == Region.Core && !info.isCriticalHit &&
+                     __instance.health > 1f)))
                 {
                     damage = Mathf.Min(damage, Mathf.Max(0f, __instance.health - 1f));
                 }

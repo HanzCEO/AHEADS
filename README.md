@@ -1808,12 +1808,17 @@ configuration asset, which every round of that weapon reads from.
 **A wall is not a shield.** The round is put down just past the far face of the surface it crossed,
 not at the end of the frame's step, so a man standing a metre behind plasterboard is still in front of
 it when it comes out. Without that a five-metre step would carry the round clean over him and the wall
-would save him by accident.
+would save him by accident. A man standing in the thickness being crossed - pressed against the far
+face of a fence, or in a gap in a wall - is not skipped either: the round is held just short of the
+nearest body the game would have hit, and his own raycast resolves it next frame. A ray that starts
+inside a collider does not report it, which is why putting the round down past the far face was enough
+to make a man hugging a fence unshootable.
 
 **Cost.** Nothing per frame. The decision is hung on the projectile's own line-of-sight test, which the
 game already performs once per frame per round. The answer is turned into "nothing there", and the only
 added work is on the frame a round actually meets something it can cross - one probe raycast to measure
-the surface, against a 16-result buffer that is reused, and a dictionary lookup for its budget.
+the surface, one short forward ray to find a body in the skipped thickness, against two reused
+raycast buffers, and a dictionary lookup for its budget.
 
 ### Settings
 
