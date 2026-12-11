@@ -1934,10 +1934,17 @@ recovers at four times the baseline rate. Sitting or resting prone recovers at e
 baseline rate. Sprinting becomes available again after recovering from exhaustion.
 
 **Weapon handling and view controls.** The weapon and muzzle sway even while standing still.
-Movement increases sway, and crouching or going prone reduces it. Both sway amounts are set on the
-`Weapon Handling` mutator. `Hip-fire sway` (default `1`) scales the sway at all times, and
-`Sway while aiming` (default `0.5`) scales it again while you aim, so the sights stay steady out
-of the box. Set either to `0` to remove that sway. Aim over a nearby surface to
+Movement increases sway, and crouching or going prone reduces it. The sway is the weapon's own
+wobble, not a decoration on the model. The muzzle turns with it, and the round leaves that muzzle,
+so a shot taken while the weapon is off its rest lands where the swayed muzzle points. The wobble
+is a slow wander, a faster tremor and the breath, each weapon seeded on its own, so it drifts like
+a held rifle instead of repeating on a stopwatch. Holding an aim for ten seconds costs a little
+steadiness.
+
+Both sway amounts are set on the `Weapon Handling` mutator. `Hip-fire sway` (default `1`) scales
+the sway at all times, and `Sway while aiming` (default `0.5`) scales it again while you aim, so
+the sights stay humane out of the box. They are world angles, so a magnified optic shows the same
+wobble larger. Set either to `0` to remove that sway. Aim over a nearby surface to
 brace your weapon and tighten its spread. View Controls also reduces sway while braced. Hold
 Mouse 3 while aiming to greatly reduce sway, which spends stamina when the Stamina mutator is
 active. Hold `X` and use your usual fire control to blind-fire while standing, crouching, or prone.

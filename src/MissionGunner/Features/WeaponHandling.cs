@@ -11,7 +11,23 @@ namespace MissionGunner
         internal const string AimSwayId = "aimSway";
         internal const float DefaultSway = 1f;
         internal const float DefaultAimSway = 0.5f;
+
+        /// <summary>
+        /// Peak sway of a standing, unbraced weapon, in degrees, before the two sliders and the
+        /// stance, movement, brace and steady-aim terms trim it. These are world angles: a
+        /// magnified optic shows the same wobble larger, the way it does in life, so sway while
+        /// aiming is real on the shot and not only on the model.
+        /// </summary>
+        private const float HipPitchDegrees = 2.2f;
+        private const float HipYawDegrees = 1.6f;
+        private const float AimPitchDegrees = 0.9f;
+        private const float AimYawDegrees = 0.65f;
+        // How far the hands carry the model aside, in metres, for the same wobble.
+        private const float HipShiftMetres = 0.007f;
+        private const float AimShiftMetres = 0.003f;
         private const Mutators.Feature Feature = Mutators.Feature.WeaponHandling;
+        private const float AimFatigueSeconds = 10f;
+        private const float BreathRate = 2f * Mathf.PI / 3.6f;
         private const int SolidMask = 32769 | (1 << 12);
         private const float BlindCoverDistance = 0.75f;
 
@@ -45,6 +61,9 @@ namespace MissionGunner
         private static Vector3[] _opticApplied;
         private static float _swayScale = 1f;
         private static int _swayFrame = -1;
+        private static float _aimHold;
+        private static Weapon _seedWeapon;
+        private static float _seed;
         private static GUIStyle _label;
 
         private static bool On { get { return Mutators.Active(Feature); } }
@@ -71,6 +90,9 @@ namespace MissionGunner
             _steadyWeapon = null;
             _swayScale = 1f;
             _swayFrame = -1;
+            _aimHold = 0f;
+            _seedWeapon = null;
+            _seed = 0f;
             _swayTermsFrame = -1;
             _mirrored = null;
             _opticCameras = null;
@@ -272,8 +294,12 @@ namespace MissionGunner
             _swayLift = raised > 0f ?
                 (view.up * 0.18f + view.right * (Injuries.LeftHanded(player) ? 0.06f : -0.06f)) * raised : Vector3.zero;
             _swayPivot = view.position;
-            Quaternion sway = Sway(player, active, !raising && raised <= 0f && player.IsAiming(), camera.fieldOfView);
+            Vector2 shift;
+            Quaternion sway = Sway(player, active, !raising && raised <= 0f && player.IsAiming(), out shift);
             _swayRotation = view.rotation * sway * Quaternion.Inverse(view.rotation);
+            // The hands wander as well as turn, so the model drifts a few millimetres and the sway
+            // reads on screen instead of hiding in a fraction of a degree.
+            _swayLift += view.right * shift.x + view.up * shift.y;
         }
 
         /// <summary>
@@ -435,7 +461,7 @@ namespace MissionGunner
             return Physics.Linecast(muzzlePosition, raised, SolidMask, QueryTriggerInteraction.Ignore) ? muzzlePosition : raised;
         }
 
-        private static Quaternion Sway(Actor player, Weapon weapon, bool aiming, float verticalFov)
+        private static Quaternion Sway(Actor player, Weapon weapon, bool aiming, out Vector2 shift)
         {
             if (_swayFrame != Time.frameCount)
             {
@@ -444,6 +470,8 @@ namespace MissionGunner
                 // A shot and the rendered pose can both sample sway in the same frame.
                 _swayScale = _swayFrame == Time.frameCount - 1 ?
                     Mathf.MoveTowards(_swayScale, target, Time.deltaTime * 5f) : target;
+                // Holding an aim costs the arms a little more with every second.
+                _aimHold = aiming ? Mathf.Min(_aimHold + Time.deltaTime, AimFatigueSeconds) : 0f;
                 _swayFrame = Time.frameCount;
             }
 
@@ -454,17 +482,45 @@ namespace MissionGunner
                 Mutators.Range(Feature, SwayId, DefaultSway);
             if (aiming)
             {
-                // Aiming is steadied far more than hip fire, and the aim slider trims it further.
-                amount *= Mutators.Range(Feature, AimSwayId, DefaultAimSway);
-                // Narrow fields of view magnify angular movement on screen.
-                amount *= Mathf.Min(1f, Mathf.Tan(verticalFov * 0.5f * Mathf.Deg2Rad) / Mathf.Tan(30f * Mathf.Deg2Rad));
+                amount *= Mutators.Range(Feature, AimSwayId, DefaultAimSway) *
+                    Mathf.Lerp(0.85f, 1.1f, _aimHold / AimFatigueSeconds);
             }
+
+            // Aim wobble is not a sum of sines, which repeats on a stopwatch and reads as a
+            // machine. Three drifting layers instead: a slow wander, a faster tremor, and the
+            // breath, which rides the wander mostly up and down. Each weapon is seeded on its own
+            // name so no two guns wobble in step.
+            float seed = Seed(weapon);
             float time = Time.time;
-            float pitch = (aiming ? 0.14f : 0.38f) *
-                (0.8f * Mathf.Sin(time * 2.5f) + 0.2f * Mathf.Sin(time * 4.7f + 0.6f));
-            float yaw = (aiming ? 0.065f : 0.2f) *
-                (0.8f * Mathf.Sin(time * 1.8f + 0.9f) + 0.2f * Mathf.Sin(time * 3.9f));
-            return Quaternion.Euler(amount * pitch, amount * yaw, 0f);
+            float breath = Mathf.Sin(time * BreathRate + seed) *
+                (0.72f + 0.28f * Mathf.Sin(time * 0.41f + seed * 0.5f));
+            float pitch = 0.58f * Noise(time * 0.26f, seed) +
+                0.24f * Noise(time * 0.87f, seed + 13.7f) + 0.24f * breath;
+            float yaw = 0.62f * Noise(time * 0.31f, seed + 31.3f) +
+                0.28f * Noise(time * 0.79f, seed + 57.1f) + 0.1f * breath;
+            float pitchDegrees = amount * (aiming ? AimPitchDegrees : HipPitchDegrees);
+            float yawDegrees = amount * (aiming ? AimYawDegrees : HipYawDegrees);
+            float shiftMetres = amount * (aiming ? AimShiftMetres : HipShiftMetres);
+            shift = new Vector2(yaw * shiftMetres, pitch * shiftMetres * 1.3f);
+            return Quaternion.Euler(pitchDegrees * pitch, yawDegrees * yaw, 0f);
+        }
+
+        /// <summary>Smooth noise in -1 to 1, drifting rather than repeating.</summary>
+        private static float Noise(float time, float seed)
+        {
+            return (Mathf.PerlinNoise(time, seed) - 0.5f) * 2f;
+        }
+
+        private static float Seed(Weapon weapon)
+        {
+            if (weapon != _seedWeapon)
+            {
+                _seedWeapon = weapon;
+                string name = weapon != null ? weapon.name : null;
+                int hash = name != null ? name.GetHashCode() : 0;
+                _seed = (hash & 0x3ff) * 0.173f;
+            }
+            return _seed;
         }
 
         private static void RestoreMirror()
@@ -570,11 +626,13 @@ namespace MissionGunner
                     CanPose(player != null ? player.activeWeapon : null, __instance, fps))
                 {
                     // The render pose exists only between pre-cull and post-render, so the shot
-                    // gets the same sway by math instead of a transform write at fire time.
+                    // gets the same sway by math instead of a transform write at fire time. The
+                    // direction turns with it whatever the controller reads for its aim, so the
+                    // round leaves the swayed muzzle the player can see and lands where it points.
                     RestoreSway();
                     SwayTerms(player, __instance, fps);
                     muzzlePosition = SwayPoint(muzzlePosition);
-                    if (user.controller.UseMuzzleDirection()) { direction = _swayRotation * direction; }
+                    direction = _swayRotation * direction;
                     if (__instance == _blindWeapon && _blindProgress > 0f)
                     {
                         muzzlePosition = PlayerMuzzlePosition(fps, muzzlePosition);
