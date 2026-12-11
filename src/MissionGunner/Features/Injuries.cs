@@ -140,6 +140,7 @@ namespace MissionGunner
             wounds.StunnedUntil = 0f;
             StopRescue(wounds);
             actor.SetHealth(Mathf.Max(actor.health, actor.maxHealth * 0.3f));
+            Lltb.CasualtyTreated(actor);
             return true;
         }
 
@@ -241,6 +242,9 @@ namespace MissionGunner
             if (shock) { wounds.StunnedUntil = Mathf.Max(wounds.StunnedUntil, until); }
             else { wounds.DownUntil = until; }
             if (!actor.fallenOver) { actor.FallOver(); }
+            // A man who is merely shell shocked is not calling for a medic: he cannot put a
+            // sentence together. A casualty can.
+            if (!shock) { Lltb.CasualtyDown(actor); }
         }
 
         internal static void Tick()
@@ -511,6 +515,7 @@ namespace MissionGunner
             wounds.Rescuer = best;
             wounds.RescueEnds = now + 9f;
             Rescues[best] = patient;
+            Lltb.MedicAssigned(patient, best.actor);
         }
 
         private static void StopRescue(Wounds wounds)

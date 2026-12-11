@@ -635,13 +635,16 @@ it read as people rather than as a contact-reporting service. Three friendly rep
 | **Reloading** | a squadmate starts a reload. `Reloading!`, `Reloading, cover me!`. Once per bot every 20 s, so a long fight is not one man's magazine after another. |
 | **Winchester** | a squadmate's weapon has nothing loaded and nothing spare. `Winchester, no ammo!` |
 | **All present** | the fight goes quiet for 12 s after the squad was in one. `Squad's whole, all present!` |
+| **Medic** | a squadmate goes down and is still alive. `Medic! I'm hit!`, `I'm down! Get a medic!`. The bot sent back answers by name (`Hang on Mole, I'm coming to you!`), and a treated casualty says he is up (`Patched up! I'm good!`). When the player is the casualty, the nearest squadmate on his feet answers instead. |
 
 A dead bot drops out of the squad's member list. The radio keeps the roster for the current squad,
 including members dropped between polls. Headcounts count both dead and missing squadmates as KIA
 and count wounded members among those still alive in the squad. Status lines queue
 behind anything the enemy is doing, give way to a waiting contact report, and are dropped rather than
 said late - a net that interrupts a contact call with "I'm out of ammo" is worse than one that says
-nothing.
+nothing. Medical traffic is the one exception to the spacing between friendly lines: a casualty call
+jumps the queue, because a man bleeding on the ground cannot wait behind a reload report. It still
+gives way to a contact report, since the squad has to shoot back before it can pick anybody up.
 
 ### Fire team orders
 
@@ -1919,6 +1922,9 @@ field dressing or a medkit charge if medical supplies are required. When that re
 bleeding also stops above 70% health. Hold `N` while aiming at a fallen actor to drag them.
 Eligible nearby bots can drag downed allies away from incoming fire and treat them. Deployed
 vanilla medkits have a 15-second lifetime cap, and equipped medkits start with four charges.
+A casualty also calls for a medic over the squad radio, the bot sent back for him answers, and a
+treated man says he is up. The calls need `The Brotherhood` and its `Squad Voices` setting, and
+are made in the same voices as the rest of the squad traffic.
 
 **Stamina.** Walking, sprinting, crouching, crawling, and jumping spend stamina. Standing still
 recovers at four times the baseline rate. Sitting or resting prone recovers at eight times the

@@ -22,6 +22,10 @@ namespace MissionGunner
     ///   * <b>All present.</b> When the contact has been quiet for a while and the squad has just
     ///     been in one, the leader gives the headcount a soldier gives.
     ///
+    /// Medical traffic - a casualty calling for a medic, the man sent back answering, and the same
+    /// man saying he is up - goes out on this queue too, and is the only friendly traffic allowed to
+    /// jump it. See Lltb.Medical.cs.
+    ///
     /// Friendly traffic never cuts in: it waits behind anything the enemy is doing, gives way to a
     /// waiting contact report, and is dropped as stale rather than said late. A net that interrupts
     /// a contact call with "I'm out of ammo" is worse than one that says nothing.
@@ -29,6 +33,7 @@ namespace MissionGunner
     internal static partial class Lltb
     {
         private const float StatusGap = 3f;          // between two friendly lines
+        private const float UrgentGap = 1.2f;        // between a casualty call and the line before it
         private const float StatusShelfLife = 5f;    // a friendly line older than this is not worth saying
         private const float AllPresentQuiet = 12f;   // this long without contact, and the squad is whole
         private const float DryCooldown = 90f;       // one "dry" per bot per this long
@@ -39,6 +44,7 @@ namespace MissionGunner
             internal AiActorController Speaker;
             internal string Text;
             internal bool Stressed;
+            internal bool Urgent;
             internal float At;
         }
 
@@ -255,7 +261,11 @@ namespace MissionGunner
             return "Squad status: " + killed + " KIA, " + wounded + " wounded.";
         }
 
-        private static void Enqueue(AiActorController speaker, string text, bool stressed)
+        /// <param name="urgent">
+        /// A man calling for a medic. His line goes to the front of the queue and is not held back by
+        /// <see cref="StatusGap"/>: the rest of the friendly traffic can wait, a casualty cannot.
+        /// </param>
+        private static void Enqueue(AiActorController speaker, string text, bool stressed, bool urgent = false)
         {
             if (speaker == null || speaker.actor == null || string.IsNullOrEmpty(text))
             {
@@ -274,21 +284,50 @@ namespace MissionGunner
 
             if (Status.Count >= 4)
             {
-                return;
+                if (!urgent)
+                {
+                    return;
+                }
+
+                // The casualty outranks whatever friendly traffic is queued behind him.
+                Status.RemoveAt(Status.Count - 1);
             }
 
-            Status.Add(new StatusLine
+            var line = new StatusLine
             {
                 Speaker = speaker,
                 Text = text,
                 Stressed = stressed,
+                Urgent = urgent,
                 At = Time.time
-            });
+            };
+
+            if (!urgent)
+            {
+                Status.Add(line);
+                return;
+            }
+
+            // Behind any other casualty already waiting, ahead of everything else.
+            int at = 0;
+            while (at < Status.Count && Status[at].Urgent)
+            {
+                at++;
+            }
+            Status.Insert(at, line);
         }
 
         private static void DeliverStatus(float now)
         {
-            if (Status.Count == 0 || now - _lastStatus < StatusGap || ThreatReportWaiting())
+            if (Status.Count == 0 || ThreatReportWaiting())
+            {
+                return;
+            }
+
+            // A casualty call is the one friendly line that does not wait its turn on the net. It
+            // still keeps a beat from the line before it, so the answer to it is not talked over.
+            float gap = Status[0].Urgent ? UrgentGap : StatusGap;
+            if (now - _lastStatus < gap)
             {
                 return;
             }
@@ -368,6 +407,7 @@ namespace MissionGunner
             WasReloading.Clear();
             LastReloading.Clear();
             ScratchIndices.Clear();
+            ResetMedical();
             _lastStatus = 0f;
             _quietSince = 0f;
             _wasInContact = false;
