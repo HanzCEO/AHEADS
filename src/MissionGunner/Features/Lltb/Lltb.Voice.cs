@@ -72,6 +72,14 @@ namespace MissionGunner
         private static bool _voiceSetupRestored;
         private static float _nextVoiceSync;
         private static bool _lastLivingVoiceLeader;
+
+        // A server that stops on its own - a worker killed for memory, a failed start -
+        // is started again, further apart each time so a machine that cannot run it is
+        // not relaunched every second. The count resets once a server is up.
+        private static float _voiceRetryAt;
+        private static int _voiceFailures;
+        private const float FirstRetrySeconds = 2f;
+        private const float LongestRetrySeconds = 60f;
         private sealed class PlayingLine
         {
             internal VoiceLine Line;
@@ -190,6 +198,8 @@ namespace MissionGunner
                 StopVoice();
                 ClearVoice();
                 VoiceOf.Clear();
+                _voiceFailures = 0;
+                _voiceRetryAt = 0f;
                 if (wanted != null)
                 {
                     StartVoice(wanted);
@@ -197,10 +207,23 @@ namespace MissionGunner
             }
             else if (_voice != null && _voice.Ended)
             {
-                MissionGunnerPlugin.Log.LogWarning("voice: Pocket TTS stopped");
+                // The server stopped on its own, so this match would have no voice at
+                // all without starting another one.
                 _voice.Stop();
                 _voice = null;
                 ClearVoice();
+                RetryLater();
+            }
+            else if (_voice == null && wanted != null && _voiceRetryAt > 0f &&
+                     Time.realtimeSinceStartup >= _voiceRetryAt)
+            {
+                _voiceRetryAt = 0f;
+                StartVoice(wanted);
+            }
+            else if (_voice != null && _voice.Connected)
+            {
+                _voiceFailures = 0;
+                _voiceRetryAt = 0f;
             }
 
             string saved = wanted ?? "";
@@ -215,6 +238,16 @@ namespace MissionGunner
                     MissionGunnerPlugin.Log.LogWarning("voice: could not save the warm-up device: " + e.Message);
                 }
             }
+        }
+
+        /// <summary>Schedules the next start of a server that stopped, further out each time.</summary>
+        private static void RetryLater()
+        {
+            _voiceFailures++;
+            float delay = Mathf.Min(LongestRetrySeconds, FirstRetrySeconds * _voiceFailures);
+            _voiceRetryAt = Time.realtimeSinceStartup + delay;
+            MissionGunnerPlugin.Log.LogWarning("voice: Pocket TTS stopped (" + _voiceFailures +
+                "); starting it again in " + delay.ToString("0") + " s");
         }
 
         private static void StartVoice(string device)
@@ -232,6 +265,7 @@ namespace MissionGunner
             if (!File.Exists(Path.Combine(pocket, "ready")) || !File.Exists(script) || !File.Exists(python))
             {
                 MissionGunnerPlugin.Log.LogWarning("voice: Pocket TTS is missing from " + pocket);
+                _voiceDevice = null;
                 return;
             }
 
@@ -243,6 +277,9 @@ namespace MissionGunner
             catch (Exception e)
             {
                 MissionGunnerPlugin.Log.LogWarning("voice: could not start the server: " + e.Message);
+                _voice = null;
+                _voiceDevice = null;
+                RetryLater();
             }
         }
 

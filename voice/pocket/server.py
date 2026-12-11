@@ -36,6 +36,12 @@ MAX_AUDIO_SECONDS = 30
 CACHE_BLOCK_SECONDS = 0.25
 MAX_WORKERS = 3
 DEFAULT_WORKERS = 2
+# How long a worker gets to report its port. The first one is required and the game
+# is loading its mods at the same time, so it gets a long deadline. The rest are
+# extra capacity, and a worker that misses its deadline is given up on so that the
+# voice system can carry on with the ones it has.
+FIRST_READY_SECONDS = 120
+WORKER_READY_SECONDS = 90
 
 def log(message):
     print(f"[voice] {message}", file=sys.stderr, flush=True)
@@ -143,8 +149,9 @@ def serve(connection, models, genders):
     changed = Condition()
     active = None
     closed = False
-    # Only the synthesis thread writes to the socket. Dropped IDs are reported
-    # by that thread before it starts another line.
+    # The synthesis thread writes the audio. Dropped IDs are reported by that
+    # thread before it starts another line, and a request that could not be read
+    # is answered by the reader below, under the same lock.
     dropped = {}
     cache = OrderedDict()
     # A block is a header and its payload, and both go out under one lock, so
@@ -281,6 +288,12 @@ def serve(connection, models, genders):
                         raise ValueError()
                 except ValueError:
                     log("invalid voice request")
+                    # Whoever asked is waiting on this id, so it gets an answer even
+                    # when the request itself could not be read.
+                    try:
+                        send(f"FAIL {int(line.split(' ', 2)[1])} invalid request")
+                    except (IndexError, ValueError):
+                        pass
                     continue
 
                 with changed:
@@ -373,11 +386,13 @@ def run(device_name, languages=True):
 class Child:
     """One worker process, its port, and how many lines it still owes."""
 
-    def __init__(self, process, port):
-        self.process = process
-        self.port = port
+    def __init__(self, index):
+        self.index = index
+        self.process = None
+        self.port = None
         self.busy = 0
         self.dead = False
+        self.ready = False
         self.connection = None
         self.reader = None
 
@@ -404,14 +419,53 @@ def forward_logs(process):
         sys.stderr.write(raw.decode("utf-8", "replace"))
         sys.stderr.flush()
 
-def read_ready(process):
-    while True:
-        raw = process.stdout.readline()
-        if not raw:
-            raise RuntimeError("a voice worker exited before it was ready")
-        line = raw.decode("utf-8", "replace").strip()
-        if line.startswith("READY "):
-            return int(line[6:])
+def worker_command(device_name, index):
+    """The command line for one synthesis process.
+
+    Only the first worker loads the radio languages, and only it is given the
+    lines that need them, so the other processes stay smaller.
+    """
+    command = [sys.executable, "-I", "-u", str(Path(__file__).resolve()),
+               "--device", device_name, "--workers", "1",
+               "--parent", str(os.getpid())]
+    if index:
+        command.append("--no-languages")
+    return command
+
+def spawn_worker(device_name, index):
+    process = subprocess.Popen(worker_command(device_name, index), cwd=str(ROOT),
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE)
+    Thread(target=forward_logs, args=(process,), daemon=True, name="voice worker log").start()
+    return process
+
+def read_ready(process, timeout):
+    """The port a worker reports, or None when it exits or takes too long.
+
+    The wait is bounded, so one process that never finishes loading cannot hold
+    up every line. A worker that misses its deadline is killed by the caller,
+    which also ends this read.
+    """
+    port = []
+
+    def read():
+        while True:
+            raw = process.stdout.readline()
+            if not raw:
+                port.append(None)
+                return
+            line = raw.decode("utf-8", "replace").strip()
+            if line.startswith("READY "):
+                try:
+                    port.append(int(line[6:]))
+                except ValueError:
+                    port.append(None)
+                return
+
+    thread = Thread(target=read, daemon=True, name="voice worker ready")
+    thread.start()
+    thread.join(timeout)
+    return port[0] if port else None
 
 def default_workers(device_name):
     """How many synthesis processes to run.
@@ -419,12 +473,14 @@ def default_workers(device_name):
     Each worker is a whole process, because a second thread would spend its time
     waiting for the interpreter lock the first one holds. The CPU path is faster
     than the CUDA path for this model, and every CUDA process costs its own
-    context on the card, so a GPU keeps one worker. Each process holds about
-    0.7 GiB, so a machine without the memory for two gets one.
+    context on the card, so a GPU keeps one worker. Each process commits about
+    2.2 GiB, so a machine without the memory for two more of them gets one: a
+    worker that has to page in its model takes minutes to come up, which is the
+    same as not having it.
     """
     if device_name.startswith("cuda"):
         return 1
-    if (os.cpu_count() or 2) < 4 or available_gigabytes() < 4.0:
+    if (os.cpu_count() or 2) < 4 or available_gigabytes() < 6.0:
         return 1
     return DEFAULT_WORKERS
 
@@ -446,68 +502,145 @@ def available_gigabytes():
         return 0.0
 
 def supervise(device_name, workers):
-    """Runs the workers and relays the game's single connection to them."""
-    children = []
-    try:
-        for index in range(workers):
-            command = [sys.executable, "-I", "-u", str(Path(__file__).resolve()),
-                       "--device", device_name, "--workers", "1",
-                       "--parent", str(os.getpid())]
-            if index:
-                # Only the first worker loads the radio languages, and only it is
-                # given the lines that need them.
-                command.append("--no-languages")
-            process = subprocess.Popen(command, cwd=str(ROOT), stdin=subprocess.DEVNULL,
-                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            Thread(target=forward_logs, args=(process,), daemon=True, name="voice worker log").start()
-            child = Child(process, read_ready(process))
-            children.append(child)
-            log(f"voice worker {index + 1} of {workers} ready on port {child.port}")
+    """Runs the workers and relays the game's single connection to them.
 
-        greetings = []
-        for child in children:
-            child.connection = socket.create_connection(("127.0.0.1", child.port))
-            child.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            child.reader = child.connection.makefile("rb")
-            greetings.append(read_message(child.reader))
+    The first worker is waited for, because nothing can be spoken without one.
+    The rest join the pool as they come up, so a process that loads slowly costs
+    only the extra capacity it would have added. A worker that never reports a
+    port is killed and reported, and the voice system carries on with the
+    workers it has. That is what keeps one stuck process from silencing every
+    line of a match.
+    """
+    children = [Child(index) for index in range(workers)]
+    lock = Lock()
+    dispatch_lock = Lock()
+    write_lock = Lock()
+    pending = deque()
+    stopped = Event()
+    connection = None
 
-        write_lock = Lock()
+    def ident_of(raw):
+        parts = raw.split(b" ", 2)
+        if len(parts) < 2:
+            return None
+        try:
+            return int(parts[1])
+        except ValueError:
+            return None
 
-        def relay(connection, child):
-            reader = child.reader
+    def fail(raw, reason):
+        ident = ident_of(raw)
+        if ident is not None:
+            with write_lock:
+                connection.sendall(f"FAIL {ident} {reason}\n".encode())
+
+    def pick_locked(raw):
+        """The worker a line belongs to, or None when none can take it yet.
+
+        A line in another language goes to the first worker, the only one that
+        loads the radio languages. The caller holds the lock.
+        """
+        wants_language = raw.startswith(b"SAYLANG")
+        candidates = [child for child in children
+                      if child.ready and not child.dead and (child.index == 0 or not wants_language)]
+        if not candidates:
+            return None
+        return min(candidates, key=lambda child: child.busy)
+
+    def dispatch():
+        """Hands queued lines to whichever workers are free."""
+        with dispatch_lock:
             while True:
-                message = read_message(reader)
-                if message is None:
+                with lock:
+                    if not pending:
+                        return
+                    raw = pending[0]
+                    child = pick_locked(raw)
+                    if child is None:
+                        return
+                    pending.popleft()
+                    child.busy += 1
+                try:
+                    child.connection.sendall(raw)
+                except OSError:
                     child.dead = True
+                    with lock:
+                        child.busy = max(0, child.busy - 1)
+                        pending.appendleft(raw)
                     return
-                header, payload = message
-                with write_lock:
-                    connection.sendall(header + b"\n" + payload)
-                if header.startswith((b"END", b"FAIL")):
-                    child.busy = max(0, child.busy - 1)
 
-        def pick(line):
-            if line.startswith("SAYLANG"):
-                return children[0] if not children[0].dead else None
-            best = None
-            for child in children:
-                if child.dead:
-                    continue
-                if best is None or child.busy < best.busy:
-                    best = child
-            return best
+    def relay(child):
+        reader = child.reader
+        while True:
+            try:
+                message = read_message(reader)
+            except OSError:
+                message = None
+            if message is None:
+                child.dead = True
+                log(f"voice worker {child.index + 1} of {workers} stopped")
+                return
+            header, payload = message
+            with write_lock:
+                connection.sendall(header + b"\n" + payload)
+            if header.startswith((b"END", b"FAIL")):
+                with lock:
+                    child.busy = max(0, child.busy - 1)
+                dispatch()
+
+    def start(child, timeout):
+        """Spawns a worker, waits for its port, and joins it to the pool."""
+        child.process = spawn_worker(device_name, child.index)
+        child.port = read_ready(child.process, timeout)
+        if child.port is None:
+            child.dead = True
+            exited = child.process.poll() is not None
+            try:
+                child.process.kill()
+            except OSError:
+                pass
+            log(f"voice worker {child.index + 1} of {workers} " +
+                ("exited before it was ready" if exited else
+                 f"did not start within {int(timeout)} s"))
+            return None
+        child.connection = socket.create_connection(("127.0.0.1", child.port))
+        child.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        child.reader = child.connection.makefile("rb")
+        greeting = read_message(child.reader)
+        if greeting is None:
+            child.dead = True
+            log(f"voice worker {child.index + 1} of {workers} closed its connection")
+            return None
+        child.ready = True
+        log(f"voice worker {child.index + 1} of {workers} ready on port {child.port}")
+        Thread(target=relay, args=(child,), daemon=True, name="voice worker relay").start()
+        return greeting
+
+    def start_rest():
+        for child in children[1:]:
+            if stopped.is_set():
+                return
+            try:
+                start(child, WORKER_READY_SECONDS)
+            except OSError as error:
+                child.dead = True
+                log(f"voice worker {child.index + 1} of {workers} could not be started: {error}")
+            dispatch()
+
+    try:
+        greeting = start(children[0], FIRST_READY_SECONDS)
+        if greeting is None:
+            return
 
         with listen() as listener:
             print(f"READY {listener.getsockname()[1]}", flush=True)
             connection, _ = listener.accept()
             with connection:
                 connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                header, payload = greetings[0]
+                header, payload = greeting
                 with write_lock:
                     connection.sendall(header + b"\n" + payload)
-                for child in children:
-                    Thread(target=relay, args=(connection, child), daemon=True,
-                           name="voice worker relay").start()
+                Thread(target=start_rest, daemon=True, name="voice worker pool").start()
 
                 with connection.makefile("rb") as reader:
                     while raw := reader.readline(4096):
@@ -515,17 +648,33 @@ def supervise(device_name, workers):
                             break
                         line = raw.decode("utf-8").strip()
                         if line == "CLEAR":
-                            for child in children:
-                                if not child.dead:
+                            with lock:
+                                queued = list(pending)
+                                pending.clear()
+                                clearing = [child for child in children
+                                            if child.ready and not child.dead]
+                            for item in queued:
+                                fail(item, "cleared")
+                            for child in clearing:
+                                try:
                                     child.connection.sendall(b"CLEAR\n")
+                                except OSError:
+                                    child.dead = True
                             continue
-                        child = pick(line)
-                        if child is None:
-                            continue
-                        child.busy += 1
-                        child.connection.sendall(raw)
+
+                        dropped = None
+                        with lock:
+                            if len(pending) >= MAX_QUEUED:
+                                dropped = pending.popleft()
+                            pending.append(raw)
+                        if dropped is not None:
+                            fail(dropped, "dropped")
+                        dispatch()
     finally:
+        stopped.set()
         for child in children:
+            if child.process is None:
+                continue
             try:
                 child.process.kill()
             except OSError:

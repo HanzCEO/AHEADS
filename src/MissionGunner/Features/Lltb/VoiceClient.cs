@@ -39,6 +39,14 @@ namespace MissionGunner
         private int _nextId;
         private volatile string[] _languages = new string[0];
 
+        /// <summary>
+        /// How long the server gets to report its port. The workers load a model before
+        /// they can speak and the game is loading its mods at the same time, so this is
+        /// generous; but a server that never reports must not leave the plugin waiting
+        /// for the rest of the session with no voice and no reason in the log.
+        /// </summary>
+        private const int ReadySeconds = 240;
+
         private VoiceClient(Action<string> log)
         {
             _log = log;
@@ -201,20 +209,49 @@ namespace MissionGunner
         private int ReadReadyPort(Process process)
         {
             // The server prints "READY port" once its models are loaded and warmed up.
-            string line;
+            // The wait is bounded, so a server that never gets there is reported and
+            // abandoned instead of holding this thread forever.
             int port = -1;
-            while ((line = process.StandardOutput.ReadLine()) != null)
+            var found = new ManualResetEvent(false);
+            var reader = new Thread(() =>
             {
-                if (line.StartsWith("READY ", StringComparison.Ordinal))
+                try
                 {
-                    port = int.Parse(line.Substring(6), CultureInfo.InvariantCulture);
+                    string line;
+                    while ((line = process.StandardOutput.ReadLine()) != null)
+                    {
+                        if (line.StartsWith("READY ", StringComparison.Ordinal))
+                        {
+                            port = int.Parse(line.Substring(6), CultureInfo.InvariantCulture);
+                            break;
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    // The process went away mid-read; the caller reports the timeout.
+                }
+                finally
+                {
+                    found.Set();
+                }
+            }) { IsBackground = true, Name = "MissionGunner voice ready" };
+            reader.Start();
+
+            float deadline = ReadySeconds;
+            var waited = Stopwatch.StartNew();
+            while (!found.WaitOne(200))
+            {
+                if (_stopped || waited.Elapsed.TotalSeconds >= deadline)
+                {
                     break;
                 }
             }
 
             if (port < 0 && !_stopped)
             {
-                _log("voice: the server exited before it was ready");
+                _log("voice: the server did not report a port within " + ReadySeconds +
+                     " s, so squad voices are off for this match");
             }
             return port;
         }

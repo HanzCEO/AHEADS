@@ -33,6 +33,12 @@ policy tests, `.\tests\run-math.ps1` for the direction-sector and magnification 
 `.\tests\run-callsigns.ps1` for the short callsign form. These tests exercise the production decision code with small game API
 doubles.
 
+`.\tests\run-voice.ps1` checks the voice server instead. It runs the real sidecar against the
+Pocket TTS installed for the game and speaks the plugin's protocol to it, so it needs that install
+but not the game. It covers a line streaming back in blocks, the cache, a request a worker cannot
+read, two lines at once, and the case that used to silence a whole match: a synthesis process that
+never reports its port.
+
 ## Enabling AHEADS mutators
 
 Enable optional features in the mutator list. The game shows an AHEADS prefix before each name.
@@ -814,10 +820,17 @@ recently generated lines for the same voice and stress level.
 
 Squad Voices runs on the CPU by default, in two synthesis processes, because this model is faster
 that way than on a graphics card and because the card belongs to the game. A machine with fewer
-than four cores or less than 4 GB of free memory gets one process. Pick a GPU under `Voice device`
-to run it there instead; a GPU gets one process, since each one costs its own context on the card.
-The engine loads in the background as soon as Mission Gunner does, using the last active voice
-device, and the processes exit with the game.
+than four cores or less than 6 GB of free memory gets one process, since each one commits about
+2.2 GB and a worker that has to page its model in takes minutes to come up. Pick a GPU under
+`Voice device` to run it there instead; a GPU gets one process, since each one costs its own
+context on the card. The engine loads in the background as soon as Mission Gunner does, using the
+last active voice device, and the processes exit with the game.
+
+The first process is waited for and the rest join as they finish loading, so a process that is
+slow to start costs only the extra capacity it would have added, and lines queue until a process
+is free. A process that does not report ready in time is killed and named in the log. If the
+server stops on its own, the mod starts it again, waiting longer after each failure, up to a
+minute. A server that never reports ready is reported in the log rather than waited on forever.
 
 Each bot keeps one voice for the whole level, and no two members of the fire team share one.
 When you are a squad member, the radio sounds like it is coming from the teammate who is speaking.
