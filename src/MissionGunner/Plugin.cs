@@ -627,6 +627,7 @@ namespace MissionGunner
 
             SceneManager.sceneLoaded += OnSceneLoaded;
             ViewControls.Attach();
+            WeaponHandling.Attach();
 
             HudRunner.Create();
             VegetationRunner.Create();
@@ -660,6 +661,7 @@ namespace MissionGunner
             AheadsInputSection.RemoveSection();
             Mutators.RemoveFromPicker();
             ViewControls.Detach();
+            WeaponHandling.Detach();
             EarPro.Reset();
             Suppression.Reset();
             NerveSystem.Reset();

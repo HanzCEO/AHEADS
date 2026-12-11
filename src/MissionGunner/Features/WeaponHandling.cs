@@ -1,3 +1,4 @@
+using System;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 using UnityEngine;
@@ -25,13 +26,16 @@ namespace MissionGunner
         private static float _blindProgress;
         private static int _blindFrame = -1;
         private static Weapon _posed;
-        private static Transform _poseParent;
-        private static Vector3 _poseOrigin;
-        private static Quaternion _poseRotation;
-        private static Vector3 _poseScale;
-        private static Vector3 _appliedPosition;
-        private static Quaternion _appliedRotation;
-        private static Vector3 _appliedScale;
+        private static Vector3 _posedPosition;
+        private static Quaternion _posedRotation;
+        private static Camera _posedCamera;
+        private static Quaternion _swayRotation = Quaternion.identity;
+        private static Vector3 _swayLift;
+        private static Vector3 _swayPivot;
+        private static int _swayTermsFrame = -1;
+        private static Weapon _mirrorWeapon;
+        private static Vector3 _mirrorScale;
+        private static Vector3 _mirrorApplied;
         private static Weapon _mirrored;
         private static Camera[] _opticCameras;
         private static Vector3[] _opticScales;
@@ -58,14 +62,32 @@ namespace MissionGunner
 
         internal static void Reset()
         {
-            RestorePose();
+            RestoreSway();
+            RestoreMirror();
             ResetBlindPose();
             _steadyWeapon = null;
             _swayScale = 1f;
             _swayFrame = -1;
+            _swayTermsFrame = -1;
             _mirrored = null;
             _opticCameras = null;
             _actions = new ConditionalWeakTable<Weapon, ActionState>();
+        }
+
+        /// <summary>
+        /// Registered after ViewControls, the sway samples the view after freelook has moved it.
+        /// </summary>
+        internal static void Attach()
+        {
+            Camera.onPreCull += BeforeCamera;
+            Camera.onPostRender += AfterCamera;
+        }
+
+        internal static void Detach()
+        {
+            Camera.onPreCull -= BeforeCamera;
+            Camera.onPostRender -= AfterCamera;
+            RestoreSway();
         }
 
         internal static void Tick()
@@ -141,58 +163,122 @@ namespace MissionGunner
             state.ClearsAt = weapon.user != null && weapon.user.aiControlled ? Time.time + 2f : 0f;
         }
 
-        internal static void UpdatePose()
+        /// <summary>
+        /// LateUpdate step. Advances the blind-fire raise and applies the left-handed mirror.
+        /// The sway itself waits for the camera hooks, because the game keeps writing the weapon
+        /// and its parent right up to the render. PlayerFpParent.LateUpdate rewrites the weapon
+        /// parent's local rotation every frame (lean roll, aim pitch, recoil springs), and modded
+        /// rigs add their own LateUpdate writers. Writing the sway earlier conjugated it through a
+        /// parent rotation the game then replaced, which pointed the weapon in arbitrary wrong
+        /// directions. Between pre-cull and post-render nothing else writes the transform.
+        /// </summary>
+        internal static void UpdateFrame()
         {
-            RestorePose();
+            RestoreMirror();
             var player = LocalPlayer.actor;
             var weapon = player != null && !player.dead && !player.fallenOver && !player.IsSeated() ?
                 player.activeWeapon : null;
             var active = ActiveSubWeapon(player);
             var fps = LocalPlayer.controller;
-            bool handling = CanPose(weapon, active, fps);
-            if (!handling) { ResetBlindPose(); }
-            if (weapon == null) { return; }
+            if (CanPose(weapon, active, fps))
+            {
+                UpdateBlindPose(active, AheadsInput.Held(AheadsInput.Action.BlindFire));
+            }
+            else { ResetBlindPose(); }
 
-            bool mirror = Injuries.LeftHanded(player);
-            if (!mirror && !handling) { return; }
+            bool mirror = weapon != null && !weapon.isHidden && Injuries.LeftHanded(player);
+            if (!mirror) { return; }
 
+            _mirrorWeapon = weapon;
+            var transform = weapon.transform;
+            _mirrorScale = transform.localScale;
+            _mirrorApplied = new Vector3(-_mirrorScale.x, _mirrorScale.y, _mirrorScale.z);
+            transform.localScale = _mirrorApplied;
+            MirrorOptic(weapon);
+        }
+
+        private static void BeforeCamera(Camera camera)
+        {
+            try
+            {
+                PoseForRender(camera);
+            }
+            catch (Exception e)
+            {
+                // A throw here would also skip later render hooks of the same camera.
+                Debug.LogException(e);
+            }
+        }
+
+        private static void AfterCamera(Camera camera)
+        {
+            if (camera == _posedCamera) { RestoreSway(); }
+        }
+
+        private static void PoseForRender(Camera camera)
+        {
+            // Drop any pose an earlier camera of this frame still carries, then re-sample.
+            RestoreSway();
+            var fps = LocalPlayer.controller;
+            if (fps == null || fps.actor == null ||
+                (camera != fps.fpCamera && camera != fps.fpViewModelCamera)) { return; }
+            var player = fps.actor;
+            var weapon = player.dead || player.fallenOver || player.IsSeated() ? null : player.activeWeapon;
+            var active = ActiveSubWeapon(player);
+            if (!CanPose(weapon, active, fps)) { return; }
+
+            SwayTerms(player, active, fps);
             var transform = weapon.transform;
             _posed = weapon;
-            _poseParent = transform.parent;
-            _poseOrigin = transform.localPosition;
-            _poseRotation = transform.localRotation;
-            _poseScale = transform.localScale;
+            _posedPosition = transform.position;
+            _posedRotation = transform.rotation;
+            _posedCamera = camera;
 
-            Vector3 position = _poseOrigin;
-            Quaternion rotation = _poseRotation;
-            if (handling)
+            // One rigid world-space rotation about the eye. Every weapon, stock or modded, moves
+            // by exactly the same world angles no matter what rig, scale or animator sits under
+            // its transform. Composing in local space instead skewed the result whenever the
+            // parent chain carried a non-uniform or animated transform.
+            Vector3 position = _swayPivot + _swayRotation * (_posedPosition + _swayLift - _swayPivot);
+            Quaternion rotation = _swayRotation * _posedRotation;
+            transform.SetPositionAndRotation(position, rotation);
+        }
+
+        private static void RestoreSway()
+        {
+            if (_posed != null)
             {
-                var camera = fps.fpCamera;
-                var view = camera.transform;
-                bool raising = AheadsInput.Held(AheadsInput.Action.BlindFire);
-                float raised = UpdateBlindPose(active, raising);
-                if (raised > 0f)
-                {
-                    Vector3 lift = (view.up * 0.18f + view.right * (mirror ? 0.06f : -0.06f)) * raised;
-                    position += _poseParent != null ? _poseParent.InverseTransformVector(lift) : lift;
-                }
-
-                Quaternion sway = Sway(player, active, !raising && raised <= 0f && player.IsAiming(), camera.fieldOfView);
-                Quaternion worldSway = view.rotation * sway * Quaternion.Inverse(view.rotation);
-                Quaternion parentRotation = _poseParent != null ? _poseParent.rotation : Quaternion.identity;
-                rotation = Quaternion.Inverse(parentRotation) * worldSway * parentRotation * rotation;
-
-                // Pivot at the eye so both sights move together, independent of the weapon model's origin.
-                Vector3 worldPosition = _poseParent != null ? _poseParent.TransformPoint(position) : position;
-                Vector3 eyeOffset = worldPosition - view.position;
-                Vector3 shift = worldSway * eyeOffset - eyeOffset;
-                position += _poseParent != null ? _poseParent.InverseTransformVector(shift) : shift;
+                _posed.transform.SetPositionAndRotation(_posedPosition, _posedRotation);
             }
-            transform.localPosition = _appliedPosition = position;
-            transform.localRotation = rotation;
-            _appliedRotation = transform.localRotation;
-            transform.localScale = _appliedScale = new Vector3(mirror ? -_poseScale.x : _poseScale.x, _poseScale.y, _poseScale.z);
-            if (mirror) { MirrorOptic(weapon); }
+            _posed = null;
+            _posedCamera = null;
+        }
+
+        /// <summary>
+        /// The frame's sway terms, sampled once from the aim camera. Both the render pose and the
+        /// fired shot read the same values, so the muzzle the player sees is the one that shoots.
+        /// </summary>
+        private static void SwayTerms(Actor player, Weapon active, FpsActorController fps)
+        {
+            if (_swayTermsFrame == Time.frameCount) { return; }
+            _swayTermsFrame = Time.frameCount;
+
+            var camera = fps.fpCamera;
+            var view = camera.transform;
+            bool raising = AheadsInput.Held(AheadsInput.Action.BlindFire);
+            float raised = UpdateBlindPose(active, raising);
+            _swayLift = raised > 0f ?
+                (view.up * 0.18f + view.right * (Injuries.LeftHanded(player) ? 0.06f : -0.06f)) * raised : Vector3.zero;
+            _swayPivot = view.position;
+            Quaternion sway = Sway(player, active, !raising && raised <= 0f && player.IsAiming(), camera.fieldOfView);
+            _swayRotation = view.rotation * sway * Quaternion.Inverse(view.rotation);
+        }
+
+        /// <summary>
+        /// Rotates a point the way the render pose would carry it, without touching the transform.
+        /// </summary>
+        private static Vector3 SwayPoint(Vector3 point)
+        {
+            return _swayPivot + _swayRotation * (point + _swayLift - _swayPivot);
         }
 
         /// <summary>
@@ -375,18 +461,15 @@ namespace MissionGunner
             return Quaternion.Euler(amount * pitch, amount * yaw, 0f);
         }
 
-        private static void RestorePose()
+        private static void RestoreMirror()
         {
-            if (_posed != null && _posed.transform.parent == _poseParent)
+            if (_mirrorWeapon != null)
             {
-                var transform = _posed.transform;
-                // Keep any transform channels the game animated since the last sample.
-                if (transform.localScale.Equals(_appliedScale)) { transform.localScale = _poseScale; }
-                if (transform.localPosition.Equals(_appliedPosition)) { transform.localPosition = _poseOrigin; }
-                if (transform.localRotation.Equals(_appliedRotation)) { transform.localRotation = _poseRotation; }
+                var transform = _mirrorWeapon.transform;
+                // Keep any scale the game animated since the last sample.
+                if (transform.localScale.Equals(_mirrorApplied)) { transform.localScale = _mirrorScale; }
             }
-            _posed = null;
-            _poseParent = null;
+            _mirrorWeapon = null;
             RestoreOptic();
         }
 
@@ -415,8 +498,8 @@ namespace MissionGunner
             private static bool Prefix(Weapon __instance)
             {
                 if (!On || !PersonalWeapon(__instance)) { return true; }
-                // The game reads the muzzle transform during Shoot, before the HUD's LateUpdate.
-                if (__instance.user == LocalPlayer.actor && __instance == ActiveSubWeapon(__instance.user)) { UpdatePose(); }
+                // The sway is applied mathematically in the SpawnProjectile patch, so nothing has
+                // to write the weapon transform at fire time any more.
                 if (__instance.configuration.ammo < 2) { return true; }
                 var state = _actions.GetValue(__instance, NewAction);
                 if (CheckJam(state)) { return false; }
@@ -471,13 +554,27 @@ namespace MissionGunner
         [HarmonyPatch(typeof(Weapon), "SpawnProjectile")]
         private static class BlindMuzzlePatch
         {
-            private static void Prefix(Weapon __instance, ref Vector3 muzzlePosition)
+            private static void Prefix(Weapon __instance, ref Vector3 direction, ref Vector3 muzzlePosition)
             {
-                if (__instance == _blindWeapon && _blindProgress > 0f && __instance.user == LocalPlayer.actor)
+                var user = __instance.user;
+                if (user == null) { return; }
+                var player = LocalPlayer.actor;
+                var fps = LocalPlayer.controller;
+                if (user == player && __instance == ActiveSubWeapon(user) &&
+                    CanPose(player != null ? player.activeWeapon : null, __instance, fps))
                 {
-                    muzzlePosition = PlayerMuzzlePosition(LocalPlayer.controller, muzzlePosition);
+                    // The render pose exists only between pre-cull and post-render, so the shot
+                    // gets the same sway by math instead of a transform write at fire time.
+                    RestoreSway();
+                    SwayTerms(player, __instance, fps);
+                    muzzlePosition = SwayPoint(muzzlePosition);
+                    if (user.controller.UseMuzzleDirection()) { direction = _swayRotation * direction; }
+                    if (__instance == _blindWeapon && _blindProgress > 0f)
+                    {
+                        muzzlePosition = PlayerMuzzlePosition(fps, muzzlePosition);
+                    }
                 }
-                else if (__instance.user != null && __instance.user.aiControlled && Blind(__instance))
+                else if (user.aiControlled && Blind(__instance))
                 {
                     muzzlePosition = RaisedAiMuzzlePosition(__instance, muzzlePosition);
                 }

@@ -157,7 +157,7 @@ namespace MissionGunner
             Guard(Suppression.UpdatePostFx);
             Guard(Fx.LateUpdate);
             Guard(NerveSystem.LateUpdate);
-            Guard(WeaponHandling.UpdatePose);
+            Guard(WeaponHandling.UpdateFrame);
         }
 
         /// <summary>
