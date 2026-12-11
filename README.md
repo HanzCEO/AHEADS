@@ -1938,6 +1938,8 @@ Movement increases sway, and crouching or going prone reduces it. Aim over a nea
 brace your weapon and tighten its spread. View Controls also reduces sway while braced. Hold
 Mouse 3 while aiming to greatly reduce sway, which spends stamina when the Stamina mutator is
 active. Hold `X` and use your usual fire control to blind-fire while standing, crouching, or prone.
+A left-handed player has the weapon model mirrored, and the optic camera under it is unmirrored
+in the same step, so a scope's own picture stays upright while the model sits on the left.
 The first-person muzzle rises near the top of the screen. It is centered horizontally when
 upright and moves left or right with your lean, regardless of handedness. **MUZZLE BLOCKED**
 appears when nearby cover crosses the shot path.

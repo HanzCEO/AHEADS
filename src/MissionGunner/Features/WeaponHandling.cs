@@ -32,6 +32,10 @@ namespace MissionGunner
         private static Vector3 _appliedPosition;
         private static Quaternion _appliedRotation;
         private static Vector3 _appliedScale;
+        private static Weapon _mirrored;
+        private static Camera[] _opticCameras;
+        private static Vector3[] _opticScales;
+        private static Vector3[] _opticApplied;
         private static float _swayScale = 1f;
         private static int _swayFrame = -1;
         private static GUIStyle _label;
@@ -59,6 +63,8 @@ namespace MissionGunner
             _steadyWeapon = null;
             _swayScale = 1f;
             _swayFrame = -1;
+            _mirrored = null;
+            _opticCameras = null;
             _actions = new ConditionalWeakTable<Weapon, ActionState>();
         }
 
@@ -186,6 +192,50 @@ namespace MissionGunner
             transform.localRotation = rotation;
             _appliedRotation = transform.localRotation;
             transform.localScale = _appliedScale = new Vector3(mirror ? -_poseScale.x : _poseScale.x, _poseScale.y, _poseScale.z);
+            if (mirror) { MirrorOptic(weapon); }
+        }
+
+        /// <summary>
+        /// The left-handed pose is a negative scale on the weapon root, and a camera under a
+        /// negative-determinant transform renders its picture left to right flipped. That is
+        /// exactly what the player aims with: the optic is a child camera drawing into its own
+        /// render texture, so a mirrored model showed a mirrored world through the glass.
+        ///
+        /// Negating the camera's own X scale puts the determinant back to positive, so the optic
+        /// renders upright while still sitting where the mirrored model put it. The lens is a
+        /// radially mapped disc, so mirroring the mesh does not mirror the picture it samples.
+        /// </summary>
+        private static void MirrorOptic(Weapon weapon)
+        {
+            if (_opticCameras == null || _mirrored != weapon)
+            {
+                _mirrored = weapon;
+                _opticCameras = weapon.GetComponentsInChildren<Camera>(true);
+                _opticScales = new Vector3[_opticCameras.Length];
+                _opticApplied = new Vector3[_opticCameras.Length];
+            }
+            for (int i = 0; i < _opticCameras.Length; i++)
+            {
+                var camera = _opticCameras[i];
+                if (camera == null) { continue; }
+                var transform = camera.transform;
+                _opticScales[i] = transform.localScale;
+                _opticApplied[i] = new Vector3(-_opticScales[i].x, _opticScales[i].y, _opticScales[i].z);
+                transform.localScale = _opticApplied[i];
+            }
+        }
+
+        private static void RestoreOptic()
+        {
+            if (_opticCameras == null) { return; }
+            for (int i = 0; i < _opticCameras.Length; i++)
+            {
+                var camera = _opticCameras[i];
+                if (camera == null) { continue; }
+                var transform = camera.transform;
+                // Keep any scale the game wrote since the last sample.
+                if (transform.localScale == _opticApplied[i]) { transform.localScale = _opticScales[i]; }
+            }
         }
 
         private static bool CanPose(Weapon root, Weapon active, FpsActorController fps)
@@ -337,6 +387,7 @@ namespace MissionGunner
             }
             _posed = null;
             _poseParent = null;
+            RestoreOptic();
         }
 
         internal static void Draw()
