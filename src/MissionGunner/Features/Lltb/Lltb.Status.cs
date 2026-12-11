@@ -72,7 +72,10 @@ namespace MissionGunner
             "Man down! {0} is hit!",
             "{0}'s down, I've got him!",
             "We've got a man down, {0}!",
-            "{0} took one, he's down!");
+            "{0} took one, he's down!",
+            "Man down! {0} is on the ground!",
+            "{0} is hit and down!",
+            "We're a man down, {0} is hit!");
 
         private static readonly PhraseSet AllPresentLine = new PhraseSet(
             "All present!",
@@ -82,7 +85,10 @@ namespace MissionGunner
             "Everybody's up!",
             "All accounted for!",
             "We're all here, all present!",
-            "Squad's all here!");
+            "Squad's all here!",
+            "All present and up!",
+            "Everybody's on their feet!",
+            "Nobody missing, all present!");
 
         private static readonly PhraseSet DryLine = new PhraseSet(
             "I'm dry!",
@@ -92,7 +98,10 @@ namespace MissionGunner
             "Dry! I need a mag!",
             "No rounds, I'm dry!",
             "I'm empty, need ammo!",
-            "Out of ammo here!");
+            "Out of ammo here!",
+            "I'm out, get me a mag!",
+            "Dry here, I've got nothing!",
+            "No mags left, I'm dry!");
 
         private static readonly PhraseSet ReloadingLine = new PhraseSet(
             "Reloading!",
@@ -103,7 +112,10 @@ namespace MissionGunner
             "Mags! I'm reloading!",
             "Changing pouches, reloading!",
             "Reloading, keep them off me!",
-            "Reloading! Two seconds!");
+            "Reloading! Two seconds!",
+            "On the reload, cover me!",
+            "Mags changing!",
+            "Reloading, hold them off!");
 
         /// <summary>Polled with the rest of the radio, from <see cref="Tick"/>.</summary>
         private static void TickStatus()

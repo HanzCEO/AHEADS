@@ -107,36 +107,112 @@ namespace MissionGunner
 
         // A callout is one of several wordings of the same report, so a long firefight does not say
         // the same sentence over and over. Placeholders: the target, the bearing, the range.
+        //
+        // The wordings of one report are not the same sentence with a different verb in front. An
+        // ear hears the shape of a sentence, not its opening word, so the shapes differ too: the
+        // target leads in most, the direction and range lead in some, and the alert is a word of
+        // its own or left out. What never moves is the information - a target, a direction and a
+        // range, each said once, in a form that can be written down as it is heard.
         private static readonly PhraseSet FireReport = new PhraseSet(
-            "Taking fire, {0}!", "Incoming, {0}!", "Under fire, {0}!",
-            "Shots, {0}!", "Taking rounds, {0}!");
+            "Taking fire, {0}!",
+            "Incoming, {0}!",
+            "Under fire, {0}!",
+            "Shots, {0}!",
+            "Taking rounds, {0}!",
+            "We're taking fire {0}!",
+            "Incoming fire, {0}!",
+            "Rounds inbound, {0}!",
+            "Contact, taking fire {0}!",
+            "Fire coming in {0}!",
+            "We're under fire {0}!",
+            "Taking fire {0}, we're pinned!");
 
         private static readonly PhraseSet CloseReport = new PhraseSet(
-            "{0} close, {1}, {2}!", "Close contact, {0} {1}, {2}!",
-            "{0} {1}, {2}, danger close!", "They're on us, {0} {1}, {2}!");
+            "{0} close, {1}, {2}!",
+            "Close! {0} {1}, {2}!",
+            "{0} {1}, {2}, danger close!",
+            "They're on us, {0} {1}, {2}!",
+            "Close contact, {0} {1}, {2}!",
+            "{0} right on top of us, {1}, {2}!",
+            "Too close, {0} {1}, {2}!",
+            "{0} {1}, {2}! Danger close!",
+            "Danger close! {0} {1}, {2}!",
+            "Up close, {0} {1}, {2}!",
+            "{0} {1}, {2}, they're in our lap!",
+            "{0} on us, {1}, {2}!");
 
         private static readonly PhraseSet MovedReport = new PhraseSet(
-            "{0} moving, now {1}, {2}!", "{0} shifting, {1}, {2}!",
-            "{0} repositioning, now {1}, {2}!", "{0} crossing {1}, {2}!");
+            "{0} moving, now {1}, {2}!",
+            "{0} shifting, {1}, {2}!",
+            "{0} repositioning, now {1}, {2}!",
+            "{0} crossing {1}, {2}!",
+            "They're moving, {0} now {1}, {2}!",
+            "{0} on the move, {1}, {2}!",
+            "{0} moving {1}, {2}!",
+            "{0} displaced, now {1}, {2}!",
+            "Update, {0} moving, {1}, {2}!",
+            "{0} moving again, {1}, {2}!",
+            "Movement, {0} {1}, {2}!",
+            "{0} sliding {1}, {2}!",
+            "Moving! {0} now {1}, {2}!");
 
         private static readonly PhraseSet ContactReport = new PhraseSet(
-            "{0} {1}, {2}!", "Contact, {0} {1}, {2}!",
-            "Eyes on {0}, {1}, {2}!", "I've got {0} {1}, {2}!",
-            "{0} in the open, {1}, {2}!");
+            "{0} {1}, {2}!",
+            "Contact! {0} {1}, {2}!",
+            "Contact, {0}, {1}, {2}!",
+            "Eyes on {0}, {1}, {2}!",
+            "Got {0} {1}, {2}!",
+            "We've got {0} {1}, {2}!",
+            "Target, {0} {1}, {2}!",
+            "{0} {1}, {2}, moving to engage!",
+            "Positive ID, {0} {1}, {2}!",
+            "Movement, {0} {1}, {2}!",
+            "{0} in the open, {1}, {2}!",
+            "Tango, {0} {1}, {2}!",
+            "{0} {1}, {2}, engaging!",
+            "See them, {0} {1}, {2}!");
 
         private static readonly PhraseSet VehicleReport = new PhraseSet(
-            "{0} {1}, {2}!", "Watch that {0}, {1}, {2}!",
-            "Got eyes on {0}, {1}, {2}!", "Watch out, {0} {1}, {2}!");
+            "{0} {1}, {2}!",
+            "Armour! {0} {1}, {2}!",
+            "Watch that {0}, {1}, {2}!",
+            "Got eyes on {0}, {1}, {2}!",
+            "Watch out, {0} {1}, {2}!",
+            "Vehicle! {0} {1}, {2}!",
+            "{0} {1}, {2}, we're on it!",
+            "{0} {1}, {2}, big one!",
+            "Contact, {0}, {1}, {2}!",
+            "{0} on the move, {1}, {2}!",
+            "{0} in the open, {1}, {2}!",
+            "Track that {0}, {1}, {2}!",
+            "Eyes on armour, {0} {1}, {2}!",
+            "{0} {1}, {2}! Watch it!");
 
         private static readonly PhraseSet AirThreatReport = new PhraseSet(
             "Hostile air attack, {0}, {1}, {2}! Get to cover!",
             "{0} attacking our area, {1}, {2}! Take cover!",
-            "Air threat, {0}, {1}, {2}! Find cover!");
+            "Air threat, {0}, {1}, {2}! Find cover!",
+            "Air attack! {0} {1}, {2}! Get down!",
+            "{0} overhead, {1}, {2}! Take cover!",
+            "Aircraft! {0} {1}, {2}! Find cover!",
+            "{0} running in on us, {1}, {2}! Get to cover!",
+            "Air up, {0} {1}, {2}! Get under cover!",
+            "{0} {1}, {2}! Incoming air!",
+            "Incoming air, {0}, {1}, {2}! Get down!",
+            "{0} attacking, {1}, {2}! Everybody down!",
+            "Everyone down, {0} {1}, {2}!");
 
         private static readonly PhraseSet ObservationReport = new PhraseSet(
             "Eyes on {0}, {1}, {2}. Stay low, hold fire.",
             "{0}, {1}, {2}. Keep concealed.",
-            "Observed {0}, {1}, {2}. Stay quiet.");
+            "Observed {0}, {1}, {2}. Stay quiet.",
+            "Have {0} {1}, {2}. No fire.",
+            "{0} {1}, {2}. Eyes only.",
+            "Watching {0}, {1}, {2}. Hold fire.",
+            "{0} in sight, {1}, {2}. Stay down.",
+            "Got {0} {1}, {2}. We're not engaged.",
+            "{0} {1}, {2}. Stay low, let them come.",
+            "Visual on {0}, {1}, {2}. Keep your heads down.");
 
         /// <summary>A squadmate sees <paramref name="target"/>, or was hit by it.</summary>
         private static void ObserveContact(AiActorController observer, Actor target)

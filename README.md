@@ -558,19 +558,22 @@ where it was. Now the fire team rides together or walks together.
   boat no longer gets it re-tasked across the map (see *One objective at a time*).
 
 A callout is phrased the way a soldier would say it, and each kind of callout has several wordings,
-picked at random with no immediate repeat, so a long firefight does not say one sentence over and
-over. There are **56 kinds of line and 485 wordings between them** - the longest lists are the
-contact reports and the drills, the shortest are one-line acknowledgements. What is *said* differs
-from what is *written* for figures and abbreviations - see [What it says](#what-it-says) under squad
-voices.
+picked at random with the last three kept out of the draw, so a long firefight does not say one
+sentence over and over. There are **61 kinds of line and 617 wordings between them** - the longest
+lists are the contact reports and the drills, the shortest are one-line acknowledgements. The
+wordings of one report are not one sentence with a different word in front: the shape varies too,
+with the target leading in most, the direction and range leading in some, and the alert a word of
+its own or left out. What never moves is the information - a target, a direction and a range, each
+said once. What is *said* differs from what is *written* for figures and abbreviations - see [What
+it says](#what-it-says) under squad voices.
 
-> Enemy squad of 6, to our right, 100 meters!
+> Enemy squad of 6 to our right, 100 meters!
 >
-> Contact, Enemy squad of 6 to our front!
+> Contact! Enemy squad of 6 to our front, 100 meters!
 >
 > Taking fire, on our six!
 >
-> They're on our six!
+> They're on us, enemy squad of 4, 20 meters!
 
 - **What** - enemy infantry, the size of the enemy squad, or the enemy vehicle's name.
 - **Where** - a clock-style direction *relative to the player's facing*, not a number - front,
@@ -588,7 +591,7 @@ out only when it adds information.
 | News | Said when | Example |
 | --- | --- | --- |
 | Close | a threat is within 50 m (new, or known and now close) | `Enemy squad of 3 close, to our left, 40 meters!` |
-| Vehicle | a vehicle is seen, or a known threat turns out to be one | `Enemy APC to our front, about 200 meters!` |
+| Vehicle | a vehicle is seen, or a known threat turns out to be one | `Vehicle! Enemy APC to our front, 200 meters!` |
 | Contact | a new threat within the callout range (300 m), or a shooter so far only heard is seen | `Enemy squad of 6 to our right, 100 meters!` |
 | Taking fire | fire from a direction no known threat explains | `Taking fire, on our six!` |
 | Moved | a known threat has moved at least 40 m and is now 45 degrees round the squad from where it was reported | `Enemy squad of 4 moving, now to our rear right, 150 meters!` |
@@ -1095,8 +1098,8 @@ already know.
 - **One at a time.** One leader talks at a time, 4 s apart, and a line that waits more than 6 s is
   dropped as old news.
 
-Every line has several wordings, picked at random with no immediate repeat, so the net does not
-repeat itself word for word.
+Every line has several wordings, picked at random with the last three kept out of the draw, so the
+net does not repeat itself word for word.
 
 On the net.
 - **Contact.** A platoon squad that comes into contact after 20 s without one reports it once
@@ -1964,7 +1967,7 @@ src\MissionGunner\
   Mutators.cs                       the AHEADS mutators, their groups, and the voice device list
   HudRunner.cs                      per-frame driver for the overlays
   HudStyle.cs                       shared Ravenfield-style look: game font, outlines, team colours
-  Phrases.cs                        the wordings of one radio line: 56 kinds, 485 lines between them
+  Phrases.cs                        the wordings of one radio line: 61 kinds, 617 lines between them
   Speech.cs                         what a chat line sounds like said out loud: figures and abbreviations
   Callsigns.cs                      squad callsigns: NATO letter and platoon number, long and short ("A1")
   Features\
@@ -2178,8 +2181,9 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
   resets - after a few matches squad numbers are in the dozens and the letters would be nonsense.
   The phrase templates take the callsign as `{0}` and must not repeat the word "Squad" in front of
   it, because the callsign is now the whole name.
-- `PhraseSet.Pick` draws from the variants other than the one it gave last. It is main-thread only
-  (`UnityEngine.Random`), which is where every callout is built.
+- `PhraseSet.Pick` draws from the variants other than the last three it gave, not just the one it
+  gave last: a set that alternates two lines is still one sentence to the ear. It is main-thread
+  only (`UnityEngine.Random`), which is where every callout is built.
 - Callout de-duplication is keyed by the enemy squad number (or vehicle instance ID), not by the
   reporting bot. That is what collapses six spotted enemies into one report. Do not change the key
   to the actor index without also adding group de-duplication.
@@ -2587,13 +2591,18 @@ The game is Unity 2020.3.49f1, Mono, x64 - so BepInEx 5 (not 6) is correct.
 - Three wordings of one line is not variety, it is a rotation - a squad that calls the same contact
   four times in a minute says the same sentence every fourth time. What the ear notices is not the
   count but whether a sentence could plausibly be said twice in ten seconds. Every set is now long
-  enough that a match does not get round it - 485 lines over 56 kinds, the busiest being contact
-  reports (11) and drills (9 to 12). Adding a wording is also the cheapest change in the mod, so
+  enough that a match does not get round it - 617 lines over 61 kinds, the busiest being contact
+  reports (14) and drills (9 to 13). Adding a wording is also the cheapest change in the mod, so
   there is no reason for any line to be short of them.
+- A set is not a sentence with a different word in front. Five variants of "Enemy squad of 6, to our
+  right, 100 meters!" with five different verbs are five ways of saying one sentence, and the ear
+  hears the shape rather than the verb. The shapes differ now: the target leads in most wordings,
+  the direction and range lead in some, the alert is a word of its own or left out. Only the
+  information is fixed, so a call can still be written down as it is heard.
 - The risk in a phrase set is the placeholders. `CloseReport` takes a target, a bearing and a range,
   and a wording with the bearing and range the other way round is a call nobody can act on. Every
   variant in a set has to carry the same `{n}` holes. That is worth checking whenever a set is
-  edited, not by reading 485 strings but by diffing the placeholder signature of each one.
+  edited, not by reading 617 strings but by diffing the placeholder signature of each one.
 - Text that is read and text that is spoken are two different products. The chat box can be scanned at
   leisure and a bearing written `69` is unambiguous on a screen. A voice is heard once, over gunfire,
   and "sixty nine" against "seventy nine" is a call pointing the squad at the wrong hill. So the chat

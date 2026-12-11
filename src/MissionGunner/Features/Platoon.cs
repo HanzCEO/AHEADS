@@ -94,6 +94,8 @@ namespace MissionGunner
 
         // Several ways of saying each report, so a long fight does not repeat one sentence.
         // Placeholder {0} is the squad's callsign ("Squad Alpha"), {1} where it is, {2} a bearing.
+        // {1} is already a phrase of its own - "at Hilltop", "northeast of Hilltop", "bearing 270,
+        // 100 meters" - so no wording puts a preposition in front of it.
         private static readonly PhraseSet ContactLine = new PhraseSet(
             "{0}, contact, {1}!",
             "{0}, we have contact {1}!",
@@ -103,7 +105,12 @@ namespace MissionGunner
             "{0}, contact {1}, engaging!",
             "{0}, we're in contact {1}!",
             "{0}, enemy sighted {1}!",
-            "{0}, we've got them {1}!");
+            "{0}, we've got them {1}!",
+            "{0}, contact, {1}, we're on them!",
+            "{0}, tangos {1}, engaging!",
+            "{0}, multiple contacts {1}!",
+            "{0}, we're engaged {1}!",
+            "{0}, enemy movement {1}!");
 
         private static readonly PhraseSet FireContactLine = new PhraseSet(
             "{0}, taking fire, {1}!",
@@ -113,7 +120,11 @@ namespace MissionGunner
             "{0}, taking fire {1}, engaging!",
             "{0}, we're under fire {1}!",
             "{0}, incoming fire {1}!",
-            "{0}, they're shooting at us {1}!");
+            "{0}, they're shooting at us {1}!",
+            "{0}, contact, we're taking fire {1}!",
+            "{0}, rounds coming in {1}!",
+            "{0}, we're being shot at {1}!",
+            "{0}, under fire {1}, engaging!");
 
         private static readonly PhraseSet VehicleContactLine = new PhraseSet(
             "{0}, enemy vehicle {1}!",
@@ -123,7 +134,11 @@ namespace MissionGunner
             "{0}, enemy armour {1}!",
             "{0}, vehicle {1}, engaging!",
             "{0}, armour sighted {1}!",
-            "{0}, we've got a vehicle {1}!");
+            "{0}, we've got a vehicle {1}!",
+            "{0}, armour {1}, engaging!",
+            "{0}, enemy vehicle {1}, engaging!",
+            "{0}, vehicle {1}, watch it!",
+            "{0}, vehicle moving {1}!");
 
         private static readonly PhraseSet SecureLine = new PhraseSet(
             "{0}, {1} is secure.",
@@ -133,7 +148,11 @@ namespace MissionGunner
             "{0}, {1} is ours, moving up.",
             "{0}, we hold {1}.",
             "{0}, {1} taken, we're set.",
-            "{0}, {1} is secure, consolidating.");
+            "{0}, {1} is secure, consolidating.",
+            "{0}, {1} is ours, digging in.",
+            "{0}, objective taken, {1} is secure.",
+            "{0}, we're on {1}, it's ours.",
+            "{0}, {1} secure, we're set.");
 
         private static readonly PhraseSet LostLine = new PhraseSet(
             "{0}, we've lost {1}!",
@@ -143,7 +162,11 @@ namespace MissionGunner
             "{0}, they've taken {1}!",
             "{0}, we're pushed off {1}!",
             "{0}, {1} is enemy ground now!",
-            "{0}, we lost {1}!");
+            "{0}, we lost {1}!",
+            "{0}, we're off {1}, they're on it!",
+            "{0}, {1} is theirs, we're back!",
+            "{0}, pushed back from {1}!",
+            "{0}, {1} gone, falling back!");
 
         private static readonly PhraseSet AttackMove = new PhraseSet(
             "{0}, moving on {1}.",
@@ -153,7 +176,11 @@ namespace MissionGunner
             "{0}, on the way to {1}.",
             "{0}, moving to take {1}.",
             "{0}, going for {1}.",
-            "{0}, advancing to {1}.");
+            "{0}, advancing to {1}.",
+            "{0}, taking {1}.",
+            "{0}, pushing up on {1}.",
+            "{0}, heading for {1}.",
+            "{0}, on the move to {1}.");
 
         private static readonly PhraseSet DefendMove = new PhraseSet(
             "{0}, holding {1}.",
@@ -163,7 +190,11 @@ namespace MissionGunner
             "{0}, we're on {1}.",
             "{0}, taking position at {1}.",
             "{0}, we hold {1}.",
-            "{0}, set at {1}.");
+            "{0}, set at {1}.",
+            "{0}, in position at {1}.",
+            "{0}, digging in on {1}.",
+            "{0}, we're set at {1}.",
+            "{0}, holding the ground at {1}.");
 
         private static readonly PhraseSet PinnedLine = new PhraseSet(
             "{0}, pinned down, enemy {1}, requesting support!",
@@ -173,7 +204,11 @@ namespace MissionGunner
             "{0}, we're pinned down {1}!",
             "{0}, need support, pinned {1}!",
             "{0}, we can't move, enemy {1}, support!",
-            "{0}, held up {1}, send help!");
+            "{0}, held up {1}, send help!",
+            "{0}, pinned {1}, we need a hand!",
+            "{0}, under fire {1}, we can't break free!",
+            "{0}, stuck {1}, requesting support!",
+            "{0}, they've got us pinned {1}, support!");
 
         private static readonly PhraseSet FlankAnswer = new PhraseSet(
             "{0}, copy, flanking from the {1}.",
@@ -183,7 +218,9 @@ namespace MissionGunner
             "{0}, copy, taking the {1}.",
             "{0}, roger, going round your {1}.",
             "{0}, wilco, on your {1}.",
-            "{0}, copy, coming round the {1}.");
+            "{0}, copy, coming round the {1}.",
+            "{0}, moving, we'll take the {1}.",
+            "{0}, roger, coming in from the {1}.");
 
         private static readonly PhraseSet SupportCall = new PhraseSet(
             "Platoon, {0}, requesting support at bearing {1}, {2} meters.",
@@ -193,7 +230,10 @@ namespace MissionGunner
             "Platoon, {0}, we're pinned, bearing {1}, {2} meters, need support.",
             "Platoon, {0}, request support, bearing {1}, {2} meters.",
             "Platoon, {0}, any element free? Bearing {1}, {2} meters.",
-            "Platoon, {0}, we need a flank at bearing {1}, {2} meters.");
+            "Platoon, {0}, we need a flank at bearing {1}, {2} meters.",
+            "{0}, requesting support at bearing {1}, {2} meters.",
+            "Platoon, {0}, support needed, bearing {1}, {2} meters.",
+            "Platoon, {0}, we can't move, bearing {1}, {2} meters, need support.");
 
         private static readonly PhraseSet SupportAnswer = new PhraseSet(
             "{0}, copy, moving to support, flanking from the {1}.",
@@ -203,7 +243,9 @@ namespace MissionGunner
             "{0}, wilco, on the way, coming from the {1}.",
             "{0}, roger, moving to you, going round the {1}.",
             "{0}, copy, en route, flanking your {1}.",
-            "{0}, on the way, we'll take the {1}.");
+            "{0}, on the way, we'll take the {1}.",
+            "{0}, copy, coming to you from the {1}.",
+            "{0}, roger, moving, we'll take your {1}.");
 
         private static readonly PhraseSet SupportRefused = new PhraseSet(
             "{0}, negative, we're committed.",
@@ -213,7 +255,9 @@ namespace MissionGunner
             "{0}, negative, we're in it ourselves.",
             "{0}, can't help, we're engaged.",
             "{0}, negative, find another element.",
-            "{0}, no, we're holding here.");
+            "{0}, no, we're holding here.",
+            "{0}, negative, we've got our own fight.",
+            "{0}, can't, we're pinned ourselves.");
 
         private static readonly PhraseSet NoSupport = new PhraseSet(
             "No platoon squads in range.",
@@ -221,7 +265,9 @@ namespace MissionGunner
             "Nobody free on the net.",
             "No platoon elements in range.",
             "The net's quiet, nobody answering.",
-            "No one left on the net to ask.");
+            "No one left on the net to ask.",
+            "No answer, we're on our own.",
+            "Nothing on the net, we're alone.");
 
         private static readonly List<Transmission> Net = new List<Transmission>();
 

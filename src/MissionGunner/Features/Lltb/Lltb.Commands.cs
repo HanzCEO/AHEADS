@@ -204,7 +204,9 @@ namespace MissionGunner
             "Wilco, you're covered, move!",
             "Set, covering your move!",
             "Copy, we're on them, go!",
-            "Roger, we've got you, move up!");
+            "Roger, we've got you, move up!",
+            "Copy, covering! Go!",
+            "Roger, we're on them, move!");
 
         private static readonly PhraseSet RegroupCall = new PhraseSet(
             "On me, rally up!",
@@ -215,7 +217,9 @@ namespace MissionGunner
             "Back to me, rally up!",
             "All right, on me, form up!",
             "Squad, on me!",
-            "That's enough, on me!");
+            "That's enough, on me!",
+            "Rally up, on me!",
+            "Come on, back to me!");
 
         private static readonly PhraseSet BreakContactCall = new PhraseSet(
             "Break contact!",
@@ -236,7 +240,10 @@ namespace MissionGunner
             "Breaking! First team, cover us!",
             "Copy, we're peeling. First team, set!",
             "Wilco, break contact. First team, hold them!",
-            "Roger, break contact, first team set!");
+            "Roger, break contact, first team set!",
+            "Copy, breaking! First team, set!",
+            "Roger, peel back! First team, cover!",
+            "Break contact, first team, hold them!");
 
         private static readonly PhraseSet SetCall = new PhraseSet(
             "Set!",
@@ -246,7 +253,11 @@ namespace MissionGunner
             "Set here, go!",
             "I'm set, move!",
             "Set, we're up!",
-            "Set! Bring it back!");
+            "Set! Bring it back!",
+            "Set, covering your move!",
+            "Set! Go!",
+            "We're set!",
+            "Set, I have them!");
 
         private static readonly PhraseSet OnCall = new PhraseSet(
             "On!",
@@ -256,7 +267,11 @@ namespace MissionGunner
             "On, bounding!",
             "On, past you!",
             "On, moving back!",
-            "On! I'm with you!");
+            "On! I'm with you!",
+            "On, passing you now!",
+            "On, going!",
+            "On, moving past!",
+            "On, I'm across!");
 
         private static readonly PhraseSet OnOtherCall = new PhraseSet(
             "First team, on!",
@@ -266,7 +281,11 @@ namespace MissionGunner
             "First team, on, go!",
             "First team, bounding back!",
             "First team, on you, move!",
-            "First team, we're on!");
+            "First team, we're on!",
+            "First team, up and moving!",
+            "First team, on, coming through!",
+            "First team, we're going!",
+            "First team, on now!");
 
         private static readonly PhraseSet BreakDone = new PhraseSet(
             "Contact broken! On me!",
@@ -277,7 +296,9 @@ namespace MissionGunner
             "Clear! Everybody on me!",
             "Contact broken! Rally up!",
             "That's us clear, on me!",
-            "Nobody behind us. On me!");
+            "Nobody behind us. On me!",
+            "Clear, on me, rally up!",
+            "Contact broken, we're clear! On me!");
 
         private static readonly PhraseSet BreakAllPresent = new PhraseSet(
             "Contact broken, all present! On me!",
@@ -288,7 +309,9 @@ namespace MissionGunner
             "Contact broken, all accounted for!",
             "Everyone up, contact broken!",
             "All present, on me!",
-            "Contact broken, nobody missing!");
+            "Contact broken, nobody missing!",
+            "Contact broken, all present, rally up!",
+            "Everybody up, we're clear!");
 
         // The AI leader's cover order. The base of fire is addressed by role - "Rifleman" - and never
         // by name: a squad leader tells his riflemen to hold, and whoever is saying the line already
