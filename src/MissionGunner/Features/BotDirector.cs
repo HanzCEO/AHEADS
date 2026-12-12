@@ -221,6 +221,58 @@ namespace MissionGunner
         }
 
         /// <summary>
+        /// Whether this bot should be crouched, for the <c>Crouch</c> postfix.
+        ///
+        /// Vanilla asks for a crouch whenever an alert bot has no path, whenever it is taking fire,
+        /// and whenever its player leader crouches. The first two are not decisions a soldier
+        /// makes: a path that drops for a frame, or a bot braking at a waypoint, is enough to put
+        /// it on one knee, and a bot walking across the open under fire crouches instead of
+        /// running. Both read as erratic bobbing, and they fight the movement stabiliser, which
+        /// deliberately holds bots at zero velocity. So the native answer is only kept where it is
+        /// deliberate - hiding behind cover, mirroring a crouched player leader, and a scripted
+        /// path's own stance. Everything else is the director's call: suppression, a fire team hold
+        /// and a manoeuvre are the reasons left to go down.
+        /// </summary>
+        internal static bool WantsCrouch(AiActorController bot, bool vanilla)
+        {
+            if (bot == null || bot.actor == null)
+            {
+                return vanilla;
+            }
+
+            if (ForcesCrouch(bot))
+            {
+                return true;
+            }
+
+            // The stabiliser can be switched off on its own, and then the bot keeps vanilla stance.
+            if (!BotNav.On || !vanilla)
+            {
+                return vanilla;
+            }
+
+            // A scripted path carries its own stance. Water, seats, ladders and parachutes force a
+            // standing actor anyway, so there is nothing to suppress there either.
+            if (NativeTraversal(bot))
+            {
+                return true;
+            }
+
+            return bot.InCover() || PlayerLeaderCrouched(bot);
+        }
+
+        /// <summary>
+        /// Vanilla makes a squad follower crouch while the player leading it crouches. That is the
+        /// player's own stance, not a bot deciding to bob, so it is kept.
+        /// </summary>
+        private static bool PlayerLeaderCrouched(AiActorController bot)
+        {
+            var controller = LocalPlayer.controller;
+            return bot.InSquad() && bot.squad != null && bot.squad.HasPlayerLeader() &&
+                   controller != null && controller.Crouch();
+        }
+
+        /// <summary>
         /// Everything that must be allowed to run its course. A hold on any of these strands the
         /// squad, the vehicle, or the player's order.
         /// </summary>

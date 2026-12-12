@@ -196,8 +196,9 @@ namespace MissionGunner
                 return true;
             }
 
-            // A brief brake or lost target can make vanilla alternate between crouch and stand.
-            // Going low stays immediate, while standing up requires a continuous request.
+            // Going low is a director decision and is immediate when a policy asks for it. Standing
+            // up still requires a continuous request, so a cover hide cannot flicker at the weapon's
+            // cooldown rate.
             int frame = Time.frameCount;
             if (state.LastStandRequestFrame < frame - 1)
             {

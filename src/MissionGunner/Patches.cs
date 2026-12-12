@@ -275,8 +275,8 @@ namespace MissionGunner
         // AiActorController.IsMoving(): hasPath && !IsHalted(), which never looks at the velocity.
         // Actor.UpdateMovement drives the walk animation straight off this, so a bot held at zero
         // velocity by the director kept its path and played a walk cycle on the spot. A held bot is
-        // not moving, and has to say so. The only other reader is ShouldCrouch, where "not moving"
-        // is exactly right for an element that has halted to cover.
+        // not moving, and has to say so. The game also reads it for its own stance, but that crouch
+        // is exactly the bobbing BotDirector.WantsCrouch suppresses.
         [HarmonyPatch(typeof(AiActorController), "IsMoving")]
         private static class IsMovingPatch
         {
@@ -364,13 +364,13 @@ namespace MissionGunner
                 if (RagdollStance.TryGetHeldStance(__instance, out held))
                 {
                     __result = held == Actor.Stance.Crouch;
+                    return;
                 }
 
-                // A bot with rounds cracking past it gets low, whatever its AI would rather do.
-                if (BotDirector.ForcesCrouch(__instance))
-                {
-                    __result = true;
-                }
+                // Vanilla drops an alert bot to a knee the moment its path is gone for a frame,
+                // or while it is taking fire, which is the bobbing this policy removes. Suppression,
+                // a fire team hold and a manoeuvre still put a bot down, and cover is kept.
+                __result = BotDirector.WantsCrouch(__instance, __result);
             }
         }
 

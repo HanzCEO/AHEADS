@@ -277,6 +277,29 @@ The stabiliser adds a governor in front of those four behaviours rather than rep
   resulting speed, and bots wait briefly before standing up again. Swimming, climbing, ladders,
   parachutes, vehicles, scripted paths and ragdolls use their native movement.
 
+### Stance
+
+Vanilla decides a bot's stance every frame from `AiActorController.GetWantsToCrouch`. It asks for a
+crouch whenever an alert bot has no path, whenever it is taking fire, and whenever the player
+leading its squad crouches. The first two are not decisions a soldier makes - a path that drops for
+a single frame, or a bot braking at a waypoint, is enough to put it on one knee, and a bot walking
+across the open under fire crouches instead of running. That is the erratic bobbing, and it fought
+the stabiliser, which deliberately holds bots at zero velocity.
+
+The stabiliser keeps only the native crouches that are deliberate:
+
+| Native crouch | Kept? |
+| --- | --- |
+| Hiding behind cover while reloading or cooling down | Yes - that is what cover is for |
+| Mirroring a crouched player squad leader | Yes - it is the player's own stance |
+| A scripted path's own crouch stance | Yes - traversal is exempt |
+| No path for a moment, or braking at a waypoint | No - this was the bobbing |
+| Taking fire while walking | No - suppression decides when a man goes down |
+
+Crouching is still forced by the features that mean it: suppression (feature 11), a fire team hold
+(feature 7), and a manoeuvre element that has halted to cover (feature 8). Turning the navigation
+stabiliser off restores the native stance.
+
 ### Diagnostics
 
 With `Log diagnostics` on, the mod counts and logs the three signatures that identify a remaining
@@ -2090,9 +2113,12 @@ answers a question, and `BotDirector` resolves the answers once per bot per fram
 5. **Spacing** - ease off behind a squadmate. Scales the speed, never stops the bot. (feature 13)
 6. **Default** - the chosen velocity with ground locomotion smoothing. (feature 3)
 
-The decision is recorded, so `IsMoving()`, `UpdateSprintFlag()` and `Crouch()` all read back the
-*same* answer instead of computing their own. A held bot therefore reports not moving, and the walk
-animation - which the game drives from `IsMoving()` alone - stops with it.
+The decision is recorded, so `IsMoving()` and `UpdateSprintFlag()` read back the *same* answer
+instead of computing their own. A held bot therefore reports not moving, and the walk animation -
+which the game drives from `IsMoving()` alone - stops with it. `Crouch()` is the one seam that is
+not a movement decision: it asks `BotDirector.WantsCrouch`, which keeps the deliberate native
+crouches and suppresses the rest. That is what stops vanilla dropping a bot to a knee every time a
+hold takes its path away for a frame.
 
 **To add a behaviour, add a policy, not a patch.** Return what you want from a method, call it from
 `BotDirector.Decide` at the priority you need, and let the director apply it. Do not add a second
